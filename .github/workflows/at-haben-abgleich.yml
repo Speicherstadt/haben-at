@@ -1,0 +1,136 @@
+# Holt den Stand von Speicherstadt/haben main per Merge (nie Rebase oder Squash) in den Branch haben-abgleich und
+# hält dafür genau einen Pull Request offen (.claude/rules/haben-at.md, „Merge von Haben“). Ist er offen, kommen neue
+# Commits von Haben per Merge dazu; ist er gemergt, beginnt der Branch neu bei main. Konflikte in README.md und bun.lock
+# löst er wie in der Regel beschrieben, jeder andere bricht ab.
+# Secret SKILLS_TOKEN (Organisation): Schreibrecht auf Inhalte, Pull Requests und Workflows von haben-at. Mit dem
+# GITHUB_TOKEN liefe die CI im Pull Request nicht. Fehlt es, endet der Lauf mit einem Hinweis.
+name: AT-Abgleich mit Haben
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: at-haben-abgleich
+  cancel-in-progress: false
+
+jobs:
+  abgleich:
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: ${{ secrets.SKILLS_TOKEN }}
+      BRANCH: haben-abgleich
+      REPO: ${{ github.repository }}
+    steps:
+      - if: env.TOKEN == ''
+        run: echo "::notice title=Abgleich::SKILLS_TOKEN fehlt, nichts abgeglichen."
+      - if: env.TOKEN != ''
+        uses: actions/checkout@v7
+        with:
+          # Ganze Historie, damit git den letzten Merge von Haben als Basis findet
+          fetch-depth: 0
+          token: ${{ secrets.SKILLS_TOKEN }}
+      - if: env.TOKEN != ''
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - id: merge
+        if: env.TOKEN != ''
+        env:
+          GH_TOKEN: ${{ secrets.SKILLS_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "Haben AT Abgleich"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git fetch -q https://github.com/Speicherstadt/haben main
+          haben="$(git rev-parse FETCH_HEAD)"
+
+          # Offener Abgleich: darauf weiter mergen; sonst neu von main
+          pr="$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$BRANCH" --jq '.[0].number // empty')"
+          if [ -n "$pr" ]; then
+            git fetch -q origin "$BRANCH"
+            git checkout -q -B "$BRANCH" FETCH_HEAD
+          else
+            git checkout -q -B "$BRANCH" origin/main
+          fi
+          neu="$(git rev-list --count "HEAD..$haben")"
+          if [ "$neu" = 0 ]; then
+            echo "::notice title=Abgleich::Nichts Neues in Haben."
+            exit 0
+          fi
+
+          if ! git merge -q --no-ff --no-edit "$haben" -m "Merge Speicherstadt/haben main"; then
+            for datei in $(git diff --name-only --diff-filter=U); do
+              case "$datei" in
+                README.md)
+                  # Fassung von Haben, oben die Warnung und die Status-Plakette von Haben AT
+                  git show :2:README.md > ../readme-at
+                  git show :3:README.md > ../readme-haben
+                  { awk '/^>/ {print; next} {if (NR > 1) print ""; exit}' ../readme-at
+                    status="$(grep -m1 '^!\[Status:' ../readme-at || true)"
+                    if [ -n "$status" ]; then
+                      awk -v s="$status" '/^!\[Status:/ && !x {print s; x=1; next} {print}' ../readme-haben
+                    else
+                      cat ../readme-haben
+                    fi
+                  } > README.md ;;
+                bun.lock)
+                  # Fassung von Haben; bun install trägt die Pakete packages/at* wieder ein
+                  git checkout --theirs bun.lock
+                  bun install ;;
+                *)
+                  echo "::error file=$datei::Konflikt in $datei: von Hand mergen (.claude/rules/haben-at.md, „Merge von Haben“)"
+                  exit 1 ;;
+              esac
+              git add "$datei"
+            done
+            git commit -q --no-edit
+          fi
+          # Ohne offenen Pull Request ersetzt der neue Stand einen liegengebliebenen Branch eines gemergten Abgleichs
+          if [ -n "$pr" ]; then git push -q origin "$BRANCH"; else git push -q --force origin "$BRANCH"; fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          echo "commits=$(git rev-list --count --no-merges "origin/main..$haben")" >> "$GITHUB_OUTPUT"
+          echo "gemergt=ja" >> "$GITHUB_OUTPUT"
+
+      - if: steps.merge.outputs.gemergt == 'ja'
+        env:
+          GH_TOKEN: ${{ secrets.SKILLS_TOKEN }}
+          PR: ${{ steps.merge.outputs.pr }}
+          COMMITS: ${{ steps.merge.outputs.commits }}
+        run: |
+          set -euo pipefail
+          commits="$COMMITS"
+          # Begründungen neuer Abhängigkeiten aus den Pull Requests von Haben, sonst schlägt pr-regeln fehl
+          abhaengigkeiten=""
+          for nr in $(git log --format='%s' origin/main..HEAD | grep -oE '\(#[0-9]+\)$' | tr -d '(#)' | sort -un); do
+            abschnitt="$(gh api "repos/Speicherstadt/haben/pulls/$nr" --jq .body 2>/dev/null \
+              | awk '/^## Neue Abhängigkeiten/{an=1; next} /^## /{an=0} an' | sed '/./,$!d' \
+              | sed -E 's@(^|[^/[:alnum:]])#([0-9]+)@\1Speicherstadt/haben#\2@g' || true)"
+            if [ -n "$abschnitt" ]; then
+              abhaengigkeiten+=$'\n'"Aus Speicherstadt/haben#$nr:"$'\n\n'"$abschnitt"$'\n'
+            fi
+          done
+          {
+            echo "Holt den Stand von \`Speicherstadt/haben\` \`main\` mit einem Merge ($commits Commits), wie es \`.claude/rules/haben-at.md\` verlangt. Angelegt vom Workflow \`at-haben-abgleich.yml\`; jeder weitere Lauf merged neue Commits von Haben in diesen Pull Request."
+            echo
+            echo "**Nur als Merge-Commit mergen, nicht per Squash oder Rebase**, sonst kennt git die Commits von Haben beim nächsten Abgleich nicht."
+            if [ -n "$abhaengigkeiten" ]; then
+              echo
+              echo "## Neue Abhängigkeiten"
+              echo "$abhaengigkeiten"
+            fi
+            echo
+            echo "## Geprüft"
+            echo
+            echo "- Alle übernommenen Änderungen sind in Haben gemergt und dort geprüft. Die Tests übernimmt die CI dieses Pull Requests."
+          } > ../beschreibung.md
+          titel="Haben: Stand von main übernehmen ($commits Commits)"
+          if [ -n "$PR" ]; then
+            gh api -X PATCH "repos/$REPO/pulls/$PR" -f title="$titel" -F body=@../beschreibung.md --jq .html_url
+          else
+            gh api "repos/$REPO/pulls" -f title="$titel" -f head="$BRANCH" -f base=main -F body=@../beschreibung.md --jq .html_url
+          fi

@@ -29,6 +29,8 @@ Keine Ausgabe: in Ordnung (bei `README.md` nur die Warnung oben, bei `bun.lock` 
 
 ## Merge von Haben
 
+Den Merge macht der Workflow `.github/workflows/at-haben-abgleich.yml`: täglich und auf Knopfdruck, immer im Branch `haben-abgleich` mit einem einzigen offenen Pull Request, der mit jedem Lauf mitwächst. Ihn nur als Merge-Commit mergen, nie per Squash oder Rebase; sonst merged der nächste Abgleich dieselben Commits von Haben noch einmal. Löst er einen Konflikt nicht selbst, wird der Lauf rot, und der Merge geht von Hand wie hier beschrieben.
+
 Konflikte gibt es nur in den zwei Dateien, die auch Haben hat; alles andere ist neu im Fork:
 
 - `README.md`: die Fassung von Haben nehmen und die Warnung oben behalten.
