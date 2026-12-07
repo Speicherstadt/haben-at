@@ -1,0 +1,15 @@
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
+   <s:Body>
+      <GetGewerbeV2Response xmlns="http://gisa.wien.gv.at/public_svc/V2">
+         <GetGewerbeV2Result xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+            <Returncode xmlns="">ERROR</Returncode>
+            <MeldungListe xmlns="">
+               <Meldung>
+                  <Code>300</Code>
+                  <Beschreibung>API-Key nicht gefunden oder abgelaufen</Beschreibung>
+               </Meldung>
+            </MeldungListe>
+         </GetGewerbeV2Result>
+      </GetGewerbeV2Response>
+   </s:Body>
+</s:Envelope>

@@ -1,0 +1,70 @@
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
+   <s:Body>
+      <GetGewerbeV2Response xmlns="http://gisa.wien.gv.at/public_svc/V2">
+         <GetGewerbeV2Result xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+            <Gewerbe xmlns="">
+               <GISAZahl>0012345678</GISAZahl>
+               <BerechtigungDaten>
+                  <Berechtigung>
+                     <GewerbeSchluessel>500001</GewerbeSchluessel>
+                     <Wortlaut>Handelsgewerbe mit Ausnahme der reglementierten Handelsgewerbe</Wortlaut>
+                     <Behoerde><Bezeichnung>Magistratisches Bezirksamt für den 1. Bezirk</Bezeichnung><Kuerzel>901</Kuerzel></Behoerde>
+                     <RechtswirksamAb>2020-03-01T00:00:00</RechtswirksamAb>
+                     <IstIndustriebetrieb>false</IstIndustriebetrieb>
+                     <Ruhend><IstRuhend>false</IstRuhend></Ruhend>
+                  </Berechtigung>
+                  <Berechtigung>
+                     <GewerbeSchluessel>500002</GewerbeSchluessel>
+                     <Wortlaut>Werbeagentur</Wortlaut>
+                     <RechtswirksamAb>2020-03-01T00:00:00</RechtswirksamAb>
+                     <EndigungDatum>2024-12-31T00:00:00</EndigungDatum>
+                     <IstIndustriebetrieb>false</IstIndustriebetrieb>
+                     <Ruhend><IstRuhend>false</IstRuhend></Ruhend>
+                  </Berechtigung>
+                  <Historie>
+                     <Berechtigung>
+                        <GewerbeSchluessel>500009</GewerbeSchluessel>
+                        <Wortlaut>Alter Wortlaut</Wortlaut>
+                     </Berechtigung>
+                  </Historie>
+               </BerechtigungDaten>
+               <InhaberDaten>
+                  <Inhaber>
+                     <JurPerson>
+                        <Firmenname>Beispiel Handels GmbH</Firmenname>
+                        <FBNummer>123456a</FBNummer>
+                        <PersonID>99900000001</PersonID>
+                     </JurPerson>
+                     <RechtswirksamAb>2020-03-01T00:00:00</RechtswirksamAb>
+                  </Inhaber>
+               </InhaberDaten>
+               <StandortDaten>
+                  <Standort>
+                     <Postadresse>
+                        <PLZ>1010</PLZ>
+                        <Ort>Wien</Ort>
+                        <Strassenname>Musterstraße</Strassenname>
+                        <Orientierungsnummer>5</Orientierungsnummer>
+                        <Staat><Name>Österreich</Name><Isocode3>AUT</Isocode3><Code>A</Code></Staat>
+                     </Postadresse>
+                     <AlternativeBezeichnung/>
+                     <RechtswirksamAb>2022-06-01T00:00:00</RechtswirksamAb>
+                  </Standort>
+                  <Historie>
+                     <Standort>
+                        <Postadresse>
+                           <PLZ>8010</PLZ>
+                           <Ort>Graz</Ort>
+                           <Strassenname>Altgasse</Strassenname>
+                           <Orientierungsnummer>1</Orientierungsnummer>
+                        </Postadresse>
+                        <RechtswirksamAb>2020-03-01T00:00:00</RechtswirksamAb>
+                        <EndigungDatum>2022-05-31T00:00:00</EndigungDatum>
+                     </Standort>
+                  </Historie>
+               </StandortDaten>
+            </Gewerbe>
+         </GetGewerbeV2Result>
+      </GetGewerbeV2Response>
+   </s:Body>
+</s:Envelope>

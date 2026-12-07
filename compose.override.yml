@@ -3,6 +3,8 @@ services:
   app:
     volumes:
       - node_modules_at:/app/packages/at/node_modules
+      - node_modules_at_gisa:/app/packages/at-gisa/node_modules
 
 volumes:
   node_modules_at:
+  node_modules_at_gisa:

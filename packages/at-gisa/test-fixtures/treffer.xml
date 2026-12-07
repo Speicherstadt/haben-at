@@ -1,0 +1,37 @@
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
+   <s:Body>
+      <SearchPersonJurResponse xmlns="http://gisa.wien.gv.at/public_svc/V2">
+         <SearchPersonJurResult xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+            <GewerbeListe xmlns="">
+               <Gewerbe>
+                  <GISAZahl>0012345678</GISAZahl>
+                  <BerechtigungDaten>
+                     <Berechtigung>
+                        <GewerbeSchluessel>500001</GewerbeSchluessel>
+                        <Wortlaut>Handelsgewerbe mit Ausnahme der reglementierten Handelsgewerbe</Wortlaut>
+                     </Berechtigung>
+                  </BerechtigungDaten>
+                  <InhaberDaten>
+                     <Inhaber><JurPerson><Firmenname>Beispiel Handels GmbH</Firmenname><FBNummer>123456a</FBNummer></JurPerson></Inhaber>
+                  </InhaberDaten>
+                  <StandortDaten>
+                     <Standort><Postadresse><PLZ>1010</PLZ><Ort>Wien</Ort><Staat><Name>Österreich</Name><Isocode3>AUT</Isocode3></Staat></Postadresse></Standort>
+                  </StandortDaten>
+               </Gewerbe>
+               <Gewerbe>
+                  <GISAZahl>23456789</GISAZahl>
+                  <BerechtigungDaten>
+                     <Berechtigung><GewerbeSchluessel>500004</GewerbeSchluessel><Wortlaut>Unternehmensberatung</Wortlaut></Berechtigung>
+                  </BerechtigungDaten>
+                  <InhaberDaten>
+                     <Inhaber><JurPerson><Firmenname>Beispiel Beratung OG</Firmenname></JurPerson></Inhaber>
+                  </InhaberDaten>
+                  <StandortDaten>
+                     <Standort><Postadresse><PLZ>5020</PLZ><Ort>Salzburg</Ort></Postadresse></Standort>
+                  </StandortDaten>
+               </Gewerbe>
+            </GewerbeListe>
+         </SearchPersonJurResult>
+      </SearchPersonJurResponse>
+   </s:Body>
+</s:Envelope>
