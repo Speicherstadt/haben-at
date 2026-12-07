@@ -52,6 +52,20 @@ describe("GISA-Client (haben-at#2)", () => {
     );
   });
 
+  it("ohne Treffer fehlt die GewerbeListe ganz: leere Trefferliste, auch neben einer Warnung", async () => {
+    // WSDL: Returncode und GewerbeListe mit EmitDefaultValue="false", bei OK und ohne Liste bleibt das Ergebnis leer
+    const umschlag = (inhalt: string) =>
+      `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><SearchPersonNatResponse xmlns="http://gisa.wien.gv.at/public_svc/V2">${inhalt}</SearchPersonNatResponse></s:Body></s:Envelope>`;
+    const leer = umschlag('<SearchPersonNatResult xmlns:i="http://www.w3.org/2001/XMLSchema-instance"/>');
+    const nurWarnung = umschlag(
+      '<SearchPersonNatResult xmlns:i="http://www.w3.org/2001/XMLSchema-instance"><MeldungListe xmlns=""><Meldung><Code>900</Code><Beschreibung>Hinweis</Beschreibung><Meldungsart>Warning</Meldungsart></Meldung></MeldungListe></SearchPersonNatResult>',
+    );
+    const { fetch } = fakeFetch({ body: leer }, { body: nurWarnung });
+    const client = gisaClient({ apikey: APIKEY, fetch });
+    expect(await client.suchePerson({ familienname: "Niemand" })).toMatchObject({ art: "ok", daten: [] });
+    expect(await client.suchePerson({ familienname: "Niemand" })).toMatchObject({ art: "ok", daten: [] });
+  });
+
   it("maskiert Sonderzeichen im Namen", async () => {
     const { fetch, aufrufe } = fakeFetch({ body: fixture("treffer-leer.xml") });
     await gisaClient({ apikey: APIKEY, fetch }).sucheFirma({ name: "Müller & Söhne <OG>" });
