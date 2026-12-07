@@ -8,4 +8,4 @@ Prüfung österreichischer Geschäftspartner über die öffentliche GISA-Schnitt
 
 Die Schnittstelle braucht einen API-Key, den eine Person mit ID Austria unter <https://www.gisa.gv.at/sst-Neuausstellung> beantragt. Er ist kostenlos, gilt ein Jahr, und jede Person hat nur einen. Laut Nutzungsbedingungen dient die Schnittstelle nur der Validierung, nicht für Massenabfragen. Technische Dokumentation, XML-Struktur und Beispiele stehen auf der [Seite des BMWET](https://www.bmwet.gv.at/Themen/Unternehmen/GISA_Gewerbeinformationssystem/GISA_Schnittstelle.html).
 
-Nicht enthalten: amtssignierte Auszüge als PDF, ausländische Versicherungs- und Kreditvermittler (VKR), Kataloge der Gewerbeschlüssel.
+Nicht enthalten: amtssignierte Auszüge als PDF, ausländische Versicherungs- und Kreditvermittler (VKR), Kataloge der Gewerbeschlüssel und Gewerbearten.
