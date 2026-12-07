@@ -51,11 +51,9 @@ function namenDes(inhaber: Inhaber): string[] {
 const strasseDes = (standort: Standort): string => [standort.strasse, standort.hausnummer].filter(Boolean).join(" ");
 const anschrift = (standort: Standort): string => [strasseDes(standort), [standort.plz, standort.ort].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 
-const aufrecht = (gewerbe: Gewerbe) => gewerbe.berechtigungen.filter((b) => !b.endigung && !b.ruhend);
-
-function gueltigkeit(gewerbe: Gewerbe): Abweichung[] {
-  if (aufrecht(gewerbe).length > 0) return [];
-  const beendet = gewerbe.berechtigungen.length === 0 || gewerbe.berechtigungen.every((b) => b.endigung);
+function gueltigkeit({ berechtigung }: Gewerbe): Abweichung[] {
+  if (berechtigung && !berechtigung.endigung && !berechtigung.ruhend) return [];
+  const beendet = !berechtigung || berechtigung.endigung !== null;
   return [{ feld: "gueltigkeit", kontakt: "aufrecht", gisa: beendet ? "beendet" : "ruhend" }];
 }
 
@@ -76,11 +74,9 @@ function vergleiche(kontakt: Kontaktdaten, gewerbe: Gewerbe): Abweichung[] {
       abweichungen.push({ feld: "standort", kontakt: bekannt, gisa: anschrift(standort) });
     }
   }
-  if (kontakt.wortlaut !== undefined) {
-    const wortlaute = aufrecht(gewerbe).map((b) => b.wortlaut);
-    if (!wortlaute.some((w) => gleich(w, kontakt.wortlaut ?? ""))) {
-      abweichungen.push({ feld: "wortlaut", kontakt: kontakt.wortlaut, gisa: wortlaute.join("; ") });
-    }
+  const wortlaut = gewerbe.berechtigung?.wortlaut ?? "";
+  if (kontakt.wortlaut !== undefined && !gleich(wortlaut, kontakt.wortlaut)) {
+    abweichungen.push({ feld: "wortlaut", kontakt: kontakt.wortlaut, gisa: wortlaut });
   }
   return [...abweichungen, ...gueltigkeit(gewerbe)];
 }

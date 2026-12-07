@@ -46,6 +46,7 @@ export function gisaClient({ apikey, fetch = globalThis.fetch, timeoutMs = 10_00
     erwartet: (gelesen: GelesenerInhalt) => T | null,
   ): Promise<GisaAntwort<T>> {
     let antwort: Response;
+    let roh: string;
     try {
       antwort = await fetch(GISA_URL, {
         method: "POST",
@@ -53,11 +54,12 @@ export function gisaClient({ apikey, fetch = globalThis.fetch, timeoutMs = 10_00
         body: soapAnfrage(methode, apikey, felder),
         signal: AbortSignal.timeout(timeoutMs),
       });
+      // Auch das Lesen der Antwort kann an der Zeitgrenze oder einem Abbruch der Verbindung scheitern
+      roh = await antwort.text();
     } catch {
       // Die Fehlermeldung von fetch wird nicht weitergegeben: Sie könnte Teile der Anfrage samt API-Key enthalten
       return { art: "fehler", grund: "GISA ist nicht erreichbar.", roh: null };
     }
-    const roh = await antwort.text();
     if (!antwort.ok) return { art: "fehler", grund: `GISA antwortet mit HTTP ${antwort.status}.`, roh };
     const gelesen = leseAntwort(roh);
     if (gelesen.art === "meldung") return { art: "meldung", meldung: gelesen.meldung, roh };

@@ -25,10 +25,8 @@ describe("GISA-Client (haben-at#2)", () => {
 
     expect(antwort.art === "ok" && antwort.daten).toEqual({
       gisaZahl: "0012345678",
-      berechtigungen: [
-        { gewerbeschluessel: "500001", wortlaut: "Handelsgewerbe mit Ausnahme der reglementierten Handelsgewerbe", ruhend: false, endigung: null },
-        { gewerbeschluessel: "500002", wortlaut: "Werbeagentur", ruhend: false, endigung: "2024-12-31" },
-      ],
+      // die Berechtigung aus der Historie zählt nicht
+      berechtigung: { gewerbeschluessel: "500001", wortlaut: "Handelsgewerbe mit Ausnahme der reglementierten Handelsgewerbe", ruhend: false, endigung: null },
       inhaber: [{ art: "juristisch", firmenname: "Beispiel Handels GmbH", firmenbuchnummer: "123456a" }],
       standort: { plz: "1010", ort: "Wien", strasse: "Musterstraße", hausnummer: "5" },
     });
@@ -69,7 +67,7 @@ describe("GISA-Client (haben-at#2)", () => {
 
   it("eine Warnung neben den Daten ist kein Fehler (Meldungsart Fehler, Warning, Info laut WSDL)", async () => {
     const mitWarnung = fixture("gewerbe-firma.xml").replace(
-      "<Gewerbe xmlns=\"\">",
+      '<Gewerbe xmlns="">',
       '<MeldungListe xmlns=""><Meldung><Code>900</Code><Beschreibung>Hinweis</Beschreibung><Meldungsart>Warning</Meldungsart></Meldung></MeldungListe><Gewerbe xmlns="">',
     );
     const { fetch } = fakeFetch({ body: mitWarnung });
@@ -106,7 +104,11 @@ describe("GISA-Client (haben-at#2)", () => {
     });
 
     // Selbstprüfung PR #30: bricht die Verbindung beim Lesen der Antwort ab, ist das „nicht erreichbar“, keine Ausnahme
-    const abbruch = (async () => ({ ok: true, status: 200, text: () => Promise.reject(new Error(`abgebrochen ${APIKEY}`)) })) as unknown as typeof globalThis.fetch;
+    const abbruch = (async () => ({
+      ok: true,
+      status: 200,
+      text: () => Promise.reject(new Error(`abgebrochen ${APIKEY}`)),
+    })) as unknown as typeof globalThis.fetch;
     expect(await gisaClient({ apikey: APIKEY, fetch: abbruch }).gewerbe("12345678")).toEqual({ art: "fehler", grund: "GISA ist nicht erreichbar.", roh: null });
 
     // Eine Trefferliste ist keine Antwort auf die Detailabfrage

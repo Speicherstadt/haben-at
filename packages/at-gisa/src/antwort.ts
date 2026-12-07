@@ -27,7 +27,8 @@ export interface Standort {
 
 export interface Gewerbe {
   gisaZahl: string;
-  berechtigungen: Berechtigung[];
+  /** Eine GISA-Zahl gehört zu genau einer Gewerbeberechtigung (WSDL: BerechtigungDaten mit einer Berechtigung) */
+  berechtigung: Berechtigung | null;
   inhaber: Inhaber[];
   standort: Standort | null;
 }
@@ -88,7 +89,7 @@ function standort(k: Knoten | undefined): Standort | null {
 function gewerbe(k: Knoten): Gewerbe {
   return {
     gisaZahl: text(k.GISAZahl),
-    berechtigungen: liste(knoten(k.BerechtigungDaten)?.Berechtigung).map(berechtigung),
+    berechtigung: liste(knoten(k.BerechtigungDaten)?.Berechtigung).map(berechtigung)[0] ?? null,
     inhaber: liste(knoten(k.InhaberDaten)?.Inhaber)
       .map(inhaber)
       .filter((i): i is Inhaber => i !== null),
@@ -109,15 +110,18 @@ export function leseAntwort(xml: string): GelesenerInhalt {
   const result = response && knoten(Object.values(response)[0]);
   if (!result) return { art: "unlesbar" };
 
-  const meldung = liste(knoten(result.MeldungListe)?.Meldung)[0];
-  if (text(result.Returncode) === "ERROR" || meldung) {
-    return { art: "meldung", meldung: { code: Number(text(meldung?.Code)) || 0, text: text(meldung?.Beschreibung) } };
+  // Fehler: Returncode ERROR (technische Dokumentation V2) oder eine Meldung der Art „Fehler“ (WSDL: Fehler, Warning,
+  // Info); eine Warnung oder ein Hinweis neben den Daten ändert am Ergebnis nichts
+  const meldungen = liste(knoten(result.MeldungListe)?.Meldung);
+  const fehler = text(result.Returncode) === "ERROR" ? meldungen[0] : meldungen.find((m) => text(m.Meldungsart) === "Fehler");
+  if (text(result.Returncode) === "ERROR" || fehler) {
+    return { art: "meldung", meldung: { code: Number(text(fehler?.Code)) || 0, text: text(fehler?.Beschreibung) } };
   }
   const detail = knoten(result.Gewerbe);
   if (detail) return { art: "gewerbe", gewerbe: gewerbe(detail) };
   const trefferliste = knoten(result.GewerbeListe);
   // Eine leere Trefferliste kommt als leeres Element oder fehlt ganz
-  if (trefferliste || "GewerbeListe" in result || Object.keys(result).length === 0) {
+  if (trefferliste || "GewerbeListe" in result || Object.keys(result).every((k) => k === "MeldungListe")) {
     return { art: "treffer", treffer: liste(trefferliste?.Gewerbe).map(gewerbe) };
   }
   return { art: "unlesbar" };

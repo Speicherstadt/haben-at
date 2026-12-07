@@ -28,15 +28,15 @@ describe("Prüfung eines Partners gegen GISA (haben-at#2)", () => {
   });
 
   it("abweichend: Name, Standort und Wortlaut als Vorschlag, nichts wird überschrieben", async () => {
-    const kontakt = { ...firma, name: "Beispiel Handel GmbH", plz: "8010", ort: "Graz", strasse: "Altgasse 1", wortlaut: "Werbeagentur" };
+    const kontakt = { ...firma, name: "Beispiel Handel GmbH", plz: "8010", ort: "Graz", strasse: "Altgasse 1", wortlaut: "Alter Wortlaut" };
     const ergebnis = await pruefeGisaZahl(clientMit({ body: fixture("gewerbe-firma.xml") }), kontakt, jetzt);
     expect(ergebnis.ergebnis).toBe("abweichend");
     expect(ergebnis.ergebnis === "abweichend" && ergebnis.abweichungen).toEqual([
       { feld: "name", kontakt: "Beispiel Handel GmbH", gisa: "Beispiel Handels GmbH" },
       // der frühere Standort aus der Historie zählt nicht
       { feld: "standort", kontakt: "Altgasse 1, 8010 Graz", gisa: "Musterstraße 5, 1010 Wien" },
-      // die beendete Berechtigung „Werbeagentur“ zählt nicht
-      { feld: "wortlaut", kontakt: "Werbeagentur", gisa: "Handelsgewerbe mit Ausnahme der reglementierten Handelsgewerbe" },
+      // der frühere Wortlaut aus der Historie zählt nicht
+      { feld: "wortlaut", kontakt: "Alter Wortlaut", gisa: "Handelsgewerbe mit Ausnahme der reglementierten Handelsgewerbe" },
     ]);
   });
 
@@ -50,6 +50,13 @@ describe("Prüfung eines Partners gegen GISA (haben-at#2)", () => {
       const ergebnis = await pruefeGisaZahl(clientMit({ body: fixture("gewerbe-ruhend.xml") }), { gisaZahl: "87654321", name }, jetzt);
       expect(ergebnis.ergebnis === "abweichend" && ergebnis.abweichungen).toEqual([{ feld: "gueltigkeit", kontakt: "aufrecht", gisa: "ruhend" }]);
     }
+  });
+
+  it("beendetes Gewerbe: abweichend bei der Gültigkeit, auch wenn Name und Wortlaut stimmen", async () => {
+    const kontakt = { gisaZahl: "76543210", name: "Erika Musterfrau", wortlaut: "Fotografie" };
+    const ergebnis = await pruefeGisaZahl(clientMit({ body: fixture("gewerbe-beendet.xml") }), kontakt, jetzt);
+    expect(ergebnis.ergebnis === "abweichend" && ergebnis.abweichungen).toEqual([{ feld: "gueltigkeit", kontakt: "aufrecht", gisa: "beendet" }]);
+    expect(ergebnis.ergebnis === "abweichend" && ergebnis.gewerbe[0]?.berechtigung?.endigung).toBe("2025-09-30");
   });
 
   it("nicht gefunden: GISA meldet 1000", async () => {

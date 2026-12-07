@@ -13,14 +13,6 @@
                      <IstIndustriebetrieb>false</IstIndustriebetrieb>
                      <Ruhend><IstRuhend>false</IstRuhend></Ruhend>
                   </Berechtigung>
-                  <Berechtigung>
-                     <GewerbeSchluessel>500002</GewerbeSchluessel>
-                     <Wortlaut>Werbeagentur</Wortlaut>
-                     <RechtswirksamAb>2020-03-01T00:00:00</RechtswirksamAb>
-                     <EndigungDatum>2024-12-31T00:00:00</EndigungDatum>
-                     <IstIndustriebetrieb>false</IstIndustriebetrieb>
-                     <Ruhend><IstRuhend>false</IstRuhend></Ruhend>
-                  </Berechtigung>
                   <Historie>
                      <Berechtigung>
                         <GewerbeSchluessel>500009</GewerbeSchluessel>
