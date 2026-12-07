@@ -79,9 +79,11 @@ jobs:
                     fi
                   } > README.md ;;
                 bun.lock)
-                  # Fassung von Haben; bun install trägt die Pakete packages/at* wieder ein
+                  # Fassung von Haben; bun install trägt die Pakete packages/at* wieder ein. Ohne Lifecycle-Skripte und
+                  # ohne Token: Der frisch gemergte Code ist in Haben AT noch ungeprüft und sähe sonst SKILLS_TOKEN
+                  # (Umgebung und Header von actions/checkout in .git/config)
                   git checkout --theirs bun.lock
-                  bun install ;;
+                  env -u GH_TOKEN -u TOKEN bun install --ignore-scripts ;;
                 *)
                   echo "::error file=$datei::Konflikt in $datei: von Hand mergen (.claude/rules/haben-at.md, „Merge von Haben“)"
                   exit 1 ;;
