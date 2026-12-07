@@ -5,22 +5,22 @@ import { FAHRZEUGE_AT, KILOMETERGELD_STAENDE } from "./kilometergeld-saetze.ts";
 // Erwartungen aus § 10 Abs. 3 und 5 RGV idF BGBl. I Nr. 144/2024 (ab 1.1.2025) und BGBl. I Nr. 26/2025 (ab 1.7.2025)
 describe("Kilometergeld Österreich (#14)", () => {
   it("Pkw: 100 km ergeben am 1.1.2025, am 1.7.2025 und 2026 jeweils 50,00 €", () => {
-    expect(kilometergeld(100, "2025-01-01", "pkw")).toBe(5000);
-    expect(kilometergeld(100, "2025-07-01", "pkw")).toBe(5000);
-    expect(kilometergeld(100, "2026-03-15", "pkw")).toBe(5000);
+    expect(kilometergeld(100_000, "2025-01-01", "pkw")).toBe(5000);
+    expect(kilometergeld(100_000, "2025-07-01", "pkw")).toBe(5000);
+    expect(kilometergeld(100_000, "2026-03-15", "pkw")).toBe(5000);
   });
 
   it("Motorrad: 100 km ergeben am 30.6.2025 50,00 €, ab 1.7.2025 und 2026 25,00 €", () => {
-    expect(kilometergeld(100, "2025-06-30", "motorrad")).toBe(5000);
-    expect(kilometergeld(100, "2025-07-01", "motorrad")).toBe(2500);
-    expect(kilometergeld(100, "2026-12-31", "motorrad")).toBe(2500);
+    expect(kilometergeld(100_000, "2025-06-30", "motorrad")).toBe(5000);
+    expect(kilometergeld(100_000, "2025-07-01", "motorrad")).toBe(2500);
+    expect(kilometergeld(100_000, "2026-12-31", "motorrad")).toBe(2500);
   });
 
   it("Fahrrad: 100 km ergeben am 30.6.2025 50,00 €, ab 1.7.2025 und 2026 25,00 €", () => {
-    expect(kilometergeld(100, "2025-06-30", "fahrrad")).toBe(5000);
-    expect(kilometergeld(100, "2025-07-01", "fahrrad")).toBe(2500);
+    expect(kilometergeld(100_000, "2025-06-30", "fahrrad")).toBe(5000);
+    expect(kilometergeld(100_000, "2025-07-01", "fahrrad")).toBe(2500);
     // Ab 1.10.2026 zählt L1e-B nicht mehr als Fahrrad (BGBl. I Nr. 17/2026); der Satz für Fahrräder bleibt
-    expect(kilometergeld(100, "2026-10-01", "fahrrad")).toBe(2500);
+    expect(kilometergeld(100_000, "2026-10-01", "fahrrad")).toBe(2500);
   });
 
   it("nennt den Rechtsstand, nach dem gerechnet ist", () => {
@@ -36,15 +36,17 @@ describe("Kilometergeld Österreich (#14)", () => {
     expect(kilometersatz("2025-03-01", "")).toBeNull();
     expect(kilometersatz("2025-02-30", "pkw")).toBeNull();
     expect(kilometersatz("1.3.2025", "pkw")).toBeNull();
-    expect(kilometergeld(100, "2027-01-01", "pkw")).toBeNull();
+    expect(kilometergeld(100_000, "2027-01-01", "pkw")).toBeNull();
   });
 
-  it("rundet auf Cent und zahlt für keine Strecke nichts", () => {
-    expect(kilometergeld(12.3, "2025-08-01", "motorrad")).toBe(308);
+  it("Strecke in Tausendsteln Kilometer, kaufmännisch auf Cent gerundet, für keine Strecke nichts", () => {
+    expect(kilometergeld(12_300, "2025-08-01", "motorrad")).toBe(308);
     // 2,3 km × 0,25 € = 0,575 €, kaufmännisch 0,58 €; als Gleitkommazahl wäre es 57,4999…
-    expect(kilometergeld(2.3, "2025-07-01", "motorrad")).toBe(58);
+    expect(kilometergeld(2_300, "2025-07-01", "motorrad")).toBe(58);
+    // auch bei 0,50 € mit zwei Nachkommastellen: 1,15 km = 0,575 €
+    expect(kilometergeld(1_150, "2025-07-01", "pkw")).toBe(58);
     expect(kilometergeld(0, "2025-08-01", "pkw")).toBe(0);
-    expect(kilometergeld(-5, "2025-08-01", "pkw")).toBe(0);
+    expect(kilometergeld(-5_000, "2025-08-01", "pkw")).toBe(0);
   });
 
   it("Datum: nur echte Kalendertage in der Form JJJJ-MM-TT", () => {

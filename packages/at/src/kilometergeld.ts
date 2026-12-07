@@ -1,4 +1,4 @@
-import type { Cents } from "@haben/core";
+import { type Cents, lineAmount, type Millis } from "@haben/core";
 import { FAHRZEUGE_AT, type FahrzeugAT, KILOMETERGELD_STAENDE } from "./kilometergeld-saetze.ts";
 
 export interface Kilometersatz {
@@ -29,9 +29,13 @@ export function kilometersatz(datum: string, fahrzeug: string): Kilometersatz | 
   return stand ? { satz: stand.saetze[fahrzeug], stand: stand.id } : null;
 }
 
-/** Betrag einer Fahrt, gerundet auf Cent wie fahrtBetrag in Haben; null, wenn es keinen Satz gibt */
-export function kilometergeld(km: number, datum: string, fahrzeug: string): Cents | null {
+/**
+ * Betrag einer Fahrt, kaufmännisch auf Cent gerundet; null, wenn es keinen Satz gibt. Die Strecke kommt in Tausendsteln
+ * Kilometer (Millis, 2,3 km = 2300): Als Gleitkommazahl ergäbe 2,3 km × 25 Cent 57,4999… statt 57,5 und damit 57 statt
+ * 58 Cent. Gerechnet wird mit lineAmount aus Haben, wie Menge × Einzelpreis einer Rechnungszeile.
+ */
+export function kilometergeld(strecke: Millis, datum: string, fahrzeug: string): Cents | null {
   const satz = kilometersatz(datum, fahrzeug);
   if (!satz) return null;
-  return km > 0 ? Math.round(km * satz.satz) : 0;
+  return strecke > 0 ? lineAmount(strecke, satz.satz) : 0;
 }
