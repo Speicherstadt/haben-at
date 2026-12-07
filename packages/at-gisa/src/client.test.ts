@@ -67,6 +67,16 @@ describe("GISA-Client (haben-at#2)", () => {
     expect(antwort.art === "meldung" && antwort.roh).toContain("<Code>300</Code>");
   });
 
+  it("eine Warnung neben den Daten ist kein Fehler (Meldungsart Fehler, Warning, Info laut WSDL)", async () => {
+    const mitWarnung = fixture("gewerbe-firma.xml").replace(
+      "<Gewerbe xmlns=\"\">",
+      '<MeldungListe xmlns=""><Meldung><Code>900</Code><Beschreibung>Hinweis</Beschreibung><Meldungsart>Warning</Meldungsart></Meldung></MeldungListe><Gewerbe xmlns="">',
+    );
+    const { fetch } = fakeFetch({ body: mitWarnung });
+    const antwort = await gisaClient({ apikey: APIKEY, fetch }).gewerbe("0012345678");
+    expect(antwort.art === "ok" && antwort.daten.gisaZahl).toBe("0012345678");
+  });
+
   it("fragt eine ungültige GISA-Zahl gar nicht erst an", async () => {
     const { fetch, aufrufe } = fakeFetch({ body: fixture("gewerbe-firma.xml") });
     const client = gisaClient({ apikey: APIKEY, fetch });
@@ -94,6 +104,10 @@ describe("GISA-Client (haben-at#2)", () => {
       art: "fehler",
       grund: "Die Antwort von GISA lässt sich nicht lesen.",
     });
+
+    // Selbstprüfung PR #30: bricht die Verbindung beim Lesen der Antwort ab, ist das „nicht erreichbar“, keine Ausnahme
+    const abbruch = (async () => ({ ok: true, status: 200, text: () => Promise.reject(new Error(`abgebrochen ${APIKEY}`)) })) as unknown as typeof globalThis.fetch;
+    expect(await gisaClient({ apikey: APIKEY, fetch: abbruch }).gewerbe("12345678")).toEqual({ art: "fehler", grund: "GISA ist nicht erreichbar.", roh: null });
 
     // Eine Trefferliste ist keine Antwort auf die Detailabfrage
     const falsch = fakeFetch({ body: fixture("treffer.xml") });
