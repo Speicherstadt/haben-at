@@ -43,6 +43,14 @@ Danach die Prüfung oben laufen lassen.
 2. In einem Clone von `Speicherstadt/haben`, nicht hier (in einer Cloud-Session mit `add_repo`): die deutsche Umsetzung als eigenes Modul oder Paket hinter die Schnittstelle legen, ohne ihr Verhalten zu ändern. Je Nahtstelle ein kleiner Pull Request nach den Skills `beitrag` und `checks`. Das Einbinden gehört dazu: Haben wählt die Umsetzung über eine Einstellung oder ein Register, sodass Haben AT nur sein Paket und einen Konfigurationswert ergänzt.
 3. Nach dem Merge in Haben holt der Maintainer von Haben AT den Stand mit einem Merge (`git fetch upstream && git merge upstream/main`), nie mit Rebase oder Squash. Erst dann entsteht die österreichische Umsetzung unter `packages/at*`, mit eigenen Tests für die österreichischen Regeln.
 
+## Oberfläche
+
+Die Oberfläche bleibt so weit wie möglich in `apps/web` von Haben – kein eigenes UI-Paket auf Vorrat:
+
+1. **Bestehende Masken (Regelfall):** Formulare, Tabellen und Auswertungen (etwa Kilometergeld, Steuersätze, Kontenrahmen, UVA-Kennzahlen) bleiben in Haben und beziehen Daten, Labels, Validierung und Rechenlogik über eine Nahtstelle aus `packages/at*`.
+2. **Parallele Behörden-Abläufe:** Seiten mit deutschem Gegenstück (etwa Übermittlung ELSTER/FinanzOnline oder Registerprüfung USt-IdNr./GISA) leben fachlich neutral in Haben; das österreichische Paket liefert den Adapter und nötige Eingabefelder.
+3. **Rein österreichische Seiten:** Erst wenn eine Ansicht kein deutsches Gegenstück hat (etwa WEBEKU/SVS), entsteht in Haben ein minimaler UI-Einhängepunkt (Route/Slot) und die Ansicht im passenden `packages/at-*`-Paket.
+
 ## Issues, Pull Requests, Skills
 
 - Österreichisches (UVA, EKR, ebInterface, GISA, Kleinunternehmer nach österreichischem UStG …): Issue und Pull Request in `Speicherstadt/haben-at`. Nahtstelle oder Fehler im gemeinsamen Teil: in `Speicherstadt/haben`.
