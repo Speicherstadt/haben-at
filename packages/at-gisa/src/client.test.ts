@@ -66,6 +66,16 @@ describe("GISA-Client (haben-at#2)", () => {
     expect(await client.suchePerson({ familienname: "Niemand" })).toMatchObject({ art: "ok", daten: [] });
   });
 
+  it("ein nil-Ergebnis ist keine leere Trefferliste, sondern eine unlesbare Antwort", async () => {
+    // WSDL: SearchPersonNatResult nillable="true"; nur ein vorhandenes, leeres Ergebnis heißt „keine Treffer“
+    const nil = (wert: string) =>
+      `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><SearchPersonNatResponse xmlns="http://gisa.wien.gv.at/public_svc/V2"><SearchPersonNatResult i:nil="${wert}" xmlns:i="http://www.w3.org/2001/XMLSchema-instance"/></SearchPersonNatResponse></s:Body></s:Envelope>`;
+    const { fetch } = fakeFetch({ body: nil("true") }, { body: nil("1") });
+    const client = gisaClient({ apikey: APIKEY, fetch });
+    expect(await client.suchePerson({ familienname: "Niemand" })).toMatchObject({ art: "fehler" });
+    expect(await client.suchePerson({ familienname: "Niemand" })).toMatchObject({ art: "fehler" });
+  });
+
   it("maskiert Sonderzeichen im Namen", async () => {
     const { fetch, aufrufe } = fakeFetch({ body: fixture("treffer-leer.xml") });
     await gisaClient({ apikey: APIKEY, fetch }).sucheFirma({ name: "Müller & Söhne <OG>" });
