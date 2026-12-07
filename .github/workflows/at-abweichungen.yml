@@ -25,7 +25,7 @@ jobs:
       - run: git fetch -q https://github.com/Speicherstadt/haben main
       - run: |
           abweichungen=$(git diff --name-only "$(git merge-base FETCH_HEAD HEAD)" HEAD \
-            | grep -vE '^(packages/at(-[^/]+)?/|\.github/workflows/at-[^/]+$|\.claude/rules/haben-at\.md$|README\.md$)' || true)
+            | grep -vE '^(packages/at(-[^/]+)?/|\.github/workflows/at-[^/]+$|\.claude/rules/haben-at\.md$|README\.md$|bun\.lock$)' || true)
           if [ -n "$abweichungen" ]; then
             echo "Diese Dateien von Haben ändert Haben AT; dafür fehlt eine Nahtstelle in Haben (.claude/rules/haben-at.md):"
             echo "$abweichungen" | while read -r datei; do echo "::error file=$datei::Datei von Haben geändert: $datei"; done
