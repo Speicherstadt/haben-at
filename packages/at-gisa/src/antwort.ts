@@ -97,6 +97,12 @@ function gewerbe(k: Knoten): Gewerbe {
   };
 }
 
+/** Der Parser verwirft Attribute; ob ein leeres Element xsi:nil trägt, steht nur im Rohtext */
+function istNil(xml: string, element: string): boolean {
+  const name = element.replace(/[.-]/g, "\\$&");
+  return new RegExp(`<(?:[\\w.-]+:)?${name}\\s[^>]*\\bnil\\s*=\\s*["'](?:true|1)["']`).test(xml);
+}
+
 /** Liest das Ergebnis einer Methode aus dem SOAP-Umschlag; Fehler meldet GISA mit HTTP 200 und einer Meldung */
 export function leseAntwort(xml: string): GelesenerInhalt {
   let dokument: Knoten | undefined;
@@ -108,9 +114,9 @@ export function leseAntwort(xml: string): GelesenerInhalt {
   const body = knoten(knoten(dokument?.Envelope)?.Body);
   const response = body && knoten(Object.values(body)[0]);
   // Ohne Inhalt kommt das Ergebnis als leeres Element: Returncode OK und eine fehlende GewerbeListe schreibt GISA nicht
-  // (WSDL: EmitDefaultValue="false")
-  const inhalt = response && Object.values(response)[0];
-  const result = inhalt === "" ? {} : knoten(inhalt);
+  // (WSDL: EmitDefaultValue="false"). Ein nil-Ergebnis (WSDL: nillable="true") ist dagegen keine Antwort.
+  const [name, inhalt] = (response && Object.entries(response)[0]) || [];
+  const result = inhalt === "" && name && !istNil(xml, name) ? {} : knoten(inhalt);
   if (!result) return { art: "unlesbar" };
 
   // Fehler: Returncode ERROR (technische Dokumentation V2) oder eine Meldung der Art „Fehler“ (WSDL: Fehler, Warning,
