@@ -58,10 +58,12 @@ describe("Rest einer Zahlung mit offener Korrektur (#1398)", () => {
     expect(angebot.feeRest).toBe(0);
   });
 
-  it("bleibt bei Skonto und Forderungsausfall, wenn der Rest nicht zur Korrektur passt", () => {
+  it("bietet bei einer offenen Korrektur, die den Rest nicht ausgleicht, keinen Rest als Skonto oder Forderungsausfall an (#2136)", () => {
+    // Bis #2136 stand hier Skonto und Forderungsausfall über den ganzen Rest von 29,00 €. Ausbuchen lässt sich aber nur der
+    // Stand nach der Korrektur (5,20 €); den ganzen Rest weist der Server ab. Die Gebühr eines Dienstleisters bleibt.
     const angebot = restAngebot(rechnung([korrektur]), zahlung(9000));
     expect(angebot.korrektur).toBeUndefined();
-    expect(angebot.restKinds).toEqual(["skonto", "forderungsausfall"]);
+    expect(angebot.restKinds).toEqual([]);
     expect(angebot.feeRest).toBe(-2900);
   });
 
@@ -133,6 +135,15 @@ describe("Knopf „Nächsten offenen“ (#1253)", () => {
 
   it("öffnet in einem anderen Filter den Filter „Offen“", () => {
     expect(naechstenOffenenZiel(undefined, "zugeordnet", undefined)).toEqual({ filter: "offen", suche: undefined, umsatz: undefined });
+  });
+
+  it("zeigt bei aktiver Richtung, Duplikatsverdacht oder Zeitraum ohne weiteren Treffer alle offenen Umsätze und setzt sie zurück (#2589)", () => {
+    const leer = { filter: "offen", suche: undefined, von: undefined, bis: undefined, bewegung: undefined, dublette: undefined, umsatz: undefined };
+    expect(naechstenOffenenZiel(undefined, "offen", undefined, { bewegung: "abgang" })).toEqual(leer);
+    expect(naechstenOffenenZiel(undefined, "offen", undefined, { dublette: true })).toEqual(leer);
+    expect(naechstenOffenenZiel(undefined, "offen", undefined, { von: "2026-01-01" })).toEqual(leer);
+    const aktuell = { filter: "alle" as const, bewegung: "abgang" as const, dublette: true as const, von: "2026-01-01", bis: "2026-01-31" };
+    expect({ ...aktuell, ...naechstenOffenenZiel(undefined, aktuell.filter, undefined, aktuell) }).toEqual(leer);
   });
 });
 
@@ -237,6 +248,10 @@ describe("Filterleiste der Umsatzliste (#1974)", () => {
     expect(filterGesetzt("offen", "Miete")).toBe(true);
     expect(filterGesetzt("alle", undefined)).toBe(true);
     expect(filterGesetzt("vorschlag", undefined)).toBe(true);
+    expect(filterGesetzt("offen", undefined, { bis: "2026-03-31" })).toBe(true);
+    expect(filterGesetzt("offen", undefined, {})).toBe(false);
+    expect(filterGesetzt("offen", undefined, { bewegung: "abgang" })).toBe(true);
+    expect(filterGesetzt("offen", undefined, { dublette: true })).toBe(true);
   });
 });
 

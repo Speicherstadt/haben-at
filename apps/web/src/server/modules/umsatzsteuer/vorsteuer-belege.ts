@@ -5,12 +5,15 @@ import {
   betrieblichNetto,
   betrieblichSteuer,
   gespeicherterAnteil,
+  inputTaxCode,
   paidTaxShares,
   periodRange,
   type BelegPrivat,
   type Cents,
   type Prozent,
   type VatPeriod,
+  istReverseChargeIn,
+  type ReverseChargeIn,
 } from "@haben/core";
 import { and, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { schema, type Db, type Tx } from "../../db/index.ts";
@@ -60,7 +63,7 @@ export async function vorsteuerAusBelegen(period: VatPeriod, q: Db | Tx) {
   // Ausführung geparkt (#2181), zählen statt der Belegbuchung die Umbuchungen im Zeitraum (steuer13b-erlaeuterung.ts)
   const geparkt = await geparkte13b(q, [...new Set(amounts.filter((a) => a.reverseCharge === "eu").map((a) => a.documentId))]);
   const reverseCharge: ReverseChargeSource[] = amounts
-    .filter((a): a is typeof a & { reverseCharge: "eu" | "drittland" } => a.reverseCharge === "eu" || a.reverseCharge === "drittland")
+    .filter((a): a is typeof a & { reverseCharge: ReverseChargeIn } => istReverseChargeIn(a.reverseCharge))
     .filter((a) => !geparkt.has(a.documentId))
     .map(({ privateShare, vorsteuerAbzug, vorsteuerAnteil, satzAnteil, reverseCharge: rc, erstattetBezahltes: _e, sign, ...a }) => ({
       ...a,
@@ -150,7 +153,8 @@ function gebuchteSkontoSteuer(
   rate: number,
 ): number {
   // § 17 Abs. 1 Satz 2 UStG: 0-%-Posten tragen keine Vorsteuerminderung und dürfen nicht auf VSt7 fallen (#2033)
-  const code = rate === 1900 ? "VSt19" : rate === 700 ? "VSt7" : null;
+  // Je Beleg höchstens ein eigener Satz (#696): VStAndere steht dann eindeutig für ihn
+  const code = rate === 0 ? null : inputTaxCode(rate);
   if (code === null) return 0;
   return recorded
     .filter(

@@ -31,7 +31,7 @@ Leistungen ins Drittland gehen auf 8338 bzw. 4338, steuerfreie Umsätze nach § 
 
 ## Stornorechnung und Rechnungskorrektur
 
-Eine Stornorechnung ist eine neue Rechnung mit allen Positionen der ursprünglichen, negativ, und wird sofort festgeschrieben. Eine Rechnungskorrektur entsteht als Entwurf mit negativen Positionen, die angepasst werden; sie muss den Betrag mindern. Beide bekommen eine eigene Nummer, verweisen auf die ursprüngliche Rechnung, übernehmen deren Umsatzsteuer-Behandlung und werden wie oben gebucht, mit gedrehten Seiten:
+Eine Stornorechnung ist eine neue Rechnung mit allen Positionen der ursprünglichen, negativ, und wird sofort festgeschrieben. Eine Rechnungskorrektur entsteht als Entwurf mit negativen Positionen, die angepasst werden; sie muss den Betrag mindern. Beide bekommen eine eigene Nummer, verweisen auf die ursprüngliche Rechnung (eine aus dem Umzug übernommene Gutschrift an einen Kunden auch ohne, siehe [unten](#eröffnungsbuchungen-für-offene-posten-aus-lexoffice)), übernehmen deren Umsatzsteuer-Behandlung und werden wie oben gebucht, mit gedrehten Seiten:
 
 | Konto SKR03 | Konto SKR04 | Soll | Haben |
 | --- | --- | --- | --- |
@@ -72,6 +72,8 @@ Beim Buchen eines Eingangsbelegs, gebucht auf das Belegdatum, bei § 13b und inn
 | Zahlung „Bank“: 1600 Verbindlichkeiten | Zahlung „Bank“: 3300 Verbindlichkeiten | | brutto |
 | Zahlung „privat“: 1890 Privateinlagen (GmbH, UG: 0730 Gesellschafter-Verrechnungskonto) | Zahlung „privat“: 2180 Privateinlagen (GmbH, UG: 3510) | | brutto |
 | Zahlung „Kasse“: 1000 Kasse | Zahlung „Kasse“: 1600 Kasse | | brutto |
+
+Ein [eigener Steuersatz](belege.md#eigener-steuersatz) und 16 % oder 5 % aus dem zweiten Halbjahr 2020 gehen auf „Abziehbare Vorsteuer“ (SKR03 1570, SKR04 1400), 16 % und 5 % mit Buchungsdatum bis 2023 auf 1575/1568 bzw. 1405/1403.
 
 Ein privat oder bar aus der [Kasse](kasse.md) bezahlter Beleg ist damit erledigt, außer bei der [Zahlung zum Beleg](#zahlung-zum-beleg). Ein über die Bank zu zahlender bleibt als Verbindlichkeit offen, bis die Zahlung im Bankabgleich zugeordnet ist. Gutschriften (negative Beträge) drehen die Seiten.
 
@@ -133,9 +135,11 @@ Im Bankabgleich lassen sich Umsätze ohne Rechnung oder Beleg einer dieser Arten
 | Kapitalertragsteuer an das Finanzamt (Ausschüttung, nur GmbH und UG) | 1746 | 3760 | Verbindlichkeit an Bank | Bank an Verbindlichkeit |
 | Kontoführung und Bankgebühren | 4970 | 6855 | Gebühren an Bank | Bank an Gebühren |
 | Mahngebühren und Verzugszinsen | 2650 Sonstige Zinsen und ähnliche Erträge | 7100 | – | Bank an Zinserträge, ohne Umsatzsteuer |
+| Mahngebühren an Lieferanten (gezahlt) | 4900 Sonstige betriebliche Aufwendungen | 6300 | Aufwand an Bank, ohne Vorsteuer | Bank an Aufwand (Erstattung) |
+| Verzugszinsen an Lieferanten (gezahlt) | 2110 Zinsaufwendungen für kurzfristige Verbindlichkeiten | 7310 | Zinsaufwand an Bank, ohne Vorsteuer | Bank an Zinsaufwand (Erstattung) |
 | Zinserträge (Guthabenzinsen auf ein betriebliches Konto) | 2650 Sonstige Zinsen und ähnliche Erträge | 7100 | – | Bank an Zinserträge, ohne Umsatzsteuer |
 | Steuerzahlung oder Erstattung | nach Steuerart, Bezugsjahr und Teil, siehe [Steuerzahlungen](bank-steuern-darlehen.md#steuerzahlungen) | ebenso | Steuerkonto an Bank | Bank an Steuerkonto |
-| Einnahme oder Ausgabe (Kategorie, Steuersatz) | Erlöse 8400/8300 mit Umsatzsteuer 1776/1771, Kleinunternehmer 8192, nicht steuerbare Einnahme 2742, Ausgaben auf das Konto der Kategorie, siehe [Auf eine Kategorie buchen](bank.md#auf-eine-kategorie-buchen) | 4400/4300 mit 3806/3801, 4184, 4970, Konto der Kategorie | Aufwand an Bank (ohne Vorsteuer), Erlösminderung | Bank an Erlöse und Umsatzsteuer bzw. an Versicherungsentschädigungen und Schadenersatzleistungen (ohne Umsatzsteuer) |
+| Einnahme oder Ausgabe (Kategorie, Steuersatz) | Erlöse 8400/8300 mit Umsatzsteuer 1776/1771, Kleinunternehmer 8192, nicht steuerbare Einnahme 2742, Karten-Cashback 8603, Ausgaben auf das Konto der Kategorie, siehe [Auf eine Kategorie buchen](bank.md#auf-eine-kategorie-buchen) | 4400/4300 mit 3806/3801, 4184, 4970, 4830, Konto der Kategorie | Aufwand an Bank (ohne Vorsteuer), Erlösminderung | Bank an Erlöse und Umsatzsteuer bzw. an Versicherungsentschädigungen und Schadenersatzleistungen oder Sonstige betriebliche Erträge (ohne Umsatzsteuer) |
 | Aufladung Guthaben (Aufwand ohne Vorsteuer) | Konto der gewählten Ausgabekategorie, siehe [Aufladung eines Guthabens](bank.md#aufladung-eines-guthabens) | Konto der Kategorie | Aufwand an Bank | – |
 | Darlehen: Auszahlung, Tilgung, Zinsen, Gebühren | Darlehenskonto (0630–0650, 1705–1708), Zinsen 2110/2120/2126, Gebühren 2141, siehe [Darlehen](bank-steuern-darlehen.md#darlehen) | 3150–3170, 3560–3567, 7310/7320/7326, 7355 | Tilgung, Zinsen, Gebühren an Bank | Bank an Darlehen (Auszahlung) |
 | Lohn/Gehalt an Mitarbeiter | 1740 Verbindlichkeiten aus Lohn und Gehalt | 3720 | Verbindlichkeit an Bank | Bank an Verbindlichkeit (Rückzahlung) |
@@ -183,7 +187,7 @@ Offener Eingangsbeleg (die Vorsteuer ist schon angemeldet):
 | 9000 Saldenvorträge | 9000 Saldenvorträge | brutto | |
 | 1600 Verbindlichkeiten | 3300 Verbindlichkeiten | | brutto |
 
-Eine offene Gutschrift vom Lieferanten bucht Haben genauso mit negativem Betrag, also Verbindlichkeiten an Saldenvortrag; die Minderung der Vorsteuer ist schon angemeldet. Eine Gutschrift im Gutschriftverfahren (Honorar, Provision aus sevDesk) ist ein Eingangsbeleg.
+Eine offene Gutschrift vom Lieferanten bucht Haben genauso mit negativem Betrag, also Verbindlichkeiten an Saldenvortrag; die Minderung der Vorsteuer ist schon angemeldet. Eine Gutschrift im Gutschriftverfahren (Honorar, Provision aus sevDesk) ist ein Eingangsbeleg. Eine offene Gutschrift an einen Kunden ist eine Rechnungskorrektur und bucht wie die offene Rechnung mit negativen Beträgen: Forderungen im Haben, bei Ist die Steuer im Soll von „USt nicht fällig“.
 
 Die spätere Zahlung wird wie jede andere gebucht. Für die Voranmeldung zählt bei Soll-Versteuerung eine übernommene Rechnung nicht noch einmal, ebenso wenig die Vorsteuer eines übernommenen Belegs. Steht schon eine [Eröffnung aus dem DATEV-Stapel](lexoffice.md#eröffnung-aus-dem-datev-stapel-gmbh-und-ug) nach dem Belegdatum, entfällt die Buchung: Der Posten steckt im Saldo der Forderungen bzw. Verbindlichkeiten der Eröffnung. Umgekehrt rechnet der Vorschlag der Eröffnung vorher übernommene Posten heraus.
 

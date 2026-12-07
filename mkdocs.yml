@@ -7,7 +7,8 @@ site_description: >-
   Haben, die Open-Source-Buchhaltung für Freiberufler, Selbstständige, Kleinunternehmer, GmbH und UG,
   selbst gehostet: E-Rechnung (ZUGFeRD, XRechnung), Bankabgleich, EÜR oder Bilanz mit E-Bilanz,
   Umsatzsteuer-Voranmeldung und Jahreserklärungen per ELSTER. Alternative zu Lexware Office und sevDesk.
-site_url: https://haben.app/
+# Haben AT baut dieselbe Doku unter eigener Adresse: Repo-Variable DOKU_URL (docs.yml), mit Schrägstrich am Ende
+site_url: !ENV [DOKU_URL, 'https://haben.app/']
 repo_url: https://github.com/Speicherstadt/haben
 repo_name: Speicherstadt/haben
 edit_uri: edit/main/docs/
@@ -27,18 +28,18 @@ docs_dir: docs
 use_directory_urls: false
 exclude_docs: |
   banner.svg
-# Hintergrund zu umgesetzten Entscheidungen; erreichbar über die Links in architektur.md und aus Code-Kommentaren
+# Hintergrund zu umgesetzten Entscheidungen; erreichbar über die Links in architektur.md und aus Code-Kommentaren.
+# Die alten Adressen der AGB und der Auftragsverarbeitung leiten nur noch auf haben.cloud weiter.
 not_in_nav: |
   adr/*.md
+  gehostet-agb.md
+  gehostet-avv.md
 
 nav:
   - Start: index.md
   - Übersicht: ueberblick.md
   - Suchen: suche.md
-  - Gehostet:
-      - Gehostet oder mit Partner: gehostet.md
-      - AGB für Haben gehostet: gehostet-agb.md
-      - Auftragsverarbeitung für Haben gehostet: gehostet-avv.md
+  - Ohne eigenen Server: gehostet.md
   - Betrieb:
       - Installation: installation.md
       - Compose-Generator: compose-generator.md
@@ -79,7 +80,9 @@ nav:
       - Bankimport und Abgleich: bank.md
       - Andere Banken: bank-spaltenzuordnung.md
       - Abruf über FinTS: bank-fints.md
+      - Abruf über Vivid: bank-vivid.md
       - Zahlungsdienstleister: bank-zahlungsdienstleister.md
+      - eBay-Kontolöschungen: bank-ebay-kontoloeschungen.md
       - Steuerzahlungen und Darlehen: bank-steuern-darlehen.md
   - Steuern und Auswertungen:
       - Umsatzsteuer-Voranmeldung: umsatzsteuer.md
@@ -100,7 +103,10 @@ nav:
   - Umzug und Import:
       - Umzug aus Lexoffice: lexoffice.md
       - Umzug aus sevDesk: sevdesk.md
+      - sevDesk ohne REST-API: sevdesk-export.md
+      - Belege aus sevDesk: sevdesk-belege.md
       - Umzug aus FastBill: fastbill.md
+      - Umzug aus MOCO: moco.md
       - Umzug aus BuchhaltungsButler: buchhaltungsbutler.md
       - Umzug aus Accountable: accountable.md
       - Umzug aus WISO EÜR & Kasse: wiso.md
@@ -120,6 +126,7 @@ nav:
       - Anmeldung und SSO-Modus: architektur-anmeldung.md
       - Agentic Engineering: agentic-engineering.md
       - Entwicklung: entwicklung.md
+      - Releases: releases.md
       - Mitwirken: mitwirken.md
       - Roadmap: roadmap.md
       - Lohn (Plan): lohn-plan.md

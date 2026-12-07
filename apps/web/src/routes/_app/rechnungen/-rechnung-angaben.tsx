@@ -66,6 +66,7 @@ export function RechnungAngaben({ data, cancelled }: { data: Detail; cancelled: 
               ? "Übernommenes Original"
               : FORMAT_LABEL[invoice.format]}
         </dd>
+        {/* Die Standardbehandlung wird nicht eigens genannt */}
         {invoice.taxTreatment !== "regulaer" && (
           <>
             <dt>Umsatzsteuer</dt>
@@ -123,6 +124,17 @@ export function RechnungAngaben({ data, cancelled }: { data: Detail; cancelled: 
               <Link to="/angebote/$id" params={{ id: data.fromQuote.id }}>
                 {data.fromQuote.number}
               </Link>
+            </dd>
+          </>
+        )}
+        {data.archivedReference && (
+          <>
+            <dt>Bezieht sich auf</dt>
+            <dd>
+              <Link to="/archiv/beleg/$id" params={{ id: data.archivedReference.id }}>
+                Rechnung {data.archivedReference.number}
+              </Link>{" "}
+              <span className="muted">im Archiv</span>
             </dd>
           </>
         )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyLine, positionenFehler, positionsFehler } from "./editor-lines.ts";
+import { articleTexts, emptyLine, linesInLanguage, nullPosition, parseLine, positionenFehler, positionsFehler, toLineState } from "./editor-lines.ts";
 
 const zeile = (patch: Partial<ReturnType<typeof emptyLine>>) => ({ ...emptyLine("Std.", 1900), ...patch });
 const gueltig = { description: "Beratung", quantity: "2", unitPrice: "95,00" };
@@ -81,5 +81,84 @@ describe("positionenFehler", () => {
       [`pos-${zweite.key}-einzelpreis`]: null,
       [`pos-${zweite.key}-rabatt`]: null,
     });
+  });
+});
+
+describe("Artikeltexte nach der Sprache des Belegs (#2150)", () => {
+  const artikel = { description: "Beratung", detail: "Konzeption", descriptionEn: "Consulting", detailEn: "Concept" };
+
+  it("nimmt im englischen Beleg die englischen Texte, im deutschen die deutschen", () => {
+    expect(articleTexts(artikel, "en")).toEqual({ description: "Consulting", detail: "Concept" });
+    expect(articleTexts(artikel, "de")).toEqual({ description: "Beratung", detail: "Konzeption" });
+  });
+
+  it("nimmt je Feld den deutschen Text, wenn der englische leer ist", () => {
+    expect(articleTexts({ ...artikel, descriptionEn: "", detailEn: "" }, "en")).toEqual({ description: "Beratung", detail: "Konzeption" });
+    expect(articleTexts({ ...artikel, detailEn: "" }, "en")).toEqual({ description: "Consulting", detail: "Konzeption" });
+  });
+});
+
+describe("Sprache wechseln: Positionen aus dem Katalog nehmen die Texte der neuen Sprache (#2150)", () => {
+  const artikel = { number: "B-01", description: "Beratung", detail: "Konzeption", descriptionEn: "Consulting", detailEn: "Concept" };
+  const position = (patch: Partial<ReturnType<typeof emptyLine>>) => zeile({ itemNumber: "B-01", description: "Beratung", detail: "Konzeption", ...patch });
+
+  it("tauscht unveränderte Positionen hin und zurück, Menge und Preis bleiben", () => {
+    const [en] = linesInLanguage([position({ quantity: "3", unitPrice: "80,00" })], [artikel], "de", "en");
+    expect(en).toMatchObject({ description: "Consulting", detail: "Concept", quantity: "3", unitPrice: "80,00" });
+    expect(linesInLanguage([en!], [artikel], "en", "de")[0]).toMatchObject({ description: "Beratung", detail: "Konzeption" });
+  });
+
+  it("lässt geänderte Texte, andere Artikelnummern und freie Positionen stehen", () => {
+    const lines = [
+      position({ description: "Beratung vor Ort" }),
+      position({ detail: "laut Bestellung 4711" }),
+      position({ itemNumber: "B-02" }),
+      zeile({ description: "Fahrtkosten" }),
+    ];
+    expect(linesInLanguage(lines, [artikel], "de", "en")).toEqual(lines);
+  });
+
+  it("nimmt bei leerem englischem Text den deutschen", () => {
+    const ohne = { ...artikel, detailEn: "" };
+    expect(linesInLanguage([position({})], [ohne], "de", "en")[0]).toMatchObject({ description: "Consulting", detail: "Konzeption" });
+  });
+});
+
+describe("Positionen zu 0,00 € (#2430)", () => {
+  const gespeichert = { description: "Anfahrt", quantity: 1000, unit: "Psch.", unitPrice: 0, taxRate: 1900 as const };
+
+  it("eine gespeicherte Position zu 0,00 € steht nach dem Öffnen mit 0,00 da und bleibt vollständig", () => {
+    const zeile = toLineState(gespeichert);
+    expect(zeile.unitPrice).toBe("0,00");
+    expect(positionsFehler(zeile).einzelpreis).toBeNull();
+    // Unvollständige Positionen fielen beim Speichern weg (keepLayout); diese bleibt
+    expect(parseLine(zeile)).toMatchObject({ valid: true, unitPrice: 0, description: "Anfahrt" });
+  });
+
+  it("die leere Zeile eines neuen Entwurfs bleibt leer, andere Preise wie bisher", () => {
+    expect(toLineState({ ...gespeichert, description: "" }).unitPrice).toBe("");
+    expect(toLineState({ ...gespeichert, description: "  " }).unitPrice).toBe("");
+    expect(toLineState({ ...gespeichert, unitPrice: 9500 }).unitPrice).toBe("95,00");
+    expect(toLineState({ ...gespeichert, unitPrice: -1250 }).unitPrice).toBe("-12,50");
+  });
+
+  it("nullPosition: nur eine vollständige Position, deren Betrag 0,00 € ist", () => {
+    const geparst = (patch: Partial<ReturnType<typeof emptyLine>>) => parseLine(zeile({ description: "Anfahrt", ...patch }));
+    expect(nullPosition(geparst({ unitPrice: "0,00" }))).toBe(true);
+    expect(nullPosition(geparst({ unitPrice: "0" }))).toBe(true);
+    // Menge × Preis rundet auf 0 Cent wie beim Festschreiben (lineAmount)
+    expect(nullPosition(geparst({ quantity: "0,001", unitPrice: "1,00" }))).toBe(true);
+    expect(nullPosition(geparst({ unitPrice: "0,01" }))).toBe(false);
+    expect(nullPosition(geparst({ unitPrice: "-5,00" }))).toBe(false);
+    // Unvollständig: Der Fehler am Feld genügt, ein Hinweis käme doppelt
+    expect(nullPosition(geparst({ unitPrice: "" }))).toBe(false);
+    expect(nullPosition(geparst({ unitPrice: "0,00", description: "" }))).toBe(false);
+  });
+
+  it("nullPosition: ab einem halben Cent zählt die Position wie beim Festschreiben (lineAmount rundet kaufmännisch)", () => {
+    const geparst = (quantity: string, unitPrice: string) => parseLine(zeile({ description: "Anfahrt", quantity, unitPrice }));
+    expect(nullPosition(geparst("0,001", "4,99"))).toBe(true); // 0,499 Cent → 0
+    expect(nullPosition(geparst("0,001", "5,00"))).toBe(false); // 0,5 Cent → 1 Cent
+    expect(nullPosition(geparst("0,001", "-5,00"))).toBe(false); // −0,5 Cent → −1 Cent
   });
 });

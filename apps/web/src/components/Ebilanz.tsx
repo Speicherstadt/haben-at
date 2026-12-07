@@ -28,6 +28,7 @@ export interface EbilanzData {
   issues: { tone: "fehler" | "hinweis"; text: string }[];
   history: EbilanzEntry[];
   sent: EbilanzEntry | null;
+  iabBerichtigung?: boolean;
   /** Außerhalb von Haben übermittelt (#2174), sonst null */
   vermerk: AbschlussVermerkStand | null;
 }
@@ -41,11 +42,12 @@ export function Ebilanz({ year, today, ebilanz, setup, closed }: { year: number;
   const submit = useServerFn(submitEbilanzFn);
   const { busy, notice, setNotice, run } = useAction();
   const blocking = ebilanz.issues.some((i) => i.tone === "fehler");
-  const lockedHint = ebilanz.sent
-    ? "Schon übermittelt. Eine berichtigte E-Bilanz geht über die Steuerberatung oder das ELSTER-Portal."
-    : closed
-      ? undefined
-      : `Echt senden lässt sich die E-Bilanz erst, wenn ${year} abgeschlossen ist.`;
+  const lockedHint =
+    ebilanz.sent && !ebilanz.iabBerichtigung
+      ? "Schon übermittelt. Eine berichtigte E-Bilanz geht über die Steuerberatung oder das ELSTER-Portal."
+      : closed
+        ? undefined
+        : `Echt senden lässt sich die E-Bilanz erst, wenn ${year} abgeschlossen ist.`;
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 24, alignItems: "start" }}>
@@ -56,7 +58,8 @@ export function Ebilanz({ year, today, ebilanz, setup, closed }: { year: number;
         <p className="small muted" style={{ marginTop: 0, maxWidth: 760 }}>
           Bilanz und GuV als Steuerbilanz in der HGB-Taxonomie {ebilanz.taxonomie} an das Finanzamt (§ 5b EStG), mit Anlagenspiegel, Betriebsvermögensvergleich
           und dem Kontennachweis: jedes Konto mit Saldo auf seiner Position. Die Positionen kommen aus den Konten; was Haben nicht zuordnen kann, steht unten.
-          Eine Überleitung von der Handels- zur Steuerbilanz rechnet Haben nicht: Gesendet wird, was gebucht ist.
+          Eine Überleitung von der Handels- zur Steuerbilanz rechnet Haben nicht: Gesendet wird, was gebucht ist. Nur die Anlagen gehen mit ihren steuerlichen
+          Werten hinein, also mit Investitionsabzugsbetrag und Sonder-AfA nach § 7g EStG aus dem steuerlichen Abschreibungsplan.
         </p>
         {ebilanz.issues.length > 0 && (
           <ul className="stack" style={{ gap: 4 }} aria-label="Offene Punkte der E-Bilanz">
@@ -71,12 +74,12 @@ export function Ebilanz({ year, today, ebilanz, setup, closed }: { year: number;
         {!ebilanz.vermerk && (
           <ElsterSubmit
             setup={setup}
-            title="E-Bilanz übermitteln"
+            title={ebilanz.iabBerichtigung ? "E-Bilanz berichtigen" : "E-Bilanz übermitteln"}
             ready={!blocking}
             busy={busy}
             notice={notice}
             lockedHint={lockedHint}
-            confirmTitle={`E-Bilanz ${year} verbindlich senden?`}
+            confirmTitle={ebilanz.iabBerichtigung ? `Berichtigte E-Bilanz ${year} verbindlich senden?` : `E-Bilanz ${year} verbindlich senden?`}
             confirmFacts={[
               { label: "Meldung", value: "E-Bilanz" },
               { label: "Zeitraum", value: String(year) },
@@ -85,7 +88,7 @@ export function Ebilanz({ year, today, ebilanz, setup, closed }: { year: number;
             footer="„Nur prüfen“ lässt ERiC die E-Bilanz gegen die Taxonomie und die Plausibilitätsregeln prüfen, ohne zu senden. Die PIN wird nicht gespeichert."
             onSubmit={(kind, pin) =>
               run(async () => {
-                const result = await submit({ data: { year, kind, pin } });
+                const result = await submit({ data: { year, kind, pin, berichtigung: ebilanz.iabBerichtigung } });
                 setNotice(elsterNotice(kind, result, "Übermittelt."));
                 await router.invalidate();
               })

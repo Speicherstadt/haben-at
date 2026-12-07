@@ -1,5 +1,6 @@
 import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
+import { authFehlertext } from "../lib/auth-fehler.ts";
 import { authClient } from "../lib/auth-client.ts";
 import { formatDate } from "../lib/format.ts";
 import { suggestPasskeyName } from "../lib/passkey-name.ts";
@@ -13,9 +14,9 @@ import { PasskeyNameDialog, type PasskeyNameTarget } from "./PasskeyNameDialog.t
 const app = getRouteApi("/_app");
 
 /** better-auth meldet Fehler im Ergebnis statt per Exception */
-async function unwrap(work: Promise<{ error?: { message?: string } | null } | undefined>): Promise<void> {
+async function unwrap(work: Promise<{ error?: { code?: string; message?: string; status?: number } | null } | undefined>): Promise<void> {
   const result = await work;
-  if (result?.error) throw new Error(result.error.message ?? "Fehlgeschlagen");
+  if (result?.error) throw new Error(authFehlertext(result.error, "Fehlgeschlagen"));
 }
 
 /** Hinzufügen mit dem Namen aus dem Dialog, Umbenennen über update-passkey; den Namen prüft auch der Server (auth.ts) */
@@ -95,7 +96,7 @@ export function PasskeysCard() {
           onClose={() => setNaming(null)}
         />
       )}
-      <NurPasskey passkeys={passkeys.length} nurPasskey={user.nurPasskey} role={user.role} busy={busy} run={action.run} />
+      <NurPasskey passkeys={passkeys.length} nurPasskey={user.nurPasskey} mitPasskey={user.mitPasskey} role={user.role} busy={busy} run={action.run} />
       <ConfirmDialog
         open={removing !== null}
         title={removing?.name ? `Passkey „${removing.name}“ entfernen?` : "Passkey entfernen?"}

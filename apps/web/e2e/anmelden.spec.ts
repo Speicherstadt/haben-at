@@ -42,6 +42,12 @@ test("Beim Öffnen steht kein Fehler auf der Seite", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("Ohne HABEN_BETREIBER_* steht nichts vom Betreiber auf der Seite (#949)", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "Mit Passkey anmelden" })).toBeVisible();
+  await expect(page.getByText("Betrieben von")).toHaveCount(0);
+  await expect(page.locator(".betreiber-anmeldung")).toHaveCount(0);
+});
+
 test("Das Passwort-Formular bietet das Autofill an, ein Abbruch bleibt ohne Fehler", async ({ page }) => {
   await page.getByRole("button", { name: "Passwort verwenden" }).click();
   await expect(page.getByLabel("E-Mail")).toBeVisible();
@@ -79,5 +85,5 @@ test("Wählt man im Autofill einen Passkey, den der Server ablehnt, zeigt die Se
   const verify = page.waitForResponse((r) => r.url().endsWith("/passkey/verify-authentication"));
   await page.getByRole("button", { name: "Passwort verwenden" }).click();
   expect((await verify).ok()).toBe(false);
-  await expect(page.getByRole("alert")).toHaveText("Passkey not found");
+  await expect(page.getByRole("alert")).toHaveText("Diesen Passkey kennt Haben nicht. Nimm einen anderen oder melde dich mit Passwort an.");
 });

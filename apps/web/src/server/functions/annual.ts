@@ -1,9 +1,10 @@
-import { EUER_AUSGABEN, EUER_EINNAHMEN, EUER_FIELDS, type EuerFigures } from "@haben/elster";
+import { EUER_AUSGABEN, EUER_EINNAHMEN, EUER_FIELDS, EUER_IAB_KORREKTUREN, type EuerFigures } from "@haben/elster";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
   AnnualError,
   annualOverview,
+  gbrFeststellung,
   kapgErklaerungen,
   meinElsterWerte,
   submitAnnual,
@@ -48,25 +49,28 @@ export const getAnnualReturns = createServerFn({ method: "GET" })
   .validator(yearSchema)
   .handler(async ({ data: year }) => {
     const now = today();
-    const [overview, years, certificate, belege, lastVast, company, berechtigungLive, berechtigungTest, kapg] = await Promise.all([
+    const company = await loadCompany();
+    const gbr = company.rechtsform === "gbr";
+    const [overview, years, certificate, belege, lastVast, berechtigungLive, berechtigungTest, kapg] = await Promise.all([
       annualOverview(year, now),
       reportYears(),
       loadActiveCertificate(),
-      listVastBelege(year),
-      lastVastRequest(year),
-      loadCompany(),
-      berechtigungEhegatte(false),
-      berechtigungEhegatte(true),
+      gbr ? [] : listVastBelege(year),
+      gbr ? null : lastVastRequest(year),
+      gbr ? null : berechtigungEhegatte(false),
+      gbr ? null : berechtigungEhegatte(true),
       kapgErklaerungen(year, now),
     ]);
-    const t = company.taxpayer;
+    const t = gbr ? {} : company.taxpayer;
     const current = Number(now.slice(0, 4));
     return {
       ...overview,
       kapg,
+      gbr: gbr ? await gbrFeststellung(year, overview.euer.gewinn) : null,
       euerRows: {
         einnahmen: euerRows(overview.euer.figures, EUER_EINNAHMEN),
         ausgaben: euerRows(overview.euer.figures, EUER_AUSGABEN),
+        korrekturen: euerRows(overview.euer.figures, EUER_IAB_KORREKTUREN),
         // Nach dem Gewinn: nachrichtlich die nicht abziehbare Bewirtung, dann Entnahmen und Einlagen
         privat: [
           ...euerRows(overview.euer.figures, ["kleinunternehmerAbzuege", "bewirtungNichtAbziehbar", "gewerbesteuerNichtAbziehbar"]),
@@ -74,7 +78,7 @@ export const getAnnualReturns = createServerFn({ method: "GET" })
         ],
       },
       // Abgeschlossene Jahre mit Daten, dazu das Vorjahr
-      years: [...new Set([...years.filter((y) => y < current), current - 1])].sort((a, b) => b - a),
+      years: [...new Set([...years.filter((y) => y < current), current - 1, ...(gbr ? [current] : [])])].sort((a, b) => b - a),
       certificate: certificate ? { filename: certificate.filename, validUntil: certificate.validUntil } : null,
       vast: {
         belege,
@@ -96,12 +100,14 @@ export const submitAnnualReturn = createServerFn({ method: "POST" })
       form: z.enum(["ust", "euer", "est"]),
       year: yearSchema,
       kind: z.enum(["validate", "test", "send"]),
+      berichtigung: z.boolean().optional(),
       pin: z.string().max(64).optional(),
     }),
   )
   .handler(async ({ data, context }) => {
     const result = await submitAnnual(context.user.id, data.form, data.year, elsterClient(), {
       kind: data.kind,
+      berichtigung: data.berichtigung,
       pin: data.pin,
       herstellerId: env().ELSTER_HERSTELLER_ID,
       today: today(),
@@ -224,10 +230,19 @@ export const refreshVastBerechtigung = createServerFn({ method: "POST" })
 /** GmbH und UG: Körperschaft- oder Gewerbesteuererklärung prüfen oder senden */
 export const submitKapgReturn = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.object({ form: z.enum(["kst", "gewst"]), year: yearSchema, kind: z.enum(["validate", "test", "send"]), pin: z.string().max(64).optional() }))
+  .validator(
+    z.object({
+      form: z.enum(["kst", "gewst"]),
+      year: yearSchema,
+      kind: z.enum(["validate", "test", "send"]),
+      pin: z.string().max(64).optional(),
+      berichtigung: z.boolean().optional(),
+    }),
+  )
   .handler(async ({ data, context }) => {
     const result = await submitKapg(context.user.id, data.form, data.year, elsterClient(), {
       kind: data.kind,
+      berichtigung: data.berichtigung,
       pin: data.pin,
       herstellerId: env().ELSTER_HERSTELLER_ID,
       today: today(),

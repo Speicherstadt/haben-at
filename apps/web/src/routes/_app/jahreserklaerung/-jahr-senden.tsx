@@ -40,20 +40,23 @@ export function SubmitPanel({
   const blocked = Boolean(sperrgrund);
   const berechnet = form === "ust" ? data.ust.abschluss : form === "euer" ? data.euer.gewinn : 0;
   // Die Zahl der Tabelle: mit Vermerk der erklärte Betrag (der Dialog fehlt dann ohnehin)
-  const ergebnis = jahresergebnisFakt(form, form === "ust" ? data.ust.anzeige.abschluss : form === "euer" ? data.euer.gewinn : data.est.gewinn);
+  const ergebnis = jahresergebnisFakt(form, form === "ust" ? data.ust.anzeige.abschluss : form === "euer" ? data.euer.gewinn : (data.est?.gewinn ?? 0));
+  // Die Anlage EÜR einer GbR gehört zu ihrer Feststellungserklärung; Haben sendet sie nicht und füllt sie nicht vor (#639)
+  const uebertragbar = form !== "euer" || data.rechtsform !== "gbr";
 
   // Ohne eigene Hersteller-ID ist Mein ELSTER der Weg, der geht: er steht zuerst, Vermerk und Senden über ERiC darunter (#2114)
   const ohneSenden = !data.herstellerIdConfigured;
-  const senden = !submitted && (
+  const berichtigung = form === "euer" && sent && data.euer.iabBerichtigung;
+  const senden = uebertragbar && !submitted && (
     <ElsterSubmit
       setup={data}
-      title={`${FORM_LABEL[form]} übermitteln`}
+      title={berichtigung ? "Anlage EÜR berichtigen" : `${FORM_LABEL[form]} übermitteln`}
       className="card"
       ready={!blocked}
       busy={busy}
       notice={notice}
-      lockedHint={sent ? "Schon übermittelt. Eine Berichtigung geht über das ELSTER-Portal." : undefined}
-      confirmTitle={`${FORM_LABEL[form]} ${data.year} verbindlich senden?`}
+      lockedHint={sent && !berichtigung ? "Schon übermittelt. Eine Berichtigung geht über das ELSTER-Portal." : undefined}
+      confirmTitle={berichtigung ? `Berichtigte Anlage EÜR ${data.year} verbindlich senden?` : `${FORM_LABEL[form]} ${data.year} verbindlich senden?`}
       confirmFacts={[
         { label: form === "euer" ? "Meldung" : "Steuerart", value: FORM_LABEL[form] },
         { label: "Zeitraum", value: String(data.year) },
@@ -63,14 +66,14 @@ export function SubmitPanel({
       footer="Erst mit „Nur prüfen“ oder einer Testübermittlung prüft ERiC die Daten gegen die Vorgaben des Jahres. Die PIN wird nicht gespeichert."
       onSubmit={(kind, pin) =>
         run(async () => {
-          const result = await submit({ data: { form, year: data.year, kind, pin } });
+          const result = await submit({ data: { form, year: data.year, kind, pin, berichtigung } });
           setNotice(elsterNotice(kind, result, "Übermittelt."));
           await router.invalidate();
         })
       }
     />
   );
-  const meinElster = ohneSenden && !sent && !submitted && (
+  const meinElster = uebertragbar && ohneSenden && !sent && !submitted && (
     <MeinElsterWerte load={() => loadWerte({ data: { form, year: data.year } })} label={`${FORM_LABEL[form]} ${data.year}`} sperrgrund={sperrgrund} />
   );
 

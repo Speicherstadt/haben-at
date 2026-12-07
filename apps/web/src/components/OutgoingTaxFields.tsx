@@ -5,7 +5,7 @@ import { Field } from "./Field.tsx";
 import { VatTerritoryHint } from "./VatTerritoryHint.tsx";
 
 export const EMPTY_DETAILS: OutgoingTaxDetails = { exemption: null, ancillary: null, foreignPlace: null, assetDisposal: false };
-const KU_TREATMENTS: TaxTreatment[] = ["kleinunternehmer", "steuerfrei", "reverse_charge", "drittland", "eu_sonstige"];
+const KU_TREATMENTS: TaxTreatment[] = ["kleinunternehmer", "steuerfrei", "reverse_charge", "drittland", "eu_sonstige", "nicht_steuerbar"];
 
 /** Die Behandlungen nach Ort des Kunden, je mit einem Satz; Paragrafen stehen im Hinweis unter der Auswahl (treatmentHint) */
 const TREATMENT_GROUPS: { title: string; treatments: [TaxTreatment, string][] }[] = [
@@ -13,6 +13,7 @@ const TREATMENT_GROUPS: { title: string; treatments: [TaxTreatment, string][] }[
     title: "Inland",
     treatments: [
       ["regulaer", "Mit Umsatzsteuer, den Satz wählst du je Position."],
+      ["nicht_steuerbar", "Schadensersatz oder nachgewiesene Mahnkosten ohne Leistungsaustausch."],
       ["bauleistung_13b", "Bauleistung an ein Bauunternehmen, das die Steuer selbst abführt."],
       ["steuerfrei", "Ohne Umsatzsteuer, etwa für Heilbehandlung oder Unterricht; den Grund wählst du darunter."],
       ["kleinunternehmer", "Die Rechnung weist keine Umsatzsteuer aus, weil du die Kleinunternehmerregelung nutzt."],
@@ -113,7 +114,7 @@ export function OutgoingTaxFields(props: TaxFieldsProps) {
     onTreatmentChange(value);
     onReasonChange("");
     // Eine neue Behandlung braucht eine eigene Zuordnung und bei Auslandsleistungen eine erneute Bestätigung.
-    update({ exemption: null, ancillary: null, foreignPlace: null });
+    update({ exemption: null, ancillary: null, foreignPlace: null, ...(value === "nicht_steuerbar" ? { assetDisposal: false } : {}) });
   }
 
   return (
@@ -131,7 +132,7 @@ export function OutgoingTaxFields(props: TaxFieldsProps) {
       </Field>
       {treatment === "steuerfrei" && <ExemptionFields {...detailsProps} kleinunternehmer={kleinunternehmer} onReasonChange={onReasonChange} />}
       {foreign && <ForeignTaxFields {...detailsProps} treatment={treatment} kleinunternehmer={kleinunternehmer} />}
-      {treatment !== "regulaer" && (
+      {TAX_TREATMENTS[treatment].note !== null && (
         <Field
           label={treatment === "steuerfrei" ? "Hinweis zur Steuerbefreiung" : "Hinweis zur Umsatzsteuer (optional)"}
           hint={canonicalNote ? "Aus der zugeordneten Vorschrift; steht auf dem Beleg." : undefined}
@@ -191,8 +192,8 @@ function ExemptionFields({
             }}
           >
             <option value="">Nicht zugeordnet (ungeklärt)</option>
-            <option value="14a">§ 4 Nr. 14 Buchst. a UStG – Heilbehandlung</option>
-            <option value="21">§ 4 Nr. 21 UStG – Unterricht und Bildung</option>
+            <option value="14a">Heilbehandlung (§ 4 Nr. 14 Buchst. a UStG)</option>
+            <option value="21">Unterricht und Bildung (§ 4 Nr. 21 UStG)</option>
             {provision && provisionKey !== "14a" && provisionKey !== "21" && (
               <option value={provisionKey} disabled>
                 Bisherige Vorschrift: § 4 Nr. {provision.number}
@@ -362,6 +363,8 @@ export function treatmentHint(treatment: TaxTreatment, kleinunternehmer: boolean
       return "Bauleistung (§ 13b Abs. 2 Nr. 4 UStG) an einen Unternehmer, der selbst nachhaltig Bauleistungen erbringt; Nachweis ist die Bescheinigung USt 1 TG seines Finanzamts (§ 13b Abs. 5 Satz 2 UStG). Der Kunde schuldet die Steuer, die Rechnung zeigt keine Umsatzsteuer und den Hinweis „Steuerschuldnerschaft des Leistungsempfängers“ (§ 14a Abs. 5 UStG). Haben meldet Kz 60. Nicht als Kleinunternehmer.";
     case "drittland":
       return "Dienstleistung oder Nutzungsrecht (sonstige Leistung, § 3 Abs. 9 UStG) mit Leistungsort im Nicht-EU-Ausland (§ 3a UStG): in Deutschland nicht steuerbar, Kz 45.";
+    case "nicht_steuerbar":
+      return "Kein Leistungsaustausch, etwa echter Schadensersatz oder nachgewiesene Mahnkosten. Belege nach Abschn. 1.3 Abs. 1 und 6 UStAE.";
     case "eu_sonstige":
       return "Ohne Reverse Charge: für geklärte Dienstleistungen und Nutzungsrechte mit Leistungsort im EU-Ausland (§ 3a UStG), auch an Privatkunden, ohne auszuweisende ausländische Umsatzsteuer. In Deutschland nicht steuerbar. Kein B2B-Reverse-Charge.";
     case "ig_lieferung":

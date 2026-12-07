@@ -1,7 +1,7 @@
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { VorsteuerAnteil, parseVorsteuerAnteil, privatanteilHinweis, steuerSpalte } from "./VorsteuerAnteil.tsx";
+import { VorsteuerAnteil, parseVorsteuerAnteil, privatanteilHinweis, steuerSpalte, vorsteuerAnteilWeichtAb } from "./VorsteuerAnteil.tsx";
 
 function render(patch: Partial<ComponentProps<typeof VorsteuerAnteil>> = {}) {
   return renderToStaticMarkup(
@@ -146,5 +146,36 @@ describe("Hinweis am Privatanteil (#1261)", () => {
       ["gebucht ohne Abzug", { ...beleg, booked: true, storedDeduction: false }, ""],
     ] as const)
       expect(privatanteilHinweis(b, saetze(satz)), fall).toBe(ohneVorsteuer);
+  });
+});
+
+describe("Vorschau mit Privatanteil (#1975)", () => {
+  const zeile = [{ key: 1, taxRate: 1900 as const, net: 1_002, tax: 190, vorsteuerAnteil: "" }];
+
+  it("zeigt den Aufwand, den die Buchung bucht: 25 % von 11,92 € brutto sind 2,98 € privat, Telefon 7,52 €", () => {
+    const html = render({ value: "100", rows: zeile, privateShare: 25 });
+    expect(html).toMatch(/Vorsteuer <strong class="amount">1,42/);
+    expect(html).toMatch(/Aufwand <span class="amount">7,52/);
+  });
+
+  it("ein festgeschriebener Beleg mit Prozentsatz zeigt, wie er gebucht ist: Netto und Steuer je für sich, 7,51 €", () => {
+    const html = render({ value: "100", rows: zeile, privateShare: 25, booked: true, prozentAmBeleg: true });
+    expect(html).toMatch(/Vorsteuer <strong class="amount">1,42/);
+    expect(html).toMatch(/Aufwand <span class="amount">7,51/);
+  });
+
+  it("ein gebuchter Beleg mit Positionen zeigt den Aufwand vom Brutto, auch wenn die Ansicht den Prozentsatz daraus ableitet", () => {
+    // Mit Prozentsatz gespeichert, dann gebucht: Telefon 7,52 € im Journal; der Prozentsatz der Ansicht kommt aus den Positionen
+    const html = render({ value: "100", rows: zeile, privateShare: 25, booked: true, prozentAmBeleg: false });
+    expect(html).toMatch(/Aufwand <span class="amount">7,52/);
+  });
+});
+
+describe("Weitere Angaben offen, wenn ein Anteil abweicht (#1975)", () => {
+  it("volle 100 % eines gebuchten Belegs zählen nicht, weniger oder ohne Abzug schon", () => {
+    expect(vorsteuerAnteilWeichtAb(false, [null, null])).toBe(false);
+    expect(vorsteuerAnteilWeichtAb(false, [10_000, 10_000])).toBe(false);
+    expect(vorsteuerAnteilWeichtAb(false, [10_000, 5_000])).toBe(true);
+    expect(vorsteuerAnteilWeichtAb(true, [null])).toBe(true);
   });
 });

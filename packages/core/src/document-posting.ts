@@ -13,6 +13,7 @@ import {
   IG_ERWERB,
   side,
   vatRate,
+  inputTaxAccount,
   type DocumentPayment,
   type ExpenseCategory,
   type Kontenrahmen,
@@ -99,6 +100,8 @@ export function documentPosting(
   erstattetBezahltes = false,
   /** Leistung beim Buchen noch nicht ausgeführt (#693, bei § 13b Abs. 1 #2181): Steuer auf die Parkkonten, siehe vorsteuerParken */
   vorsteuerNochNichtAbziehbar = false,
+  /** Interne Kostenstellen der Aufwands- oder Anlagenzeile */
+  kostenstellen: Pick<PostingLine, "kost1" | "kost2"> = {},
 ): PostingLine[] {
   // Privat genutzt ist bei einer GmbH keine Entnahme, sondern Arbeitslohn oder verdeckte Gewinnausschüttung
   if (hatPrivatteil(privateShare) && !privatZulaessig(rechtsform)) throw new RangeError("Privatanteil gibt es nur im Einzelunternehmen");
@@ -119,7 +122,7 @@ export function documentPosting(
   let privatePart = 0;
   for (const row of totals.taxes) {
     const result = documentRatePosting(row, { expense, kontenrahmen, vorsteuerAbzug, privateShare, reverseCharge, parken });
-    lines.push(...result.lines);
+    lines.push(...result.lines.map((line) => (line.account === expense ? { ...line, ...kostenstellen } : line)));
     privatePart += result.privatePart;
   }
   // Der private Teil ist eine Entnahme; privat bezahlt heben sich Einlage und Entnahme insoweit auf
@@ -180,7 +183,8 @@ function documentRatePosting(
   const deductible = abziehbareSteuer(tax, anteil);
   if (reverseCharge) {
     const ige = reverseCharge === "ig_erwerb";
-    if (rate === 0) throw new RangeError(`${ige ? "Innergemeinschaftlicher Erwerb" : "§ 13b"}: Steuersatz muss 19 % oder 7 % sein`);
+    // Auch kein eigener Satz (#696): Die selbst geschuldete Steuer kennt nur 19 % und 7 %
+    if (rate !== 1900 && rate !== 700) throw new RangeError(`${ige ? "Innergemeinschaftlicher Erwerb" : "§ 13b"}: Steuersatz muss 19 % oder 7 % sein`);
     const code = ige ? IG_ERWERB.code[vatRate(rate)] : REVERSE_CHARGE_IN[reverseCharge].code;
     // Geparkt bis zur Ausführung (§ 13b Abs. 1, #2181): Aufwand ohne Steuerschlüssel, sonst zählte Kz 46 schon jetzt; die
     // Steuer auf „Umsatzsteuer in Folgeperiode fällig“, die Vorsteuer daraus auf dem Zwischenkonto mit VSt13b
@@ -203,7 +207,7 @@ function documentRatePosting(
   if (deductible !== 0) {
     // Geparkt (vorsteuerParken) steht die Vorsteuer bzw. ihre Minderung auf dem Zwischenkonto, mit Steuerschlüssel und
     // Bemessungsgrundlage
-    const konto = parken ? accounts.vorsteuerNochNichtAbziehbar : accounts.vorsteuer[vatRate(rate)];
+    const konto = parken ? accounts.vorsteuerNochNichtAbziehbar : inputTaxAccount(kontenrahmen, rate);
     lines.push(side(konto, deductible, true, code));
   }
   return { lines, privatePart };

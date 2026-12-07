@@ -1,11 +1,12 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { z } from "zod/mini";
 import { TransactionStatus } from "../../components/BankStatus.tsx";
 import { UmsatzBetrag, useGebuehrZeilen } from "../../components/BankGebuehr.tsx";
 import { formatDate } from "../../lib/format.ts";
 import { getBankOverview } from "../../server/functions/bank.ts";
-import { INPUT_SELECTOR, isDialogOpen } from "../../components/ConfirmDialog.tsx";
+import { BANK_WECHSEL_GRUPPE } from "../../lib/tastenkuerzel.ts";
+import { useTastenkuerzel } from "../../lib/use-tastenkuerzel.ts";
 import { BestaetigenLeiste, useBestaetigen, useLeertasteMarkiert, ZeilenMarkierung } from "../../components/BankBestaetigen.tsx";
 import { BankSortierKopf } from "../../components/BankSortierKopf.tsx";
 import { type Data, nextOpenAfter, umsatzGrenzeText } from "./-bank-daten.ts";
@@ -17,6 +18,7 @@ import type { Kontokarte } from "../../lib/kontenkarten.ts";
 import { KontoVerbindenKopf, NameUndZweckDialog, useDateiImport } from "./-bank-konto.tsx";
 import { UMSATZ_SUCHE_MAX, UmsatzFilter } from "./-bank-filter.tsx";
 import { textInAdresse } from "../../components/ListenFilter.tsx";
+import { isoDatum } from "../../lib/listen-zeitraum.ts";
 import { AmazonAbrufStatus, useAmazonAbruf } from "../../components/AmazonAbruf.tsx";
 import { amazonSpEingerichtetFn } from "../../server/functions/amazon.ts";
 import { menueGruppe } from "../../lib/menue-gruppe.ts";
@@ -35,6 +37,12 @@ const searchSchema = z.object({
   /** Sortierung der Umsatzliste: Spalte und Richtung (#681) */
   sort: z.optional(z.enum(["datum", "gegenpartei", "betrag", "status"])),
   dir: z.optional(z.enum(["auf", "ab"])),
+  /** Zeitraum nach Buchungsdatum (#2330) */
+  von: z.optional(isoDatum),
+  bis: z.optional(isoDatum),
+  /** Nur Zugänge oder nur Abgänge, nur Umsätze mit Duplikatsverdacht (#2589) */
+  bewegung: z.optional(z.enum(["zugang", "abgang"])),
+  dublette: z.optional(z.literal(true)),
   /** Ergebnis der Rückleitung von der Bank */
   abruf: z.optional(z.enum(["ok", "fehler"])),
   meldung: z.optional(z.string().check(z.maxLength(500))),
@@ -51,6 +59,10 @@ export const Route = createFileRoute("/_app/bank")({
     umsatz: search.umsatz,
     sort: search.sort,
     dir: search.dir,
+    von: search.von,
+    bis: search.bis,
+    bewegung: search.bewegung,
+    dublette: search.dublette,
   }),
   loader: async ({ deps }) => {
     const [overview, amazonAbruf] = await Promise.all([
@@ -62,6 +74,10 @@ export const Route = createFileRoute("/_app/bank")({
           umsatz: deps.umsatz,
           sort: deps.sort ?? "datum",
           dir: deps.dir ?? "ab",
+          von: deps.von,
+          bis: deps.bis,
+          bewegung: deps.bewegung,
+          dublette: deps.dublette,
         },
       }),
       // „Amazon Datenabruf“ nur mit eingerichtetem Zugang (#1947)
@@ -76,22 +92,13 @@ export const Route = createFileRoute("/_app/bank")({
 /** J/K springen zum nächsten bzw. vorigen Umsatz */
 function useUmsatzTasten(transactions: Data["transactions"], index: number) {
   const navigate = useNavigate({ from: "/bank" });
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      const target = event.target as HTMLElement;
-      if (isDialogOpen() || target.closest(INPUT_SELECTOR) || event.metaKey || event.ctrlKey || event.altKey) return;
-      const step = event.key === "j" ? 1 : event.key === "k" ? -1 : 0;
-      if (!step) return;
-      const next = transactions[index + step];
-      if (next) {
-        event.preventDefault();
-        void navigate({ search: (prev) => ({ ...prev, umsatz: next.id }), replace: true });
-        document.getElementById(`tx-${next.id}`)?.focus();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [transactions, index, navigate]);
+  const jump = (step: number) => {
+    const next = transactions[index + step];
+    if (!next) return false;
+    void navigate({ search: (prev) => ({ ...prev, umsatz: next.id }), replace: true });
+    document.getElementById(`tx-${next.id}`)?.focus();
+  };
+  useTastenkuerzel(BANK_WECHSEL_GRUPPE, { naechster: () => jump(1), voriger: () => jump(-1) });
 }
 
 function BankPage() {
@@ -202,7 +209,15 @@ function BankPage() {
         </>
       )}
 
-      {nameKonto && <NameUndZweckDialog account={nameKonto} purposes={data.purposes} ledger={data.ledgers[nameKonto.id]} onClose={() => setNameFuer(null)} />}
+      {nameKonto && (
+        <NameUndZweckDialog
+          account={nameKonto}
+          purposes={data.purposes}
+          ledger={data.ledgers[nameKonto.id]}
+          sachkonten={data}
+          onClose={() => setNameFuer(null)}
+        />
+      )}
     </>
   );
 }
@@ -286,7 +301,7 @@ function UmsatzListe({
           directKinds={data.directKinds}
           steuerOptionen={{ steuerarten: data.steuerarten, steuerPosten: data.steuerPosten }}
           darlehenOptionen={{ loans: data.loans, loanParts: data.loanParts }}
-          kategorieOptionen={{ kategorien: data.kategorien, kleinunternehmer: data.kleinunternehmer }}
+          kategorieOptionen={{ kategorien: data.kategorien, kleinunternehmer: data.kleinunternehmer, ownAccounts: data.ownAccounts }}
           nextOpenId={nextOpenAfter(sichtbar, data.detail.transaction.id)}
           gebuehr={zeilen.find((z) => z.umsatz.id === selectedId)?.gebuehr ?? null}
         />

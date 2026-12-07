@@ -2,6 +2,7 @@ import {
   ACCOUNT_NAMES,
   ACCOUNTS,
   ASSET_ACCOUNT_NAMES,
+  istBankSachkonto,
   EXPENSE_CATEGORIES,
   LOHN_KONTO_NAMEN,
   pauschaleKontoNamen,
@@ -24,7 +25,10 @@ const KATEGORIEN_MIT_KONTONAME = Object.entries(EXPENSE_CATEGORIES)
 const EXTRA_NAMES: Record<Kontenrahmen, Record<string, string>> = {
   SKR03: {
     [ACCOUNTS.SKR03.vorsteuer[1900]]: "Vorsteuer 19 %",
+    [ACCOUNTS.SKR03.vorsteuer[1600]]: "Abziehbare Vorsteuer 16 %",
     [ACCOUNTS.SKR03.vorsteuer[700]]: "Vorsteuer 7 %",
+    [ACCOUNTS.SKR03.vorsteuer[500]]: "Abziehbare Vorsteuer 5 %",
+    [ACCOUNTS.SKR03.vorsteuer.custom]: "Abziehbare Vorsteuer",
     [ACCOUNTS.SKR03.vorsteuerRc]: "Abziehbare Vorsteuer nach § 13b UStG",
     [ACCOUNTS.SKR03.verbindlichkeiten]: "Verbindlichkeiten aus Lieferungen und Leistungen",
     [ACCOUNTS.SKR03.privateinlagen]: "Privateinlagen",
@@ -43,7 +47,10 @@ const EXTRA_NAMES: Record<Kontenrahmen, Record<string, string>> = {
   },
   SKR04: {
     [ACCOUNTS.SKR04.vorsteuer[1900]]: "Vorsteuer 19 %",
+    [ACCOUNTS.SKR04.vorsteuer[1600]]: "Abziehbare Vorsteuer 16 %",
     [ACCOUNTS.SKR04.vorsteuer[700]]: "Vorsteuer 7 %",
+    [ACCOUNTS.SKR04.vorsteuer[500]]: "Abziehbare Vorsteuer 5 %",
+    [ACCOUNTS.SKR04.vorsteuer.custom]: "Abziehbare Vorsteuer",
     [ACCOUNTS.SKR04.vorsteuerRc]: "Abziehbare Vorsteuer nach § 13b UStG",
     [ACCOUNTS.SKR04.verbindlichkeiten]: "Verbindlichkeiten aus Lieferungen und Leistungen",
     [ACCOUNTS.SKR04.privateinlagen]: "Privateinlagen",
@@ -63,7 +70,10 @@ const EXTRA_NAMES: Record<Kontenrahmen, Record<string, string>> = {
 };
 
 export function accountName(kontenrahmen: Kontenrahmen, account: string): string {
-  return ACCOUNT_NAMES[kontenrahmen][account] ?? EXTRA_NAMES[kontenrahmen][account] ?? ownAccountName(kontenrahmen, account) ?? "";
+  const name = ACCOUNT_NAMES[kontenrahmen][account] ?? EXTRA_NAMES[kontenrahmen][account] ?? ownAccountName(kontenrahmen, account);
+  // Ein eigenes Sachkonto eines Bankkontos (1201 …, #1853) heißt wie die Bank
+  if (name === undefined && istBankSachkonto(kontenrahmen, account)) return ACCOUNT_NAMES[kontenrahmen][ACCOUNTS[kontenrahmen].bank] ?? "";
+  return name ?? "";
 }
 
 /** Alle Konten mit Namen, die Haben kennt, z. B. als Hilfe beim Erfassen einer manuellen Buchung */

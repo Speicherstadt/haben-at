@@ -4,13 +4,14 @@ import {
   formatQuantity,
   formatRate,
   SATZ_VORGABE,
+  TAX_TREATMENTS,
   treatmentNote,
   type Cents,
   type Millis,
   type TaxTreatment,
   type UnitLabel,
 } from "@haben/core";
-import type { InvoiceKind } from "./types.ts";
+import type { InvoiceKind, InvoiceVariant } from "./types.ts";
 
 /** Sprache der Belege für den Kunden; XML und Buchhaltung bleiben unverändert */
 export type Language = "de" | "en";
@@ -26,7 +27,9 @@ const EN_UNITS: Record<UnitLabel, [string, string]> = {
   km: ["km", "km"],
 };
 
-const EN_NOTES: Record<Exclude<TaxTreatment, "regulaer">, string> = {
+/** Englischer Standardhinweis; null, wo die Behandlung keinen Hinweis hat (`note` in TAX_TREATMENTS) */
+const EN_NOTES: Record<TaxTreatment, string | null> = {
+  regulaer: null,
   reverse_charge: "Reverse charge: VAT liability of the recipient (Art. 196 VAT Directive).",
   bauleistung_13b: "Reverse charge: VAT liability of the recipient for construction services (§ 13b(2) No. 4, (5) UStG).",
   drittland: "Not taxable in Germany (place of supply outside the EU).",
@@ -35,6 +38,7 @@ const EN_NOTES: Record<Exclude<TaxTreatment, "regulaer">, string> = {
   ausfuhr: "VAT-exempt export of goods outside the EU (Art. 146 VAT Directive; § 4 No. 1(a), § 6 UStG).",
   steuerfrei: "VAT exempt under § 4 UStG.",
   kleinunternehmer: "No VAT is charged under § 19 UStG (small business).",
+  nicht_steuerbar: "Not taxable: genuine damages or documented dunning costs; no exchange of services (§ 1.3 German VAT Application Decree).",
 };
 
 const isoParts = (iso: string) => iso.split("-").map(Number) as [number, number, number];
@@ -45,13 +49,17 @@ export const TEXTS = {
     titles: { rechnung: "Rechnung", storno: "Stornorechnung", korrektur: "Rechnungskorrektur", angebot: "Angebot" } as Record<InvoiceKind | "angebot", string>,
     variants: { abschlag: "Abschlagsrechnung", schluss: "Schlussrechnung" },
     confirmation: "Auftragsbestätigung",
+    confirmationNumber: "Bestätigungsnummer",
     deliveryNote: "Lieferschein",
+    deliveryNoteNumber: "Lieferscheinnummer",
+    confirmationRef: "Zu Auftragsbestätigung",
     /** Zeile im Empfängerblock: der Ansprechpartner des Kunden (#424) */
     attention: (name: string) => `z. Hd. ${name}`,
     date_: "Datum",
     quoteRef: "Zu Angebot",
     invoiceRef: "Zu Rechnung",
     deliveryDate: "Lieferdatum",
+    deliveryAddress: "Lieferanschrift",
     orderReferences: { buyerOrder: "Ihre Bestellung", sellerOrder: "Unser Auftrag", despatchAdvice: "Lieferschein" },
     orderTotal: "Auftragssumme",
     confirmationText: "Vielen Dank für Ihren Auftrag. Wir bestätigen ihn mit den oben genannten Positionen und Preisen.",
@@ -80,6 +88,11 @@ export const TEXTS = {
     lineDiscount: (label: string, amount: string | null) => `abzüglich ${label} Rabatt${amount ? ` (${amount})` : ""}`,
     optionalTag: "Optional, nicht in der Angebotssumme",
     alternativeTag: (position: string) => `Alternative zu Pos. ${position}, nicht in der Angebotssumme`,
+    /** Kurze Kennzeile für die eingebauten Layouts, die den Hinweis am Betrag zeigen (#358) */
+    optionalLabel: "Optional",
+    alternativeLabel: (position: string) => `Alternative zu Pos. ${position}`,
+    /** Unter dem Betrag optionaler und alternativer Positionen (#358) */
+    notInTotal: "nicht in der Angebotssumme",
     plan: {
       title: "Zahlungsplan",
       columns: { label: "Zahlung", due: "Fällig bei", share: "Anteil", amount: "Betrag" },
@@ -123,6 +136,7 @@ export const TEXTS = {
     accountHolder: "Kontoinhaber",
     taxNumber: "Steuernummer",
     vatId: "USt-IdNr.",
+    weee: "WEEE-Reg.-Nr.",
     legal: {
       legalForm: "Rechtsform",
       seat: "Sitz der Gesellschaft",
@@ -161,12 +175,16 @@ export const TEXTS = {
     >,
     variants: { abschlag: "Partial invoice", schluss: "Final invoice" },
     confirmation: "Order confirmation",
+    confirmationNumber: "Confirmation number",
     deliveryNote: "Delivery note",
+    deliveryNoteNumber: "Delivery note number",
+    confirmationRef: "Order confirmation",
     attention: (name: string) => `FAO ${name}`,
     date_: "Date",
     quoteRef: "Quote",
     invoiceRef: "Invoice",
     deliveryDate: "Delivery date",
+    deliveryAddress: "Delivery address",
     orderReferences: { buyerOrder: "Your order", sellerOrder: "Our order", despatchAdvice: "Delivery note" },
     orderTotal: "Order total",
     confirmationText: "Thank you for your order. We hereby confirm it with the items and prices listed above.",
@@ -194,6 +212,9 @@ export const TEXTS = {
     lineDiscount: (label: string, amount: string | null) => `less ${label} discount${amount ? ` (${amount})` : ""}`,
     optionalTag: "Optional, not included in the quote total",
     alternativeTag: (position: string) => `Alternative to item ${position}, not included in the quote total`,
+    optionalLabel: "Optional",
+    alternativeLabel: (position: string) => `Alternative to item ${position}`,
+    notInTotal: "not included in the quote total",
     plan: {
       title: "Payment schedule",
       columns: { label: "Payment", due: "Due on", share: "Share", amount: "Amount" },
@@ -234,6 +255,7 @@ export const TEXTS = {
     accountHolder: "Account holder",
     taxNumber: "Tax number",
     vatId: "VAT ID",
+    weee: "WEEE reg. no.",
     legal: {
       legalForm: "Legal form",
       seat: "Registered office",
@@ -267,7 +289,7 @@ export const TEXTS = {
       const [one, many] = Object.hasOwn(EN_UNITS, unit) ? EN_UNITS[unit as UnitLabel] : [unit, unit];
       return `${new Intl.NumberFormat("en-GB", { maximumFractionDigits: 3 }).format(value)} ${value === 1 ? one : many}`;
     },
-    note: (treatment: TaxTreatment, reason?: string | null) => (treatment === "regulaer" ? null : reason?.trim() || EN_NOTES[treatment]),
+    note: (treatment: TaxTreatment, reason?: string | null) => (TAX_TREATMENTS[treatment].note === null ? null : reason?.trim() || EN_NOTES[treatment]),
     arbeitskosten: (amount: string, inclVat: boolean, beforeDeductions: boolean) =>
       `${beforeDeductions ? "The total work before deducting the advance invoices includes" : "This includes"} labour, machinery and travel costs of ${amount}${inclVat ? " incl. VAT" : ""} (§ 35a EStG).`,
     arbeitskostenRest: (abschlaege: string, rest: string) => `Of this, ${abschlaege} relates to the advance invoices and ${rest} to this invoice.`,
@@ -278,6 +300,11 @@ export const TEXTS = {
 } as const;
 
 export type Texts = (typeof TEXTS)[Language];
+
+/** Belegart einer Rechnung wie im Kopf des PDFs: Abschlags- und Schlussrechnung vor der Art */
+export function invoiceKindTitle(t: Pick<Texts, "titles" | "variants">, doc: { kind: InvoiceKind; variant?: InvoiceVariant | null }): string {
+  return doc.kind === "rechnung" && doc.variant ? t.variants[doc.variant] : t.titles[doc.kind];
+}
 
 /**
  * Texte einer Sprache; mit einer Fremdwährung formatiert money Beträge in dieser Währung („1.234,56 USD“),

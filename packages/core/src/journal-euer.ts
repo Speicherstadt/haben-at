@@ -10,6 +10,7 @@ import { LOHN_KONTEN } from "./lohn-buchung.ts";
 import { roundHalfAwayFromZero, type Cents } from "./money.ts";
 import { pauschaleArtDesKontos } from "./pauschalen.ts";
 import { ACCOUNTS, EXPENSE_CATEGORIES, hatEigenschaft, type ExpenseCategory, type Kontenrahmen } from "./posting.ts";
+import { isLegacyLineOnNewInputTaxAccount } from "./legacy-input-tax-lines.ts";
 import { PRIVATE_USE_ACCOUNTS } from "./private-use.ts";
 import { abziehbareNebenleistungen, nichtAbziehbareNebenleistungen, STEUER_KONTEN } from "./steuerzahlung.ts";
 
@@ -54,7 +55,7 @@ const EINNAHMEN: ReadonlySet<EuerLineKey> = new Set<EuerLineKey>([
 export const istEuerEinnahme = (key: EuerLineKey): boolean => EINNAHMEN.has(key);
 
 /** Steuerschlüssel der Bemessungsgrundlage bei selbst geschuldeter Steuer (§ 13b, innergemeinschaftlicher Erwerb) */
-const SELBST_GESCHULDET: ReadonlySet<string> = new Set(["RC13bEU", "RC13bDrittland", "IGE19", "IGE7"]);
+const SELBST_GESCHULDET: ReadonlySet<string> = new Set(["RC13bEU", "RC13bDrittland", "RC13bInland", "IGE19", "IGE7"]);
 
 /** Was eine Zeile in der EÜR bewirkt, außer einer festen Zeile: Umsatzsteuer an das bzw. vom Finanzamt, nachrichtlich */
 export type EuerZuordnung = EuerLineKey | "ustZahlung" | "nichtAbziehbar";
@@ -64,14 +65,21 @@ export type EuerZuordnung = EuerLineKey | "ustZahlung" | "nichtAbziehbar";
  * des Anlagenverzeichnisses, „darlehenAnlagevermoegen“ eine Zahlung auf ein Darlehen für Anlagevermögen, „anlagenverkauf“
  * eine Rechnung mit „Verkauf aus dem Anlagevermögen“ (#2022)
  */
-export type EuerHerkunft = "pauschale" | "asset" | "anlage" | "darlehenAnlagevermoegen" | "anlagenverkauf" | "sonst";
+export type EuerHerkunft = "pauschale" | "asset" | "anlage" | "darlehenAnlagevermoegen" | "anlagenverkauf" | "kartenCashback" | "sonst";
 
 /**
  * Die EÜR-Zeile eines Kontos, oder null, wenn es in der EÜR nicht wirkt (Bank, Kasse, Forderungen, Verbindlichkeiten,
  * Privatkonten, Anlagekonten, Darlehen, Steuer nach § 13b und Erwerb). Die Pauschale „Fahrt“ teilt ihr Konto mit den
  * Fahrtkosten; die Herkunft unterscheidet sie. Die Umsatzsteuer auf die Privatnutzung (Herkunft „asset“) ist eine eigene Zeile.
  */
-export function euerZuordnung(kontenrahmen: Kontenrahmen, konto: string, herkunft: EuerHerkunft = "sonst", kleinunternehmer = false): EuerZuordnung | null {
+export function euerZuordnung(
+  kontenrahmen: Kontenrahmen,
+  konto: string,
+  herkunft: EuerHerkunft = "sonst",
+  kleinunternehmer = false,
+  /** Schlüssel der Zeile: Auf den Konten, die #696 neu bebucht, ist nur eine Zeile mit ihrem Schlüssel Vorsteuer */
+  taxCode?: string | null,
+): EuerZuordnung | null {
   const a = ACCOUNTS[kontenrahmen];
   // Ein früheres Konto zählt wie sein heutiges (kontenaenderungen.ts); das Arbeitszimmer nur für eine Pauschale (#2015),
   // andere Buchungen dort zählen nach dem Konto
@@ -81,7 +89,7 @@ export function euerZuordnung(kontenrahmen: Kontenrahmen, konto: string, herkunf
   // Umsatzsteuer: vereinnahmt, auch noch nicht fällig (sie wird es mit der Zahlung); auf die Privatnutzung eigene Zeile
   if (account === a.ust[1900] || account === a.ust[700]) return herkunft === "asset" ? "ustEntnahmen" : "vereinnahmteUst";
   if (account === a.ustNichtFaellig[1900] || account === a.ustNichtFaellig[700]) return "vereinnahmteUst";
-  if (account === a.vorsteuer[1900] || account === a.vorsteuer[700]) return "vorsteuer";
+  if (Object.values(a.vorsteuer).includes(account as never) && !isLegacyLineOnNewInputTaxAccount(kontenrahmen, { account, taxCode })) return "vorsteuer";
   if (account === EXPENSE_CATEGORIES.einfuhrumsatzsteuer[kontenrahmen]) return "vorsteuer";
   const steuer = STEUER_KONTEN[kontenrahmen];
   if ([a.ustVorauszahlung, a.sondervorauszahlung, steuer.ustVorjahr, steuer.ustFruehereJahre].includes(account as never)) return "ustZahlung";
@@ -100,6 +108,8 @@ export function euerZuordnung(kontenrahmen: Kontenrahmen, konto: string, herkunf
   // Echter Schadenersatz, nicht steuerbar (UStAE 1.3 Abs. 1): Anleitung EÜR 2025, Zeile 16 „nicht umsatzsteuerbare
   // Betriebseinnahmen (zum Beispiel Entschädigungen …)“, bei KU Zeile 12
   if (account === a.schadenersatz) return steuerfrei;
+  // Das Konto für sonstige betriebliche Erträge allein belegt keine nicht steuerbare Gutschrift.
+  if (account === a.kartenCashback && herkunft === "kartenCashback") return steuerfrei;
   if (account === a.zinsertraege || account === steuer.erstattungszinsen) return steuerfrei;
   if (account === a.kursErtrag) return "kursgewinne";
   if (account === a.kursAufwand) return "kursverluste";
@@ -146,10 +156,27 @@ export interface EuerAusJournal {
   bewirtungNichtAbziehbar: Cents;
   /** Gewerbesteuer und nicht abziehbare Nebenleistungen, wie EuerResult.gewerbesteuerNichtAbziehbar */
   gewerbesteuerNichtAbziehbar: Cents;
+  /**
+   * Nur wenn angefordert (leereEuerAusJournal(true)): woher die Beträge in `zeilen` und die beiden nicht abziehbaren Teile
+   * kommen, je Konto der Buchungszeile, für den Kontennachweis der BWA (#1635). Was ohne eine Zeile entsteht (privater Teil
+   * selbst geschuldeter Steuer, Nebenbuch), fehlt hier; die Summe je Zeile der EÜR ist deshalb höchstens so groß wie dort.
+   */
+  konten?: EuerKontoBetrag[];
 }
 
-export function leereEuerAusJournal(): EuerAusJournal {
-  return { zeilen: {}, bewirtungNichtAbziehbar: 0, gewerbesteuerNichtAbziehbar: 0 };
+/** Wofür ein Konto einen Betrag liefert: eine Zeile der EÜR oder einer der nicht abziehbaren Teile */
+export type EuerKontoZeile = EuerLineKey | "bewirtungNichtAbziehbar" | "gewerbesteuerNichtAbziehbar";
+
+/** Ein Betrag einer Zeile der EÜR aus einem Konto */
+export interface EuerKontoBetrag {
+  zeile: EuerKontoZeile;
+  kontenrahmen: Kontenrahmen;
+  konto: string;
+  betrag: Cents;
+}
+
+export function leereEuerAusJournal(mitKonten = false): EuerAusJournal {
+  return { zeilen: {}, bewirtungNichtAbziehbar: 0, gewerbesteuerNichtAbziehbar: 0, ...(mitKonten ? { konten: [] } : {}) };
 }
 
 /**
@@ -163,8 +190,13 @@ export function euerAusZeilen(
   summe: EuerAusJournal = leereEuerAusJournal(),
   kleinunternehmer = false,
 ): EuerAusJournal {
-  const add = (key: EuerLineKey, betrag: Cents) => {
-    if (betrag !== 0) summe.zeilen[key] = (summe.zeilen[key] ?? 0) + betrag;
+  const konto = (zeile: EuerKontoZeile, account: string, betrag: Cents) => {
+    if (betrag !== 0) summe.konten?.push({ zeile, kontenrahmen, konto: account, betrag });
+  };
+  const add = (key: EuerLineKey, betrag: Cents, account?: string) => {
+    if (betrag === 0) return;
+    summe.zeilen[key] = (summe.zeilen[key] ?? 0) + betrag;
+    if (account !== undefined) konto(key, account, betrag);
   };
   const a = ACCOUNTS[kontenrahmen];
   // Ausbuchung: computeEuer zählt nur Zahlungen, Skonto und Forderungsausfall wirken nicht
@@ -177,22 +209,24 @@ export function euerAusZeilen(
   if (selbstGeschuldet) add("vereinnahmteUst", privateSelbstGeschuldeteSteuer(kontenrahmen, zeilen));
   for (const zeile of zeilen) {
     if (selbstGeschuldet && zeile.taxCode === "keineVSt") continue;
-    const zuordnung = euerZuordnung(kontenrahmen, zeile.account, herkunft, kleinunternehmer);
+    const zuordnung = euerZuordnung(kontenrahmen, zeile.account, herkunft, kleinunternehmer, zeile.taxCode);
     if (zuordnung === null) continue;
     const soll = zeile.debit - zeile.credit;
     if (zuordnung === "ustZahlung") {
       // Soll: an das Finanzamt gezahlt; Haben: erstattet
-      if (soll > 0) add("gezahlteUst", soll);
-      else add("erstatteteUst", -soll);
+      if (soll > 0) add("gezahlteUst", soll, zeile.account);
+      else add("erstatteteUst", -soll, zeile.account);
     } else if (zuordnung === "nichtAbziehbar") {
       summe.gewerbesteuerNichtAbziehbar += soll;
+      konto("gewerbesteuerNichtAbziehbar", zeile.account, soll);
     } else if (zuordnung === "ausgabe:bewirtung") {
       // 30 % sind nicht abziehbar (§ 4 Abs. 5 Nr. 2 EStG), gerundet wie computeEuer
       const abziehbar = roundHalfAwayFromZero((soll * 7) / 10);
-      add(zuordnung, abziehbar);
+      add(zuordnung, abziehbar, zeile.account);
       summe.bewirtungNichtAbziehbar += soll - abziehbar;
+      konto("bewirtungNichtAbziehbar", zeile.account, soll - abziehbar);
     } else {
-      add(zuordnung, EINNAHMEN.has(zuordnung) ? -soll : soll);
+      add(zuordnung, EINNAHMEN.has(zuordnung) ? -soll : soll, zeile.account);
       if (zuordnung === "anlagenabgang" && herkunft !== "asset" && soll !== 0) summe.anlagenverkauf = (summe.anlagenverkauf ?? 0) - soll;
     }
   }
@@ -226,6 +260,32 @@ function mitRest(anteile: Cents[], betraege: Cents[], ziel: Cents): Cents[] {
 }
 
 /**
+ * Konten für Beträge der EÜR, die nicht Zeile für Zeile entstehen (Zahlung über das Nebenbuch, #1635): je Zeile der EÜR
+ * bzw. nicht abziehbarem Teil anteilig auf die Konten der Buchungszeilen, die bei voller Zahlung in diese Zeile gingen, der Rest auf das größte. Zeilen
+ * ohne solches Konto fehlen; der Kontennachweis zeigt sie dann ohne Konto.
+ */
+export function kontenAnteilig(
+  kontenrahmen: Kontenrahmen,
+  zeilen: readonly EuerJournalZeile[],
+  herkunft: EuerHerkunft,
+  betraege: Partial<Record<EuerKontoZeile, Cents>>,
+  kleinunternehmer = false,
+): EuerKontoBetrag[] {
+  const voll = euerAusZeilen(kontenrahmen, zeilen, herkunft, leereEuerAusJournal(true), kleinunternehmer).konten ?? [];
+  return (Object.entries(betraege) as [EuerKontoZeile, Cents][]).flatMap(([zeile, betrag]) => {
+    const konten = voll.filter((k) => k.zeile === zeile);
+    const gesamt = konten.reduce((s, k) => s + k.betrag, 0);
+    if (gesamt === 0) return [];
+    const anteile = mitRest(
+      konten.map((k) => roundHalfAwayFromZero((k.betrag * betrag) / gesamt)),
+      konten.map((k) => k.betrag),
+      betrag,
+    );
+    return konten.map((k, i) => ({ ...k, betrag: anteile[i]! }));
+  });
+}
+
+/**
  * Anteil (Soll − Haben) jeder Zeile, wenn `bezahlt` von `gesamt` ausgeglichen ist, gerundet wie paidTaxShares: erst die
  * Steuer, das Übrige ist Netto, der Rest auf die größte Zeile. Für den Anteil einer Zahlung gegen das schon Erfasste
  * (wie settlementTaxShares) zieht der Aufrufer die bisherigen Anteile ab.
@@ -234,7 +294,7 @@ export function zahlungsStand(kontenrahmen: Kontenrahmen, zeilen: readonly EuerJ
   if (gesamt === 0) return zeilen.map(() => 0);
   const anteil = (v: Cents) => roundHalfAwayFromZero((v * bezahlt) / gesamt);
   const istSteuer = zeilen.map((z) => {
-    const zuordnung = euerZuordnung(kontenrahmen, z.account);
+    const zuordnung = euerZuordnung(kontenrahmen, z.account, "sonst", false, z.taxCode);
     return zuordnung === "vereinnahmteUst" || zuordnung === "vorsteuer";
   });
   const gruppe = (steuer: boolean) => zeilen.map((z, i) => ({ i, saldo: sollSaldo(z) })).filter((x) => istSteuer[x.i] === steuer);

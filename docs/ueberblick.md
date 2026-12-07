@@ -49,7 +49,7 @@ Den Rundgang in Bildern gibt die [Startseite](index.md), den schnellen
 | [Pauschalen](pauschalen.md) | Homeoffice-Tagespauschale, Fahrten mit dem Privatfahrzeug, Verpflegungsmehraufwand, Wege zur Betriebsstätte (Entfernungspauschale); Buchung und Storno |
 | [Kassenbuch](kasse.md) | Barkasse: Einlage, Entnahme, Geldtransit, bar bezahlte Belege und Rechnungen; nie negativer Bestand, Storno |
 | [Anlagen und AfA](anlagen.md) | Anlagenverzeichnis, lineare und degressive AfA, Anschaffung per Beleg, Übernahme aus Lexoffice und sevDesk, AfA buchen, Abgang |
-| [Bankimport und Abgleich](bank.md) | Automatischer Abruf per PSD2 (Enable Banking) oder FinTS, DKB, Commerzbank, BW-Bank, Deutsche Bank, Norisbank, Postbank, ING, C24, N26, Swan, CAMT.053, Dubletten, Saldenprüfung, Vorschläge, Teilzahlungen, Buchungen ohne Beleg |
+| [Bankimport und Abgleich](bank.md) | Automatischer Abruf per PSD2 (Enable Banking) oder FinTS, DKB, Commerzbank, BW-Bank, Deutsche Bank, Norisbank, Postbank, ING, C24, Consorsbank, N26, Swan, CAMT.053, Dubletten, Saldenprüfung, Vorschläge, Teilzahlungen, Buchungen ohne Beleg |
 | [Andere Banken](bank-spaltenzuordnung.md) | CSV einer Bank ohne eigenes Format: Spalten einmal zuordnen, gespeichert je Konto |
 | [Abruf über FinTS](bank-fints.md) | Bankkonten direkt bei der Bank abrufen, mit PIN, TAN-Verfahren und pushTAN, ohne Enable Banking |
 | [Zahlungsdienstleister](bank-zahlungsdienstleister.md) | PayPal, Stripe, Shopify Payments, eBay, Etsy, Amazon, SumUp, Google Play und App Store mit Gebühren und Auszahlungen |
@@ -63,7 +63,7 @@ Den Rundgang in Bildern gibt die [Startseite](index.md), den schnellen
 | [Umsatzsteuerliche Sondergebiete](umsatzsteuer-sondergebiete.md) | Anschriftenhinweise, tatsächlicher Leistungsort und Grenzen der PLZ-Erkennung |
 | [Jahreserklärungen](jahreserklaerung.md) | Umsatzsteuererklärung, Anlage EÜR mit AVEÜR und Einkommensteuererklärung, für GmbH und UG Körperschaft- und Gewerbesteuererklärung, Prüfen, Test- und Echtübermittlung, Belege von ELSTER |
 | [Auswertungen und Jahresexport](auswertungen.md) | EÜR, offene Posten, Monatsverlauf, CSV, Archiv-ZIP mit Prüfsummen, Aufbewahrung |
-| [BWA](bwa.md) | Einnahmen-Ausgaben-BWA und Kurzfristige Erfolgsrechnung für GmbH und UG, Kennzahlen, Vorjahres- und Periodenvergleich, Drilldown mit „Warum?“ |
+| [BWA](bwa.md) | Einnahmen-Ausgaben-BWA und Kurzfristige Erfolgsrechnung für GmbH und UG, Kennzahlen, Vorjahres- und Periodenvergleich, Drilldown mit „Warum?“, Export als CSV und PDF mit Kontennachweis |
 | [Liquiditätsvorschau](liquiditaet.md) | Kontostand der nächsten Wochen und Monate aus offenen Posten, Dauerbelegen, wiederkehrenden Rechnungen, Steuern, Darlehensraten und Löhnen, Tiefpunkt |
 | [Fristen](fristen.md) | Voranmeldungen, Abgabefristen, Vorauszahlungen, Einspruchsfristen; Kalender-Abo und Erinnerungen per E-Mail |
 | [Finanzamt](finanzamt.md) | Bescheide aus dem ELSTER-Postfach, Einspruchsfrist, Nachrichten über ELSTER, Herabsetzung der Vorauszahlungen, Bankverbindung |
@@ -85,7 +85,10 @@ Den Rundgang in Bildern gibt die [Startseite](index.md), den schnellen
 |---|---|
 | [Umzug aus Lexoffice](lexoffice.md) | API-Abruf, Sicherung über die Web-Oberfläche oder Umzug nur über die Exporte, DATEV-Buchungsstapel, Originalexporte, offene Posten, Abgleich vor der Kündigung |
 | [Umzug aus sevDesk](sevdesk.md) | API-Abruf aus sevDesk ins selbe Archiv, Unterschiede zu Lexoffice |
+| [sevDesk ohne REST-API](sevdesk-export.md) | Export Buchungsdaten & Belegbilder übernehmen, Abgleich je Jahr aus dem Export, Unterschiede zur API |
+| [Belege aus sevDesk](sevdesk-belege.md) | Belegarten und Gutschriften, Kategorien, Steuerarten im Abgleich, Einzelzahlungen und Stornos, Dateistand |
 | [Umzug aus FastBill](fastbill.md) | API-Abruf aus FastBill mit Stundengrenze je Tarif, Stornos und Einzelzahlungen, ins selbe Archiv |
+| [Umzug aus MOCO](moco.md) | API-Abruf von Rechnungen mit Stornos und Zahlungen, Angeboten und Kontakten aus MOCO, ins selbe Archiv; offene Zeiten als Zeiteinträge |
 | [Umzug aus BuchhaltungsButler](buchhaltungsbutler.md) | BB Standardexport, DATEV-Stapel und Original-PDFs mit Testlauf archivieren |
 | [Umzug aus Accountable](accountable.md) | Exportdatei hochladen, DATEV-Buchungsstapel und Belege verknüpfen, ohne API-Zugang |
 | [Umzug aus WISO EÜR & Kasse](wiso.md) | Wechsel zum 1. Januar vorbereiten, Originalexporte sichern, Buchungs-CSV (WISO EÜR & Kasse und WISO Steuer, Modul EÜR) ins Archiv übernehmen, Kontakte, Artikel und Anlagen per CSV importieren, Grenzen bei offenen Posten |

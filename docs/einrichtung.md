@@ -42,7 +42,12 @@ Auf der Anmeldeseite wählst du „Mit Passkey anmelden“. Über „Passwort ve
 
 Passkeys verwaltest du unter **Einstellungen › Sicherheit › Passkeys**: weitere hinzufügen (z. B. für Handy und Laptop), umbenennen oder alte nach einer Rückfrage entfernen. Beim Hinzufügen fragt Haben nach einem Namen mit höchstens 60 Zeichen und schlägt Browser und Gerät vor; ältere Passkeys heißen „Haben“, bis du sie umbenennst. Der Name gilt nur in Haben: Im Schlüsselbund deines Systems (etwa iCloud oder Google Passwortmanager) steht beim Passkey die E-Mail deines Zugangs. Passkeys hängen an der Domain aus `BETTER_AUTH_URL`; bei einem Domainwechsel musst du sie neu anlegen und die alten entfernen.
 
-Meldest du dich nur noch mit Passkey an, schaltest du darunter mit **Nur mit Passkey anmelden** die Anmeldung mit Passwort für deinen Zugang ab. Solange sie offen ist, ist der Zugang nur so sicher wie das Passwort. Das geht erst mit mindestens zwei Passkeys, damit dich ein verlorenes Gerät nicht aussperrt, und solange sie abgeschaltet ist, lässt sich der vorletzte nicht entfernen. Nach einer Rückfrage enden alle Sitzungen, auch die im aktuellen Browser, und du meldest dich mit einem Passkey wieder an. Mit dem richtigen Passwort meldet Haben dann dasselbe wie mit einem falschen. **Passwort wieder zulassen** schaltet es zurück. Kommst du an keinen Passkey mehr heran, lässt der Betreiber das Passwort wieder zu ([Passkeys und Domain](installation.md#passkeys-und-domain)); der Steuerberatung lässt du es unter **Zugänge** mit **Passwort zulassen** wieder zu. Ein- und Ausschalten stehen im Änderungsprotokoll.
+Meldest du dich nur noch mit Passkey an, schaltest du darunter mit **Nur mit Passkey anmelden** die Anmeldung mit Passwort für deinen Zugang ab. Solange sie offen ist, ist der Zugang nur so sicher wie das Passwort. Das geht erst, wenn
+
+- du mindestens zwei Passkeys hast, damit dich ein verlorenes Gerät nicht aussperrt, und
+- du gerade mit einem Passkey angemeldet bist, damit sicher einer an dieser Adresse geht; bist du mit Passwort angemeldet, führt **Abmelden und mit Passkey anmelden** über die Anmeldeseite zurück.
+
+Solange sie abgeschaltet ist, lässt sich der vorletzte Passkey nicht entfernen. Nach einer Rückfrage enden alle Sitzungen, auch die im aktuellen Browser, und die Anmeldeseite bittet dich, dich mit einem Passkey wieder anzumelden. Mit dem richtigen Passwort meldet Haben dann dasselbe wie mit einem falschen. **Passwort wieder zulassen** schaltet es zurück. Kommst du an keinen Passkey mehr heran, lässt der Betreiber das Passwort wieder zu ([Passkeys und Domain](installation.md#passkeys-und-domain)); der Steuerberatung lässt du es unter **Zugänge** mit **Passwort zulassen** wieder zu oder schickst ihr einen [Link für ein neues Passwort](steuerberatung.md#neues-passwort). Ein- und Ausschalten stehen im Änderungsprotokoll.
 
 Unter **Einstellungen › Sicherheit › Passwort ändern** gibst du dein bisheriges Passwort ein und bestätigst das neue Passwort mit mindestens 12 Zeichen durch erneute Eingabe. Alle Sitzungen enden, auch die im aktuellen Browser und die per Passkey eröffneten. Danach kannst du dich mit dem neuen Passwort oder einem vorhandenen Passkey anmelden. Ist **Nur mit Passkey anmelden** eingeschaltet, geht der Wechsel trotzdem, das neue Passwort gilt aber erst, wenn du die Anmeldung mit Passwort unter Passkeys mit **Passwort wieder zulassen** wieder erlaubst. Im Änderungsprotokoll steht der Wechsel ohne Passwort oder Hash.
 
@@ -63,13 +68,12 @@ Nach fünf falschen Codes musst du die Anmeldung neu beginnen. Zehn falsche Code
 
 ## Fragen zur Einrichtung
 
-Nach dem ersten Konto stellt Haben ein paar Fragen in drei Schritten:
+Nach dem ersten Konto stellt Haben ein paar Fragen in zwei Schritten:
 
-- **Dein Unternehmen:** freiberuflich (Einkunftsart selbständige Arbeit), mit Gewerbe (Gewerbebetrieb), GmbH oder UG; Kleinunternehmer; ohne Kleinunternehmer Ist- oder Soll-Versteuerung und ob du die Voranmeldung monatlich oder vierteljährlich abgibst; nur steuerfreie Umsätze ohne Vorsteuerabzug; mit Steuerberatung deren Kontenrahmen.
-- **Start in Haben:** Wer von einem anderen Programm wechselt, findet hier den Weg zum Umzug im Archiv.
+- **Dein Unternehmen:** freiberuflich (Einkunftsart selbständige Arbeit), mit Gewerbe (Gewerbebetrieb), GbR mit EÜR, GmbH oder UG; Kleinunternehmer; ohne Kleinunternehmer Ist- oder Soll-Versteuerung und ob du die Voranmeldung monatlich oder vierteljährlich abgibst; nur steuerfreie Umsätze ohne Vorsteuerabzug; mit Steuerberatung deren Kontenrahmen. Am Ende steht, ob du neu anfängst oder von einem anderen Programm wechselst; wer wechselt, findet dort den Weg zum Umzug im Archiv. Haben speichert diese Antwort nicht.
 - **Bereiche:** ob du deine Rechnungen mit Haben schreibst und mahnst, Artikel, Zeiteinträge und Textbausteine nutzt, Angebote schreibst, Angestellte hast, Bargeld einnimmst, per Lastschrift einziehst und Anlagen oder Darlehen hast.
 
-Jede Frage hat „Weiß ich nicht“, und „Später“ überspringt alles; dann erinnert die Übersicht daran, bis du die Fragen beantwortest oder die Firmendaten speicherst. Die Antworten schreiben die vorhandenen Angaben der [Firmendaten](#firmendaten) und den [Voranmeldungszeitraum](umsatzsteuer.md#voranmeldungszeitraum) ab Januar des laufenden Jahres, mit denselben [Sperren](#wann-sich-die-einstellungen-ändern-lassen) wie dort. „Weiß ich nicht“ lässt die bisherige Angabe stehen, beim ersten Mal die Vorgabe (Einzelunternehmen, kein Kleinunternehmer). Bleiben Rechtsform oder Kleinunternehmer so offen, erinnert die Übersicht daran, bis du sie in den Fragen beantwortest oder die Firmendaten speicherst.
+Die Fragen zu Unternehmen und Bereichen haben „Weiß ich nicht“, die Frage nach dem Umzug „Später entscheiden“; „Später“ überspringt alles; dann erinnert die Übersicht daran, bis du die Fragen beantwortest oder die Firmendaten speicherst. Die Antworten schreiben die vorhandenen Angaben der [Firmendaten](#firmendaten) und den [Voranmeldungszeitraum](umsatzsteuer.md#voranmeldungszeitraum) ab Januar des laufenden Jahres, mit denselben [Sperren](#wann-sich-die-einstellungen-ändern-lassen) wie dort. „Weiß ich nicht“ lässt die bisherige Angabe stehen, beim ersten Mal die Vorgabe (Einzelunternehmen, kein Kleinunternehmer). Bleiben Rechtsform oder Kleinunternehmer so offen, erinnert die Übersicht daran, bis du sie in den Fragen beantwortest oder die Firmendaten speicherst.
 
 Unter **Einstellungen › Bereiche** öffnet „Fragen erneut durchgehen“ die Fragen noch einmal mit den gespeicherten Antworten. Ändert sich dabei Rechtsform, Einkunftsart, Kleinunternehmer, Versteuerung, Voranmeldungszeitraum, Vorsteuerabzug oder Kontenrahmen, zeigt Haben die Änderungen vor dem Speichern. Passen nach einem Wechsel des Voranmeldungszeitraums Entwürfe von Voranmeldungen nicht mehr, nennt Haben sie danach; senden lassen sie sich nicht mehr.
 
@@ -77,7 +81,7 @@ Unter **Einstellungen › Bereiche** öffnet „Fragen erneut durchgehen“ die 
 
 Unter **Einstellungen › Bereiche** blendest du Funktionen mit einem Haken ein oder aus. Im Einrichtungsassistenten blendet die Antwort „Nein“ den jeweiligen Bereich aus.
 
-- **Angebote, Personal, Kasse, Lastschriften, Anlagen und Darlehen, Artikel, Zeiteinträge und Textbausteine:** Haben blendet die jeweiligen Menüpunkte und Seiten in der [Schnellsuche](suche.md) aus. Das betrifft auch den Knopf „Zeiteinträge“ am Kontakt und den Link zu den Textbausteinen in den Firmendaten.
+- **Angebote, Personal, Kasse, Lastschriften, Anlagen und Darlehen, Artikel, Zeiteinträge und Textbausteine:** Haben blendet die jeweiligen Menüpunkte und Seiten in der [Schnellsuche](suche.md) aus, mit den Angeboten auch die Auftragsbestätigungen. Das betrifft auch den Knopf „Zeiteinträge“ am Kontakt und den Link zu den Textbausteinen in den Firmendaten.
 - **Rechnungen schreiben:** Die Knöpfe zum Schreiben, Abrechnen und Kopieren entfallen. Wiederkehrende Rechnungen, Storno, Korrektur, Ersatzrechnung und das Hochladen von Ausgangsrechnungen bleiben verfügbar.
 - **Mahnwesen:** Haben blendet den Reiter und die Einstiege zum Mahnen aus. Überfällige Rechnungen führen von der Übersicht zur Rechnungsliste.
 
@@ -86,6 +90,8 @@ Daten, Buchungen, Auswertungen, Datentreffer der Schnellsuche, API und direkte L
 Darunter legt **Schnellsuche** fest, ob die [Schnellsuche](suche.md) auch Belege und Aufträge aus dem Archiv des Umzugs findet.
 
 ## Die Übersicht
+
+Oben grüßt dich die Übersicht nach Tageszeit mit deinem Vornamen aus dem Namen deines Kontos: dem ersten Wort ohne Titel wie „Dr.“, bei „Nachname, Vorname“ dem Teil nach dem Komma. Darunter steht ein ermutigender Satz. Er passt zum Anlass, etwa nachts, am Monatsanfang, am Wochenende oder wenn nichts zu erledigen ist, und wechselt sonst täglich.
 
 **Zu erledigen** steht oben auf der Übersicht und zeigt die drei dringendsten Aufgaben: erst Fristen der nächsten zwei Wochen wie Voranmeldung, Zahllast ohne Deckung auf dem Steuerkonto, ein Kontostand unter dem [Mindestbestand](liquiditaet.md), Einspruch oder Zertifikat (auch überfällige), die nächste zuerst, dann Warnungen vor Hinweisen vor Anstehendem. Die übrigen stehen unter **Weitere (n)**. Ist die Frist vorbei, ohne dass die Voranmeldung abgegeben ist (eine offene Berichtigung zählt nicht), steht an der Aufgabe „Überfällig seit … Tagen“ und an der Kennzahl der Zahllast „überfällig seit …“. Die übrigen überfälligen [Fristen](fristen.md), etwa ältere Voranmeldungen, Erklärungen oder Beitragsnachweise, stehen als eine Aufgabe: eine mit ihrem Namen und Link auf ihre Seite, etwa die Voranmeldung oder Erklärung, mehrere als „n Fristen überfällig“ mit der ältesten und Link auf **Fristen**. Steht die Voranmeldung nicht unter den drei, führt im Seitenkopf ein Link zum Zeitraum; bei Kleinunternehmern und Befreiten nur, wenn es dazu eine Voranmeldung oder Zahlen gibt. Die Kennzahlen darunter erscheinen, sobald es Rechnungen, offene Posten, Umsatz im Vormonat, eine Zahllast oder Voranmeldung oder einen Kontostand gibt. Wenn „Rechnungen schreiben“ eingeschaltet und noch keine Rechnung festgeschrieben ist, führt **Erste Rechnung schreiben** unter **Letzte Rechnungen** zur ersten Rechnung.
 
@@ -97,9 +103,9 @@ Deine Steuerberatung bekommt auf Wunsch einen eigenen Zugang, der nur lesen kann
 
 ## Einstellungen und Darstellung
 
-Die **Einstellungen** (unten links in der Navigation) sind in Bereiche geteilt: **Firma**, **Persönliche Angaben**, **Bereiche** ([Funktionen ein- und ausblenden](#bereiche-ausblenden), [Fragen zur Einrichtung](#fragen-zur-einrichtung) erneut durchgehen, Archiv in der Schnellsuche), **Rechnungen** (Nummernkreis, Nummernformat, Einheiten, Vorlagen für den Zahlungsplan, Standardanhänge für Angebote, Kundennummern), **[Beleggestaltung](beleggestaltung.md)**, **ELSTER** (Zertifikat, ERiC), **E-Mail** (Versand, Belege-Postfach), **Bank** (Zugang für den Kontoabruf über Enable Banking und FinTS), **Eigene Konten** ([Sachkonten mit eigener Nummer](buchhaltung.md#eigene-konten)), **Sicherheit** (Passkeys, Authenticator-App, Passwort, Zugänge), **Fremdwährung** (Umrechnungskurse), **KI-Assistenten und API** (MCP, [REST-API](api.md), Belegauslesung), **Eigene Seiten** ([eigene Werkzeuge im Menü](eigene-seiten.md)), **Export** (Jahresarchiv, [Einstellungen für eine neue Instanz](einrichtung-echtbetrieb.md), DATEV, [Ablage im Dokumentenarchiv](dokumentenarchiv.md)) und **Prüfung und Betrieb** ([Änderungsprotokoll prüfen](buchhaltung.md#manipulationserkennung-hash-kette-und-siegel), [Backup](installation-backup.md), Version, Datenbankzugriff, [Verfahrensdokumentation](verfahrensdokumentation.md)). Links aus der App, etwa „Zertifikat hochladen“ in der Übersicht, führen direkt in den passenden Bereich; die Adresse lautet dann z. B. `/einstellungen?bereich=elster`. Darunter öffnet **Dokumentation** diese Seiten in einem neuen Tab. Am Handy zeigt **Einstellungen** zuerst die Liste der Bereiche, „‹ Einstellungen“ oben führt aus einem Bereich zurück.
+Die **Einstellungen** (unten links in der Navigation) sind in Bereiche geteilt. Die häufigen stehen oben: **Firma**, **Persönliche Angaben**, **Rechnungen** (Nummernkreis, Nummernformat, Einheiten, Vorlagen für den Zahlungsplan, Standardanhänge für Angebote, Kundennummern), **[Beleggestaltung](beleggestaltung.md)**, **ELSTER** (Zertifikat, ERiC), **E-Mail** (Versand, Belege-Postfach), **Bank** (Zugang für den Kontoabruf über Enable Banking und FinTS) und **Sicherheit** (Passkeys, Authenticator-App, Passwort, Zugänge). Darunter steht unter **Erweitert**, was du seltener brauchst: **Bereiche** ([Funktionen ein- und ausblenden](#bereiche-ausblenden), [Fragen zur Einrichtung](#fragen-zur-einrichtung) erneut durchgehen, Archiv in der Schnellsuche), **Eigene Konten** ([Sachkonten mit eigener Nummer](buchhaltung.md#eigene-konten) und [Kostenstellen](buchhaltung.md#kostenstellen)), **Fremdwährung** ([Umrechnungskurse und Tageskurs](#fremdwährung)), **KI-Assistenten und API** (MCP, [REST-API](api.md), Belegauslesung), **Eigene Seiten** ([eigene Werkzeuge im Menü](eigene-seiten.md)), **Export** (Jahresarchiv, [Einstellungen für eine neue Instanz](einrichtung-echtbetrieb.md), DATEV, [Ablage im Dokumentenarchiv](dokumentenarchiv.md)) und **Prüfung und Betrieb** ([Änderungsprotokoll prüfen](buchhaltung.md#manipulationserkennung-hash-kette-und-siegel), [Backup](installation-backup.md), Version, Datenbankzugriff, [Verfahrensdokumentation](verfahrensdokumentation.md)). Links aus der App, etwa „Zertifikat hochladen“ in der Übersicht, führen direkt in den passenden Bereich; die Adresse lautet dann z. B. `/einstellungen?bereich=elster`. Darunter öffnet **Dokumentation** diese Seiten in einem neuen Tab. Am Handy zeigt **Einstellungen** zuerst die Liste der Bereiche in denselben zwei Gruppen, „‹ Einstellungen“ oben führt aus einem Bereich zurück.
 
-Ebenfalls unten links wählst du **Farbe** und **Modus**: Wald (Grün, Standard), Ozean, Pflaume oder Graphit, jeweils hell, dunkel oder **System**, das der Einstellung deines Geräts folgt. Die Wahl gilt für diesen Browser und wird dort gespeichert, nicht auf dem Server; auf einem anderen Gerät wählst du sie neu. Am Handy nimmt die Leiste des Browsers die Farbe der Navigation an. Rechnungen und PDFs bleiben in jeder Farbe gleich.
+Ebenfalls unten links öffnet **Darstellung** eine Liste mit Farbe und Modus nebeneinander: Wald (Grün, Standard), Ozean, Pflaume oder Graphit, dazu **System** (Standard), das der Einstellung deines Geräts folgt, Hell oder Dunkel. Fährst du über einen Eintrag, siehst du ihn zur Probe; ein Klick übernimmt ihn, die Liste bleibt offen; ein Klick daneben oder `Esc` schließt sie. Am Handy öffnet **Darstellung** ein Blatt von unten: oben der Modus, darunter die Farbe; jede Wahl gilt sofort, **Fertig** schließt. Die Wahl gilt für diesen Browser und wird dort gespeichert, nicht auf dem Server; auf einem anderen Gerät wählst du sie neu. Am Handy nimmt die Leiste des Browsers die Farbe der Navigation an. Rechnungen und PDFs bleiben in jeder Farbe gleich.
 
 Darunter steht die **Version** von Haben, die auf dem Server läuft, verlinkt mit den Versionshinweisen auf GitHub. Nach einem Update siehst du dort, ob der neue Stand angekommen ist.
 
@@ -122,7 +128,7 @@ Die App ist dieselbe Seite wie im Browser und speichert nichts auf dem Gerät zw
 
 Unter **Einstellungen › Firma** hinterlegst du die Angaben, die auf Rechnungen und in der Voranmeldung stehen. Fehlt etwas für ELSTER, zeigt das Formular oben „Für ELSTER fehlt noch: …“.
 
-Seltenes steht eingeklappt, mit dem Gesetzten in der Überschrift: **[Abweichende Postanschrift](#abweichende-postanschrift)** („c/o Musterbüro GmbH · Hafenweg 3 · 20457 Hamburg“), **Handelsregister und Geschäftsführung** (nur GmbH und UG, „HRB 12345 HB“), **Fremdwährung** („Tageskurs“), **Privatanteile** (nur Einzelunternehmen, „Telefon 20 % · Internet 50 %“) und **Mahnwesen** („Basiszinssatz 2,27 % · Gebühren 0 / 5,00 / 10,00 €“). Die Felder gehen auch zugeklappt mit, wenn du speicherst. Ein Fehler in einem Feld darin und ein Link aus dem [Mahnwesen](rechnungen-zahlung.md#mahnwesen), der Hinterlegung oder dem Hinweis auf fehlende Pflichtangaben für Geschäftsbriefe im Rechnungseditor klappen den Abschnitt auf; fehlen einer GmbH oder UG Pflichtangaben, steht das Handelsregister offen.
+Seltenes steht eingeklappt, mit dem Gesetzten in der Überschrift: **[Abweichende Postanschrift](#abweichende-postanschrift)** („c/o Musterbüro GmbH · Hafenweg 3 · 20457 Hamburg“), **Handelsregister und Geschäftsführung** (nur GmbH und UG, „HRB 12345 HB“), **Privatanteile** (Einzelunternehmen und GbR, „Telefon 20 % · Internet 50 %“) und **Mahnwesen** („Basiszinssatz 2,27 % · Gebühren 0 / 5,00 / 10,00 €“). Die Felder gehen auch zugeklappt mit, wenn du speicherst. Ein Fehler in einem Feld darin und ein Link aus dem [Mahnwesen](rechnungen-zahlung.md#mahnwesen), der Hinterlegung oder dem Hinweis auf fehlende Pflichtangaben für Geschäftsbriefe im Rechnungseditor klappen den Abschnitt auf; fehlen einer GmbH oder UG Pflichtangaben, steht das Handelsregister offen.
 
 | Feld | Wofür |
 | --- | --- |
@@ -133,13 +139,14 @@ Seltenes steht eingeklappt, mit dem Gesetzten in der Überschrift: **[Abweichend
 | Bundesland | Nötig, um die Steuernummer ins ELSTER-Format umzurechnen. Pflicht für ELSTER. Bestimmt außerdem die Feiertage für die Fälligkeit von Rechnungen und Voranmeldungen |
 | Steuernummer | So eingeben, wie sie auf dem Bescheid steht (z. B. `21/815/08150`). Haben rechnet sie ins 13-stellige ELSTER-Format um; eine schon 13-stellige Nummer bleibt unverändert. Pflicht für ELSTER; für Rechnungen reicht Steuernummer oder USt-IdNr. |
 | USt-IdNr. | Auf Rechnungen und im E-Rechnungs-XML. Form `DE123456789` |
+| WEEE-Reg.-Nr. | Optional, für alle Rechtsformen: die Registrierungsnummer bei der Stiftung ear ([§ 6 ElektroG](https://www.gesetze-im-internet.de/elektrog_2015/__6.html), z. B. `DE 12345678`), nötig, wenn du Elektrogeräte in Verkehr bringst. Steht im Fuß von Rechnung, Angebot und den übrigen Belegen und in der E-Rechnung als Teil von BT-33, siehe [Fußzeile](beleggestaltung.md#fußzeile). Festgeschriebene Rechnungen behalten ihren Stand; leer = nichts davon |
 | Finanzamt | Name des Finanzamts, steht auf der [Lohnsteuerbescheinigung](lohn.md#lohnsteuerbescheinigung). Das Empfänger-Finanzamt der Voranmeldung leitet Haben aus der Steuernummer ab |
 | Telefon | Auf der Rechnung; für XRechnung Pflicht; mit dem [Antrag auf Anpassung der Vorauszahlungen](finanzamt.md#vorauszahlungen-herabsetzen) an das Finanzamt für Rückfragen |
 | Bank, IBAN, BIC | Zahlungsangaben auf der Rechnung. Die IBAN ist Pflicht zum Festschreiben; Eingabe ohne Leerzeichen, Haben entfernt sie aber auch selbst. Weitere Konten für einzelne Rechnungen oder Kunden: [Zahlungskonto](rechnungen-zahlung.md#zahlungskonto) |
 | Kontoinhaber | Nur nötig, wenn das Konto nicht auf den Firmennamen läuft. Steht im GiroCode, in der Fußzeile und in der E-Rechnung (BT-85); leer = Firmenname. Höchstens 70 Zeichen, siehe [GiroCode](rechnungen-zahlung.md#girocode) |
 | Gläubiger-ID | Nur für [SEPA-Lastschriften](kontakte.md#sepa-lastschriftmandate) nötig. Die Bundesbank vergibt sie auf Antrag; 18 Stellen wie `DE98ZZZ09999999999`. Haben prüft die Prüfziffer nach EPC262-08 und speichert sie ohne Leerzeichen |
-| Rechtsform | Einzelunternehmen, GmbH oder UG (haftungsbeschränkt), siehe [unten](#rechtsform-einzelunternehmen-gmbh-oder-ug) |
-| Einkunftsart | Nur im Einzelunternehmen: selbständige Arbeit oder Gewerbebetrieb, für die Anlage EÜR, siehe [Jahreserklärungen](jahreserklaerung.md) |
+| Rechtsform | Einzelunternehmen, GbR (mit EÜR), GmbH oder UG (haftungsbeschränkt), siehe [unten](#rechtsform-einzelunternehmen-gmbh-oder-ug) |
+| Einkunftsart | Im Einzelunternehmen und in der GbR: selbständige Arbeit oder Gewerbebetrieb, für die Anlage EÜR, siehe [Jahreserklärungen](jahreserklaerung.md) |
 | Sitz, Registergericht, Registernummer | Nur GmbH und UG, Abschnitt **Handelsregister und Geschäftsführung**: wie im Registerauszug, etwa „Amtsgericht Bremen“ und „HRB 12345 HB“. Sie gehören in den Jahresabschluss (§ 264 Abs. 1a HGB), stehen auf der [Bilanz zur Hinterlegung](gmbh-abschluss.md#hinterlegung-beim-unternehmensregister-gmbh-und-ug) und auf jedem Geschäftsbrief (siehe [Pflichtangaben einer GmbH oder UG](rechnungen.md#pflichtangaben-einer-gmbh-oder-ug)). Sitz laut Gesellschaftsvertrag; leer = Ort der Anschrift |
 | Geschäftsführer | Nur GmbH und UG: alle Geschäftsführer, einer je Zeile, mit Familiennamen und mindestens einem ausgeschriebenen Vornamen, etwa „Erika Mustermann“ (§ 35a Abs. 1 GmbHG). Stehen im Fuß von Rechnung, Angebot, Mahnung und Lieferschein und unter E-Mails an Kunden |
 | Vorsitz des Aufsichtsrats | Nur, wenn die Gesellschaft einen Aufsichtsrat mit Vorsitz gebildet hat; sonst leer lassen |
@@ -166,7 +173,7 @@ Unter **Einstellungen › Firma**, eingeklappt unter der Anschrift, trägst du e
 
 Sie steht in Absenderzeile und Fußzeile der Belege und in der E-Rechnung, der Zusatz dort als zweite Zeile der Anschrift (BT-36). Straße, PLZ und Ort gehen nur zusammen; bleiben sie leer, steht die Anschrift oben auf den Belegen, ein Zusatz trotzdem. ELSTER, Lohn und Bescheinigungen nehmen immer die Anschrift oben.
 
-Festgeschriebene Rechnungen behalten die Anschrift vom Festschreiben; Mahnung, Auftragsbestätigung und Lieferschein nehmen die aktuelle ([Festgeschriebene Rechnungen bleiben, wie sie sind](rechnungen.md#pflichtangaben-einer-gmbh-oder-ug)).
+Festgeschriebene Rechnungen, [Auftragsbestätigungen](angebote.md#auftragsbestätigung-und-lieferschein) und [Lieferscheine](angebote.md#lieferscheine) behalten die Anschrift vom Festschreiben; Mahnung, Lieferschein zur Rechnung und die Auftragsbestätigung auf Abruf am Angebot nehmen die aktuelle ([Festgeschriebene Rechnungen bleiben, wie sie sind](rechnungen.md#pflichtangaben-einer-gmbh-oder-ug)).
 
 ### Zeichen in der Navigation
 
@@ -188,29 +195,36 @@ Das Zeichen gilt für alle Zugänge der Instanz, auch für die [Steuerberatung](
 
 Unter **Einstellungen › Persönliche Angaben** stehen die Angaben zu dir als Person, die ELSTER für manche Vorgänge braucht: Anrede, steuerliche Identifikationsnummer (Steuer-ID), Vor- und Nachname, Geburtsdatum, Religion und ausgeübter Beruf. Bei der Zusammenveranlagung kommen das Heiratsdatum und dieselben Angaben zum Ehegatten dazu.
 
-Gebraucht werden sie für [Bankverbindung ändern](finanzamt.md#bankverbindung-ändern) und die Einkommensteuererklärung. Bei GmbH und UG fehlen Veranlagung und Ehegatte; die Angaben zur Person braucht ELSTER dort für Nachrichten, Postfach und Bankverbindung. Haben prüft die Prüfziffer der Steuer-ID. Die Religion bestimmt, ob Kirchensteuer anfällt; Haben nutzt die Religionsschlüssel von ELSTER. Im Einzelunternehmen erscheint darunter, sobald die Angaben stehen, das Kästchen „Keine Einkommensteuer-Vorauszahlungen festgesetzt“: Wer keine zahlt, schaltet damit die Quartalshinweise im [Fristenkalender](fristen.md) ab; unter Finanzamt › [Vorauszahlungen herabsetzen](finanzamt.md#vorauszahlungen-herabsetzen) steht dann ein Hinweis. Änderungen landen wie die Firmendaten im Audit-Log.
+Gebraucht werden sie für [Bankverbindung ändern](finanzamt.md#bankverbindung-ändern) und die Einkommensteuererklärung. Bei GbR, GmbH und UG fehlen Veranlagung und Ehegatte; die Angaben zur Person (bei der GbR einer Ansprechperson) braucht ELSTER dort für Nachrichten, Postfach und Bankverbindung. Haben prüft die Prüfziffer der Steuer-ID. Die Religion bestimmt, ob Kirchensteuer anfällt; Haben nutzt die Religionsschlüssel von ELSTER. Im Einzelunternehmen erscheint darunter, sobald die Angaben stehen, das Kästchen „Keine Einkommensteuer-Vorauszahlungen festgesetzt“: Wer keine zahlt, schaltet damit die Quartalshinweise im [Fristenkalender](fristen.md) ab; unter Finanzamt › [Vorauszahlungen herabsetzen](finanzamt.md#vorauszahlungen-herabsetzen) steht dann ein Hinweis. Änderungen landen wie die Firmendaten im Audit-Log.
 
-## Rechtsform: Einzelunternehmen, GmbH oder UG
+<a id="rechtsform-einzelunternehmen-gmbh-oder-ug"></a>
+
+## Rechtsform: Einzelunternehmen, GbR, GmbH oder UG
 
 Die Rechtsform bestimmt, wohin Geld zwischen dem Unternehmen und dir gebucht wird und welche Erklärungen Haben anbietet.
 
-| | Einzelunternehmen | GmbH, UG (haftungsbeschränkt) |
-| --- | --- | --- |
-| Geld vom und an den Inhaber | Privateinlage und Privatentnahme | Gesellschafter-Verrechnungskonto: SKR03 0730, SKR04 3510 „Verbindlichkeiten gegenüber Gesellschaftern“, für beide Richtungen |
-| Beleg aus eigenem Geld bezahlt | „Privat bezahlt (Privateinlage)“ | „Vom Gesellschafter ausgelegt (Verrechnungskonto)“ |
-| Bank ohne Rechnung oder Beleg | „Privat (Entnahme oder Einlage)“ | „Gesellschafter (Verrechnungskonto)“ |
-| Kasse | „Einlage“ und „Entnahme“ | „Vom Gesellschafter“ und „An den Gesellschafter“ |
-| Privatanteile, Kfz-Privatnutzung, [Pauschalen](pauschalen.md) | ja | nein |
-| Anlage EÜR, Einkommensteuer, [Belege von ELSTER](jahreserklaerung.md#belege-von-elster), [Herabsetzung der Einkommensteuer-Vorauszahlungen](finanzamt.md#vorauszahlungen-herabsetzen) | ja | nein |
-| [Gesellschafter-Geschäftsführer](lohn.md#was-haben-abrechnet) im Lohn | nein | ja |
-| Voranmeldung, Umsatzsteuererklärung, DATEV-Export | ja | ja |
-| [Manuelle und freie Buchungen](buchhaltung.md#manuelle-und-freie-buchungen) | ja | ja |
-| [Saldenvortrag, Eröffnungsbuchung](gmbh-abschluss.md#saldenvortrag-und-eröffnung-gmbh-und-ug) | nein, jedes Jahr beginnt bei null | ja |
-| [Jahresabschluss](gmbh-abschluss.md#jahresabschluss-gmbh-und-ug): Bilanz und GuV (Entwurf), Jahr abschließen | nein | ja |
-| [Körperschaft- und Gewerbesteuer](gmbh-abschluss.md#körperschaft--und-gewerbesteuer-gmbh-und-ug) rechnen, Rückstellungen buchen | nein | ja |
-| [Körperschaft- und Gewerbesteuererklärung](jahreserklaerung.md#körperschaft--und-gewerbesteuererklärung-gmbh-und-ug) an das Finanzamt | nein | ja |
-| [E-Bilanz](gmbh-abschluss.md#e-bilanz-gmbh-und-ug) an das Finanzamt | nein | ja |
-| [Gewinnausschüttung](gmbh-abschluss.md#gewinnausschüttung-gmbh-und-ug) mit Kapitalertragsteuer-Anmeldung | nein | ja |
+| | Einzelunternehmen | GbR (mit EÜR) | GmbH, UG (haftungsbeschränkt) |
+| --- | --- | --- | --- |
+| Geld vom und an den Inhaber | Privateinlage und Privatentnahme | Privateinlage und Privatentnahme mit dem Gesellschafter | Gesellschafter-Verrechnungskonto: SKR03 0730, SKR04 3510 „Verbindlichkeiten gegenüber Gesellschaftern“, für beide Richtungen |
+| Beleg aus eigenem Geld bezahlt | „Privat bezahlt (Privateinlage)“ | „Privat bezahlt (Privateinlage)“, ohne Gesellschafter | „Vom Gesellschafter ausgelegt (Verrechnungskonto)“ |
+| Bank ohne Rechnung oder Beleg | „Privat (Entnahme oder Einlage)“ | „Privat (Entnahme oder Einlage)“ mit Gesellschafter | „Gesellschafter (Verrechnungskonto)“ |
+| Kasse | „Einlage“ und „Entnahme“ | „Einlage“ und „Entnahme“ mit Gesellschafter | „Vom Gesellschafter“ und „An den Gesellschafter“ |
+| Privatanteile, Kfz-Privatnutzung | ja | ja | nein |
+| [Pauschalen](pauschalen.md), Spende | ja | nein | nein |
+| Anlage EÜR | ja | ja, Abgabe in Mein ELSTER | nein |
+| [Feststellung](jahreserklaerung.md#feststellung-für-die-gbr): Gewinnanteile je Gesellschafter | nein | ja | nein |
+| Einkommensteuer, [Belege von ELSTER](jahreserklaerung.md#belege-von-elster), [Herabsetzung der Einkommensteuer-Vorauszahlungen](finanzamt.md#vorauszahlungen-herabsetzen) | ja | nein | nein |
+| [Gesellschafter-Geschäftsführer](lohn.md#was-haben-abrechnet) im Lohn | nein | nein | ja |
+| Voranmeldung, Umsatzsteuererklärung, DATEV-Export | ja | ja | ja |
+| [Manuelle und freie Buchungen](buchhaltung.md#manuelle-und-freie-buchungen) | ja | ja | ja |
+| [Saldenvortrag, Eröffnungsbuchung](gmbh-abschluss.md#saldenvortrag-und-eröffnung-gmbh-und-ug) | nein, jedes Jahr beginnt bei null | nein | ja |
+| [Jahresabschluss](gmbh-abschluss.md#jahresabschluss-gmbh-und-ug): Bilanz und GuV (Entwurf), Jahr abschließen | nein | nein | ja |
+| [Körperschaft- und Gewerbesteuer](gmbh-abschluss.md#körperschaft--und-gewerbesteuer-gmbh-und-ug) rechnen, Rückstellungen buchen | nein | nein | ja |
+| [Körperschaft- und Gewerbesteuererklärung](jahreserklaerung.md#körperschaft--und-gewerbesteuererklärung-gmbh-und-ug) an das Finanzamt | nein | nein | ja |
+| [E-Bilanz](gmbh-abschluss.md#e-bilanz-gmbh-und-ug) an das Finanzamt | nein | nein | ja |
+| [Gewinnausschüttung](gmbh-abschluss.md#gewinnausschüttung-gmbh-und-ug) mit Kapitalertragsteuer-Anmeldung | nein | nein | ja |
+
+Eine GbR mit EÜR ermittelt Gewinn und Umsatzsteuer auf Ebene der Gesellschaft. Gesellschafter, Gewinnanteile und was Haben für die GbR nicht abbildet, stehen unter [Jahreserklärung › Feststellung](jahreserklaerung.md#feststellung-für-die-gbr).
 
 Eine Kapitalgesellschaft hat kein Privat. Was der Gesellschafter für sie auslegt oder von ihr bekommt, ist eine Verbindlichkeit bzw. Forderung ihm gegenüber; das Verrechnungskonto zeigt den Stand. Ein Privatanteil wäre bei einer GmbH Arbeitslohn oder eine verdeckte Gewinnausschüttung, die Privatnutzung eines Firmenwagens ein Sachbezug in der Lohnabrechnung. Beides bucht Haben deshalb nicht; die Pauschalen ersetzen Ausgaben eines Einzelunternehmers. Erstattet die GmbH dir Reisekosten, lädst du die Abrechnung als Beleg hoch und wählst „Vom Gesellschafter ausgelegt“.
 
@@ -253,7 +267,7 @@ Einige Beispiele:
 | Umsatzsteuer nicht fällig 19 % | 1766 | 3816 |
 | Vorsteuer 19 % | 1576 | 1406 |
 | Verbindlichkeiten | 1600 | 3300 |
-| Bank (alle Bankkonten) | 1200 | 1800 |
+| Bank (Bankkonten ohne eigenes [Sachkonto](bank.md#sachkonto)) | 1200 | 1800 |
 
 Die vollständige Zuordnung, auch die Aufwandskonten der Belegkategorien, steht in `packages/core/src/kontenplan.ts` und ist in [Buchhaltung](buchhaltung.md) beschrieben.
 
@@ -299,7 +313,7 @@ Mehr unter [Rechnungen › Mahnwesen](rechnungen-zahlung.md#mahnwesen).
 
 ## Privatanteile
 
-Nur im Einzelunternehmen; bei GmbH und UG fehlt der Abschnitt. Unter **Privatanteil Telefon in %** und **Privatanteil Internet in %** legst du fest, welcher Anteil dieser Rechnungen privat ist, z. B. 20 %. Die Felder nehmen ganze Prozent von 0 bis 100, auch mit „%“; leer oder 0 heißt kein Privatanteil. Anderes melden sie am Feld, und gespeichert wird nichts. Neue Belege der Kategorien übernehmen den Wert; am einzelnen Beleg lässt er sich ändern. Mehr unter [Belege](belege.md#privatanteil).
+Im Einzelunternehmen und in der GbR; bei GmbH und UG fehlt der Abschnitt. Unter **Privatanteil Telefon in %** und **Privatanteil Internet in %** legst du fest, welcher Anteil dieser Rechnungen privat ist, z. B. 20 %. Die Felder nehmen ganze Prozent von 0 bis 100, auch mit „%“; leer oder 0 heißt kein Privatanteil. Anderes melden sie am Feld, und gespeichert wird nichts. Am Beleg schlägt Haben den Wert vor; vorschlagen lassen sich 1 bis 99 %. Bei 100 % legt die Auslesung die Positionen als Privatentnahme an. Mehr unter [Belege](belege.md#privatanteil).
 
 ## Fremdwährung
 
@@ -313,7 +327,7 @@ Unter **Einstellungen › Fremdwährung** siehst du die gespeicherten Kurse nach
 
 Jede Änderung eines Kurses steht im Audit-Log. Gebuchte Belege und festgeschriebene Rechnungen speichern ihren Kurs selbst und ändern sich nicht mehr.
 
-Hat dir das Finanzamt erlaubt, mit dem Tageskurs umzurechnen (§ 16 Abs. 6 Satz 3 UStG), schaltest du in den Firmendaten unter **Fremdwährung** den **Tageskurs** ein. An Beleg und Rechnung trägst du dann Kurs und Kursdatum ein.
+Hat dir das Finanzamt erlaubt, mit dem Tageskurs umzurechnen (§ 16 Abs. 6 Satz 3 UStG), schaltest du unter **Einstellungen › Fremdwährung** den **Tageskurs** ein; der Haken gilt sofort, ohne Speichern. An Beleg und Rechnung trägst du dann Kurs und Kursdatum ein.
 
 ## Wann sich die Einstellungen ändern lassen
 
@@ -369,11 +383,11 @@ Rechnungsnummern haben ab Werk die Form `JAHR-NNN`, zum Beispiel `2026-034`; das
 
 Lückenlos und fortlaufend sollen die Nummern sein, damit das Finanzamt bei einer Prüfung sieht, dass keine Rechnung fehlt.
 
-Unter **Einstellungen › Rechnungen › Rechnungsnummern** siehst du die nächste Nummer des laufenden Jahres, bei durchlaufendem Zähler die nächste überhaupt; **Angebotsnummern** darunter dasselbe für Angebote. Kommst du aus Lexoffice oder sevDesk, trägst du dort die nächste laufende Nummer ein (z. B. `35`, wenn die letzte Rechnung `2026-034` war). Der Wert muss größer sein als die zuletzt vergebene Nummer; zurücksetzen geht nicht. Die letzte Lexoffice-Nummer zeigt dir auch der Abgleich in [Umzug aus Lexoffice](lexoffice.md).
+Unter **Einstellungen › Rechnungen › Rechnungsnummern** siehst du die nächste Nummer des laufenden Jahres, bei durchlaufendem Zähler die nächste überhaupt; **Angebotsnummern** darunter dasselbe für Angebote. Auftragsbestätigungen haben einen festen Nummernkreis ohne Einstellung ([Auftragsbestätigung](angebote.md#auftragsbestätigung-und-lieferschein)). Kommst du aus Lexoffice oder sevDesk, trägst du dort die nächste laufende Nummer ein (z. B. `35`, wenn die letzte Rechnung `2026-034` war). Der Wert muss größer sein als die zuletzt vergebene Nummer; zurücksetzen geht nicht. Die letzte Lexoffice-Nummer zeigt dir auch der Abgleich in [Umzug aus Lexoffice](lexoffice.md).
 
 ### Nummernformat
 
-Unter **Einstellungen › Rechnungen › Nummernformat** legst du fest, wie Rechnungs- und Angebotsnummern aufgebaut sind, etwa mit eigenem Präfix. Ab Werk sind es `{JJJJ}-{NNN}` (`2026-034`) und `AN-{JJJJ}-{NNN}` (`AN-2026-007`).
+Unter **Einstellungen › Rechnungen › Nummernformat** legst du fest, wie Rechnungs-, Angebots- und Lieferscheinnummern aufgebaut sind, etwa mit eigenem Präfix. Ab Werk sind es `{JJJJ}-{NNN}` (`2026-034`), `AN-{JJJJ}-{NNN}` (`AN-2026-007`) und `LS-{JJJJ}-{NNN}` (`LS-2026-003`). Bei [Lieferscheinen](angebote.md#lieferscheine) beginnt der Zähler jedes Jahr neu, das Jahr gehört deshalb immer ins Format.
 
 | Platzhalter | Wird zu |
 | --- | --- |

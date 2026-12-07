@@ -7,7 +7,7 @@ description: >-
 
 # Installation
 
-Was du nach der Installation in der Oberfläche einrichtest, steht in [Erste Schritte](einrichtung.md). Keinen eigenen Server oder keine eigene IT? Haben gibt es [gehostet zum Buchen](gehostet.md#haben-gehostet) oder über einen IT-Dienstleister aus dem [Partnerprogramm](gehostet.md#partnerprogramm).
+Was du nach der Installation in der Oberfläche einrichtest, steht in [Erste Schritte](einrichtung.md). Keinen eigenen Server oder keine eigene IT? Dann betreiben es die Maintainer für dich ([Hosting](gehostet.md#hosting-der-maintainer)), oder ein IT-Dienstleister aus dem [Partnerprogramm](gehostet.md#partnerprogramm) richtet es dir ein.
 
 ## Überblick
 
@@ -20,14 +20,25 @@ Haben läuft als vier Container in einem eigenen Netz:
 | `backup` / `haben-backup` | `tristanteu/haben-backup:latest` | Tägliches Backup von Datenbank und Belegen mit restic, Repository im Volume `backups` bzw. `haben-backups` oder auf einem zweiten System, siehe [Backup und Wiederherstellen](installation-backup.md#backup-und-wiederherstellen) |
 | `caddy` / `haben-caddy` | `caddy:2` | TLS und Reverse Proxy auf Port 80/443, Zertifikate im Volume `caddy` bzw. `haben-caddy`. Läuft bei dir schon ein Reverse Proxy, entfällt er, siehe [Eigener Reverse Proxy](#eigener-reverse-proxy) |
 
-Es gibt zwei Wege, sie zu betreiben, dazu Vorlagen für [Synology](synology.md), [TrueNAS SCALE](truenas.md), [Unraid](unraid.md) und [Coolify](coolify.md), eine Anleitung für [Plesk](plesk.md) und ein Helm-Chart für [Kubernetes](kubernetes.md):
+### Welcher Weg passt?
 
-| Weg | Gut für | Dateien |
-| --- | --- | --- |
-| [Docker Compose](#docker-compose) | Schnell startklar, Docker oder Podman mit Compose, tägliches Backup im Container | `deploy/compose.yml`, `deploy/compose.env.example` |
-| [Podman Quadlets](#podman-quadlets) | Rootless unter systemd, Secrets statt Datei, täglicher Backup-Timer, `podman auto-update` | `deploy/quadlet/*`, `deploy/Caddyfile`, `deploy/haben.env.example` |
+| Du hast | Nimm |
+| --- | --- |
+| Einen eigenen Linux-Server oder VPS | **[Podman Quadlets](#podman-quadlets)** (empfohlen) |
+| Ein NAS oder ein Panel | Die Vorlage für [Synology](synology.md), [TrueNAS SCALE](truenas.md), [Unraid](unraid.md), [Coolify](coolify.md) oder die Anleitung für [Plesk](plesk.md) |
+| Mehrere Instanzen auf einem Server | [Docker Compose](#docker-compose) mit dem [Werkzeug für Instanzen](#mehrere-instanzen) |
+| Einen Kubernetes-Cluster | Das Helm-Chart für [Kubernetes](kubernetes.md) |
+| Docker schon im Einsatz, oder nur zum Ausprobieren | [Docker Compose](#docker-compose) |
 
-Beide holen die Dateien per `curl`; das Repository musst du nicht klonen.
+Beide Wege sind für den Betrieb gedacht. Auf einem eigenen Server empfehlen wir die Quadlets:
+
+- **Rootless:** Podman läuft ohne Dienst mit root-Rechten, die Container gehören einem normalen Nutzer. Docker läuft als Dienst mit root-Rechten, und wer in der Gruppe `docker` ist, hat praktisch root. Rootless Docker gibt es auch, es ist aber eine eigene Installation; bei Podman ist es der Normalfall.
+- **systemd:** Haben ist ein gewöhnlicher Dienst, mit `systemctl --user status`, Logs in `journalctl`, Start beim Hochfahren (mit `loginctl enable-linger`, siehe [Voraussetzungen](#voraussetzungen)) und einem Timer für das Backup.
+- **Secrets statt Datei:** Zugangsdaten liegen als Podman Secrets getrennt von der Konfiguration, nicht in einer `.env`.
+- **Firewall:** Rootless Podman hält sich an die Firewall des Servers, Docker mit root-Rechten nicht (siehe [Docker Compose](#docker-compose)).
+- **Updates** über `podman auto-update`, auf Wunsch täglich per Timer (siehe [Updates](installation-backup.md#updates)).
+
+Compose und Quadlets holen die Dateien per `curl`; das Repository brauchst du nur für das Werkzeug für mehrere Instanzen. Die `compose.yml` im Wurzelverzeichnis des Repositorys ist die [Entwicklungsumgebung](entwicklung.md#mit-docker-compose), nicht für den Betrieb.
 
 Für den laufenden Betrieb gibt es eigene Seiten:
 
@@ -80,7 +91,7 @@ podman build -t haben -f Containerfile --build-arg HABEN_COMMIT="$(git rev-parse
 
 Das `Containerfile` baut die App in zwei Stufen: gebaut wird auf `oven/bun` (Debian, slim), die Laufzeit-Stufe ist [Wolfi](https://github.com/wolfi-dev) (`cgr.dev/chainguard/wolfi-base`) mit dem Bun aus der Build-Stufe. Wolfi nutzt glibc wie Debian, was ERiC voraussetzt, liefert aber aktuelle Versionen der Systempakete, vor allem von poppler, das jedes hochgeladene PDF liest. Node ist nicht im Image, ebenso keine Build-Werkzeuge wie Vite oder esbuild: Server und Skripte sind samt ihren Bibliotheken gebündelt, `node_modules` enthält nur die nativen Bindungen von Typst und koffi (`scripts/container/laufzeit.ts`). Der Digest von `wolfi-base` ist im `Containerfile` festgehalten, damit ein Build nachvollziehbar bleibt; Renovate hebt ihn jede Woche an. Die Pakete kommen aus dem freien Wolfi-Repository `packages.wolfi.dev`; wer selbst baut, braucht von dort und von `cgr.dev` Zugriff.
 
-Das Image läuft als Nutzer `bun` (ID 1000) und setzt diese Werte schon selbst: `NODE_ENV=production`, `PORT=3000`, `DOCUMENTS_DIR=/var/lib/haben/belege`, `ERIC_LOG_DIR=/var/lib/haben/eric-log`, `ERIC_DIR=/var/lib/haben/eric`, `ERIC_WORKER_PATH`, `HABEN_EINVOICE_DIR`, `HABEN_COMMIT` (aus dem Build-Argument) und `XDG_CACHE_HOME=/tmp/.cache` (Cache der Schriften für `pdftoppm`).
+Das Image läuft als Nutzer `bun` (ID 1000) und setzt diese Werte schon selbst: `NODE_ENV=production`, `PORT=3000`, `DOCUMENTS_DIR=/var/lib/haben/belege`, `ERIC_LOG_DIR=/var/lib/haben/eric-log`, `ERIC_DIR=/var/lib/haben/eric`, `ERIC_WORKER_PATH`, `HABEN_EINVOICE_DIR`, `HABEN_COMMIT` (aus dem Build-Argument), `XDG_CACHE_HOME=/tmp/.cache` (Cache der Schriften für `pdftoppm`) und `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0` (Bun legt keinen übersetzten Code unter `/tmp` ab, den es beim nächsten Start von dort laden würde).
 
 Für Uptime-Monitore und Load-Balancer meldet `GET /api/health` ohne Anmeldung `200` mit `{"status":"pass"}`, sobald die Datenbank erreichbar und alle Migrationen angewendet sind, sonst `503` mit `{"status":"fail","reason":"database"}` oder `"reason":"migrations"`. `status` folgt dem Entwurf [Health Check Response Format](https://datatracker.ietf.org/doc/draft-inadarei-api-health-check/), `reason` mit festen Werten ergänzt Haben; `warn` mit `200` kann später für Hinweise wie eine überfällige Sicherung dazukommen. Der `HEALTHCHECK` im `Containerfile` fragt denselben Endpunkt ab. Version, ERiC, letzte Sicherung und Speicher meldet `haben status`, siehe [Backup und Wiederherstellen](installation-backup.md#backup-und-wiederherstellen); Hintergrundjobs für Prometheus unter [Überwachung](installation-ueberwachung.md).
 
@@ -89,6 +100,9 @@ Hinter PgBouncer braucht Haben `pool_mode = session`, bei anderen Poolern den en
 `compose.yml` und `haben-app.container` starten die App gehärtet: Das Dateisystem des Containers ist schreibgeschützt, beschreibbar sind nur die Volumes unter `/var/lib/haben` und `/tmp` (tmpfs, beim Neustart leer). Dazu kommen keine Capabilities (`cap_drop: [ALL]` bzw. `DropCapability=ALL`) und `no-new-privileges`. Haben braucht nichts davon; ein Angreifer, der über eine Lücke Code im Container ausführt, kann so weder Programme im Image verändern noch sich höhere Rechte verschaffen. Schreibt etwas Eigenes außerhalb dieser Verzeichnisse, hängst du dafür ein Volume ein, statt den Schreibschutz abzuschalten.
 
 ## Docker Compose
+
+> [!WARNING]
+> Docker mit root-Rechten trägt veröffentlichte Ports an `ufw` vorbei ein ([Docker: Packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)): Sie sind von außen erreichbar, auch wenn die Firewall sie sperrt. `compose.yml` veröffentlicht nur Caddy auf 80 und 443; einen eigenen Port in `compose.override.yml` bindest du an `127.0.0.1`, etwa `127.0.0.1:3000:3000`.
 
 Die Downloadbefehle laden alle Vorlagen aus dem letzten veröffentlichten Release. Die Standardkonfiguration verwendet den Image-Tag `latest`. Während einer Veröffentlichung können die Images nacheinander verfügbar werden. Für eine feste Version `x.y.z` setzt du für die Vorlagen `TAG=vx.y.z`, bevor du `RAW` bildest. In `compose.override.yml` setzt du die Image-Tags von `app`, `db`, `backup` und `restore` ebenfalls auf `x.y.z`.
 
@@ -118,7 +132,7 @@ In `.env` trägst du ein:
 | `RESTIC_PASSWORD` | Verschlüsselt das Backup: `openssl rand -base64 32`, ebenfalls an einem zweiten Ort sichern |
 | `RESTIC_REPOSITORY` | optional: Backup auf einem zweiten System statt im Volume `backups`, siehe [Backup und Wiederherstellen](installation-backup.md#backup-und-wiederherstellen) |
 | `BACKUP_TIME`, `RESTORE_CHECK_DAYS`, `BACKUP_HOST`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `RCLONE_CONFIG` | optional, siehe [Backup und Wiederherstellen](installation-backup.md#backup-und-wiederherstellen) |
-| `ERIC_AUTO_INSTALL`, `ERIC_SHA256`, `ERIC_HOME`, `ELSTER_HERSTELLER_ID`, `ANTHROPIC_API_KEY`, `EXTRACTION_PROVIDER`, `EXTRACTION_BASE_URL`, `EXTRACTION_MODEL`, `EXTRACTION_API_KEY`, `EXTRACTION_TIMEOUT_SECONDS`, `EXTRACTION_MAX_PAGES`, `EXTRACTION_INPUT`, `EXTRACTION_EXTRA_BODY`, `ENABLE_BANKING_APP_ID`, `HABEN_FIRMEN`, `LAYOUTS_MAX_COUNT`, `LAYOUTS_MAX_MB`, `LAYOUTS_PACKAGES_URL`, `ERIC_WORKER_COMMAND` | optional, siehe [Umgebungsvariablen](installation-konfiguration.md#umgebungsvariablen) |
+| `ERIC_AUTO_INSTALL`, `ERIC_SHA256`, `ERIC_HOME`, `ELSTER_HERSTELLER_ID`, `ANTHROPIC_API_KEY`, `EXTRACTION_PROVIDER`, `EXTRACTION_BASE_URL`, `EXTRACTION_MODEL`, `EXTRACTION_API_KEY`, `EXTRACTION_TIMEOUT_SECONDS`, `EXTRACTION_MAX_PAGES`, `EXTRACTION_INPUT`, `EXTRACTION_EXTRA_BODY`, `ENABLE_BANKING_APP_ID`, `HABEN_FIRMEN`, `HABEN_BETREIBER_NAME`, `HABEN_BETREIBER_SUPPORT_URL`, `HABEN_BETREIBER_IMPRESSUM_URL`, `HABEN_BETREIBER_DATENSCHUTZ_URL`, `LAYOUTS_MAX_COUNT`, `LAYOUTS_MAX_MB`, `LAYOUTS_PACKAGES_URL`, `ERIC_WORKER_COMMAND` | optional, siehe [Umgebungsvariablen](installation-konfiguration.md#umgebungsvariablen) |
 | `OIDC_ONLY`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_SCOPES`, `OIDC_DISPLAY_NAME`, `OIDC_GROUPS_CLAIM`, `OIDC_GROUP_INHABER`, `OIDC_GROUP_STEUERBERATUNG` | nur für den SSO-Modus, siehe [Single Sign-on mit OpenID Connect](installation-sso.md) |
 
 ```sh
@@ -150,7 +164,7 @@ curl -fLO "https://raw.githubusercontent.com/Speicherstadt/haben/$TAG/deploy/com
 
 ## Podman Quadlets
 
-Die Quadlets betreiben Haben rootless unter systemd: Zugangsdaten als Podman Secrets, ein täglicher Backup-Timer mit restic und Updates über `podman auto-update`.
+Warum Quadlets auf einem eigenen Server: [Welcher Weg passt?](#welcher-weg-passt)
 
 ### Dateien ablegen
 
@@ -242,11 +256,11 @@ Läuft auf dem Server schon ein Reverse Proxy, etwa Apache, nginx, Nginx Proxy M
 - an `haben-app:3000` weiterleiten (Proxy im selben Container-Netz) oder an `127.0.0.1:3000` (Proxy direkt auf dem Host).
 - Anfragen bis 250 MB annehmen (Archivdateien bis 100 MB, mehrere Belege auf einmal), auch auf einer langsamen Leitung.
 - bis zu 300 Sekunden auf eine Antwort warten. Eine Übermittlung an ELSTER wartet in der Anfrage auf ERiC, und ein Lauf darf bis zu 120 Sekunden dauern. Die Belegerkennung läuft dagegen im Hintergrund. Der Standard liegt bei nginx und Apache bei 60 Sekunden (im Apache-Paket von Debian bei 300), bei Nginx Proxy Manager bei 90; danach sieht der Browser einen Fehler 502 oder 504.
-- `X-Forwarded-For` mit genau einer Adresse setzen, der des Clients. Haben begrenzt Anmeldeversuche je Client-Adresse; ohne den Header zählen alle Anfragen als eine Adresse. Apache, Caddy, Nginx Proxy Manager und Traefik setzen ihn von selbst, bei nginx und HAProxy trägst du ihn ein.
+- `X-Forwarded-For` setzen. Haben begrenzt Anmeldeversuche je Client-Adresse; ohne den Header zählen alle Anfragen als eine Adresse. Den Header glaubt Haben nur einem Proxy aus Loopback oder einem privaten Netz, also im selben Container-Netz oder auf dem Host, und nimmt den letzten Eintrag, den er angehängt hat. Läuft dein Proxy auf einem anderen Rechner mit öffentlicher Adresse, trag sie in `HABEN_TRUSTED_PROXIES` ein ([Konfiguration](installation-konfiguration.md)); die Variable ersetzt die Vorgabe. Apache, Caddy, Nginx Proxy Manager und Traefik setzen den Header von selbst, bei nginx und HAProxy trägst du ihn ein.
 - die Sicherheits-Header setzen wie in den Beispielen: HSTS, `X-Content-Type-Options`, `Referrer-Policy` und `X-Frame-Options: SAMEORIGIN` (nicht `DENY`, sonst bleiben die eingebetteten Vorschauen leer). Haben setzt nur `Content-Security-Policy: frame-ancestors 'self'` selbst, auf der Zustimmungsseite für [Connectors](ki-assistenten.md#connector-in-claudeai) `'none'` und `X-Frame-Options: DENY`.
 - den `Cache-Control` von Haben nicht überschreiben und keine Seiten, `/_serverFn` oder `/api` cachen, etwa mit „Cache Everything“ bei Cloudflare oder `proxy_cache` in nginx. Haben setzt den Header selbst: `private, no-store` für alles mit Daten, `no-cache` für Dateien wie `sw.js`, ein Jahr für `/assets/`.
 
-Port 3000 der App gehört nicht ins Internet: Dort könnte jeder `X-Forwarded-For` fälschen, und es gäbe kein HTTPS.
+Port 3000 der App gehört nicht ins Internet: Dort gäbe es kein HTTPS, und wer aus einem privaten Netz kommt, könnte `X-Forwarded-For` fälschen.
 
 ### Compose
 
@@ -337,7 +351,7 @@ set $haben http://haben-app:3000;
 proxy_pass $haben;
 ```
 
-**Mehrere Adressen in `X-Forwarded-For`:** Haben wertet den Header nur aus, wenn genau eine Adresse darin steht. Bei mehreren zählen alle diese Anfragen zusammen als ein Client. Einen Proxy, der an einen vom Client mitgeschickten Wert anhängt (`$proxy_add_x_forwarded_for`, `option forwardfor`), umgeht also niemand; wer den Header fälscht, landet in diesem gemeinsamen Zähler. Wichtig wird das bei zwei Proxys hintereinander, etwa einem CDN vor nginx: Reicht der innere die ganze Kette weiter, teilen sich alle Nutzer den Zähler, und die Anmeldung meldet schon nach wenigen Versuchen zu viele Anfragen. Der innere Proxy setzt dann die echte Client-Adresse als einzigen Wert.
+**Mehrere Adressen in `X-Forwarded-For`:** Ohne `HABEN_TRUSTED_PROXIES` zählt der letzte Eintrag, den dein Proxy angehängt hat. Was ein Client davor mitschickt, zählt nicht, auch wenn der Proxy daran anhängt (`$proxy_add_x_forwarded_for`, `option forwardfor`). Bei zwei Proxys hintereinander, etwa einem CDN vor nginx, wäre das die Adresse des CDN, und alle Nutzer teilten sich einen Zähler. Trag dann die Adresse, von der dein Proxy die App erreicht (im Container-Netz etwa `172.16.0.0/12`), und die Netze des CDN in `HABEN_TRUSTED_PROXIES` ein, oder lass den inneren Proxy die echte Client-Adresse als einzigen Wert setzen.
 
 **Nginx Proxy Manager:** Neuer Proxy Host mit deiner Domain, Scheme `http`, Forward Hostname `haben-app`, Forward Port `3000`. Unter SSL ein Let's-Encrypt-Zertifikat anfordern und „Force SSL“ und „HSTS“ einschalten, unter Advanced diese Zeilen eintragen:
 
@@ -597,6 +611,9 @@ Optionen für `neu`:
 | --- | --- |
 | `--firmenname NAME` | Eintrag dieser Instanz in der Liste von `firmen`, als `HABEN_FIRMENNAME` in der `.env` (Vorgabe: der Name der Instanz); 1 bis 60 Zeichen ohne `\|`, `;` und `'`, nicht mit `\` am Ende. `neu` schreibt die Liste nicht selbst, sonst startete jede neue Firma alle laufenden Apps neu; es nennt am Ende den Befehl `firmen` |
 | `--hersteller-id ID` | setzt `ELSTER_HERSTELLER_ID` (fünf Ziffern). Ohne die Option bleibt sie leer; das Werkzeug trägt nie von sich aus eine ID ein |
+| `--fints-produkt-id NR` | setzt `FINTS_PRODUKT_ID`, die [Registrierungsnummer für FinTS](installation-anbindungen.md#kontoabruf-über-fints) (bis 25 Buchstaben und Ziffern). Ohne die Option bleibt sie leer |
+| `--betreiber-name NAME` | setzt `HABEN_BETREIBER_NAME` (1 bis 80 Zeichen ohne `'`): „Betrieben von NAME“ in Navigation und Anmeldeseite, siehe [Für andere betreiben](#für-andere-betreiben) |
+| `--betreiber-support-url URL`, `--betreiber-impressum-url URL`, `--betreiber-datenschutz-url URL` | setzen `HABEN_BETREIBER_SUPPORT_URL`, `HABEN_BETREIBER_IMPRESSUM_URL` und `HABEN_BETREIBER_DATENSCHUTZ_URL`: Links neben dem Namen. Nur `https://`-Adressen ohne Zugangsdaten und Leerzeichen, jede Option für sich; das Werkzeug lehnt andere ab, bevor es etwas anlegt |
 | `--eric-home PFAD` | bindet ein von Hand entpacktes ERiC lesend ein und setzt `ERIC_HOME`, siehe [Weitere Punkte](#weitere-punkte) |
 | `--eigener-proxy` | kein gemeinsamer Caddy: legt nur das Netz `haben-proxy-<name>` der Instanz an und gibt den Block für deinen Proxy aus. Hänge den Proxy-Container in dieses Netz und leite an `haben-<name>:3000` weiter, siehe [Eigener Reverse Proxy](#eigener-reverse-proxy). `docker network connect haben-proxy-<name> <proxy>` hält bis zum Neuaufbau des Proxy-Containers; dauerhaft steht das Netz in seiner Compose-Datei, wie unter [Von Hand](#von-hand) |
 | `--sso --oidc-issuer URL --oidc-client-id ID` | ausschließlich [Single Sign-on](installation-sso.md), mit Gruppen nur für diese Instanz; `--oidc-name` setzt den Anzeigenamen (Vorgabe Authelia). Dazu das Clientsecret aus genau einer Quelle (nächste Zeile), siehe „Mit SSO“ unten |
@@ -719,7 +736,7 @@ PORTAL_FIRMEN='Studio Nord|https://nord.example.de|haben-nord-inhaber|#1D4ED8|no
 
 Betreibst du Haben nicht nur für dich, sondern für andere, etwa als gehostete Instanz für Kunden, bist du nicht mehr nur Nutzer. Haben ist dafür gebaut, dass jeder seine Buchhaltung selbst betreibt; für andere übernimmst du Pflichten, die bei einer eigenen Instanz nicht anfallen. Diese Liste ist keine Rechtsberatung: Lass Vertrag, AGB und Auftragsverarbeitung von einer Anwältin oder einem Anwalt für IT- und Steuerrecht prüfen, bevor du anbietest.
 
-- **Softwarehersteller nach der ERiC-Lizenz.** Mit deiner Hersteller-ID bist du für deine Kunden Hersteller im Sinne des ERiC-Lizenzvertrags (`lizenz.pdf` im ERiC-Paket): Du leistest den Support (§ 7), hältst die Mindestversion von ERiC ein (§ 5), und jeder Nutzer bestätigt vor der ersten Nutzung die Datenschutzhinweise der Finanzverwaltung (§ 5). Bei Verstößen kann das Landesamt die ID sperren (§ 9); dann sendet keine Instanz mehr, die sie trägt, auch deine eigene nicht. Hast du Haben verändert, brauchst du eine eigene ID (§ 4). Mehr unter [Hersteller-ID: wer ist Hersteller?](einrichtung-elster.md#hersteller-id-wer-ist-hersteller).
+- **Softwarehersteller nach der ERiC-Lizenz.** Mit deiner Hersteller-ID bist du für deine Kunden Hersteller im Sinne des ERiC-Lizenzvertrags (`lizenz.pdf` im ERiC-Paket): Du leistest den Support (§ 7), hältst die Mindestversion von ERiC ein (§ 5), und jeder Nutzer bestätigt vor der ersten Nutzung die Datenschutzhinweise der Finanzverwaltung (§ 5). Bei Verstößen kann das Landesamt die ID sperren (§ 9); dann sendet keine Instanz mehr, die sie trägt, auch deine eigene nicht. Hast du Haben verändert, brauchst du eine eigene ID (§ 4). Damit Kunden wissen, wen sie für den Support fragen, trägst du dich als Betreiber ein ([`HABEN_BETREIBER_*`](installation-konfiguration.md#umgebungsvariablen)); Impressum und Datenschutzerklärung schreibst du selbst, Haben verlinkt sie nur. Mehr unter [Hersteller-ID: wer ist Hersteller?](einrichtung-elster.md#hersteller-id-wer-ist-hersteller).
 - **Auftragsverarbeiter nach DSGVO.** In einer Buchhaltung stehen Namen, Anschriften, Bankverbindungen, Steuernummern und Umsätze von Kunden und Lieferanten. Wer sie für andere hostet, verarbeitet sie in deren Auftrag und braucht mit jedem Kunden einen Vertrag nach Art. 28 DSGVO mit den technischen und organisatorischen Maßnahmen (Art. 32 DSGVO): Verschlüsselung, Backups, Zugriff, Löschung. Dasselbe gilt für Dienste, die du dazuschaltest, etwa die [KI-Auslesung](installation-anbindungen.md#ki-auslesung-anthropic) bei einem Cloud-Anbieter; sie sind dann deine Unterauftragsverarbeiter.
 - **Jeder sendet mit seinem eigenen Zertifikat.** Haben übermittelt mit dem ELSTER-Zertifikat, das in der Instanz hinterlegt ist. Bleibt es das Zertifikat des Kunden, sendet er selbst. Sendest du für Kunden mit deinem eigenen Zertifikat, wie es Cloud-Dienste tun, ist das Datenübermittlung im Auftrag nach [§ 87d AO](https://www.gesetze-im-internet.de/ao_1977/__87d.html): Du musst deine Auftraggeber identifizieren, die Aufzeichnungen dazu fünf Jahre aufbewahren und ihnen die Daten zur Zustimmung vorlegen (siehe [Warum Lexoffice ohne dein Zertifikat sendet](einrichtung-elster.md#warum-lexoffice-ohne-dein-zertifikat-sendet)). Dafür ist Haben nicht gebaut.
 - **Aufbewahrung und Datenzugriff.** Für die Bücher bleibt der Kunde verantwortlich. Er muss Bücher und Aufzeichnungen 10 Jahre aufbewahren, Buchungsbelege 8 Jahre, und dem Finanzamt bei einer Außenprüfung Zugriff geben (§ 147 Abs. 3 und 6 AO, siehe [Aufbewahrung](auswertungen.md#aufbewahrung)). Regle deshalb im Vertrag, wie er an seine Daten kommt, wenn er kündigt oder du den Dienst einstellst: mindestens das [Jahresarchiv](auswertungen.md) und das Änderungsprotokoll, rechtzeitig vor dem Löschen.
@@ -739,7 +756,7 @@ Haben bringt ein Web-App-Manifest und einen minimalen Service Worker mit. Der Se
 
 ## Passkeys und Domain
 
-Passkeys sind an den Hostnamen aus `BETTER_AUTH_URL` gebunden. Ziehst du Haben auf eine andere Domain um, funktionieren die alten Passkeys dort nicht mehr. Melde dich dann mit E-Mail und Passwort an, lege unter Einstellungen neue Passkeys an und entferne die alten: Sie zählen sonst für **Nur mit Passkey anmelden** mit, obwohl sie an der neuen Domain nicht gehen. `BETTER_AUTH_URL` muss genau die Adresse sein, die im Browser steht, inklusive `https://`.
+Passkeys sind an den Hostnamen aus `BETTER_AUTH_URL` gebunden. Ziehst du Haben auf eine andere Domain um, funktionieren die alten Passkeys dort nicht mehr. Melde dich dann mit E-Mail und Passwort an, lege unter Einstellungen neue Passkeys an und entferne die alten: Sie zählen sonst für die zwei Passkeys von **Nur mit Passkey anmelden** mit, obwohl sie an der neuen Domain nicht gehen. Einschalten lässt es sich erst wieder, wenn du dich an der neuen Domain mit einem Passkey angemeldet hast. `BETTER_AUTH_URL` muss genau die Adresse sein, die im Browser steht, inklusive `https://`.
 
 Ist für den Inhaber **Nur mit Passkey anmelden** eingeschaltet und kein Passkey geht mehr, setzt du bei gestoppter App ein neues Passwort; das lässt die Anmeldung mit Passwort wieder zu und beendet alle Sitzungen:
 
@@ -750,4 +767,4 @@ docker compose run --rm --no-deps -T --entrypoint bun app apps/web/src/server/db
 docker compose start app
 ```
 
-Die Datei enthält nur das neue Passwort mit mindestens 12 Zeichen. Quadlet wie unter [Zurück zum Standardmodus](installation-sso.md#zurück-zum-standardmodus). Für die Steuerberatung lässt der Inhaber das Passwort unter **Zugänge** wieder zu.
+Die Datei enthält nur das neue Passwort mit mindestens 12 Zeichen. Quadlet wie unter [Zurück zum Standardmodus](installation-sso.md#zurück-zum-standardmodus). Für die Steuerberatung lässt der Inhaber das Passwort unter **Zugänge** wieder zu oder schickt ihr einen [Link für ein neues](steuerberatung.md#neues-passwort).

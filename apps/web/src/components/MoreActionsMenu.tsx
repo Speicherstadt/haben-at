@@ -10,7 +10,11 @@ export type ActionMenuItem = {
   trenner?: boolean;
   /** ID eines Satzes, der den Punkt beschreibt, etwa warum er gerade gesperrt ist */
   beschreibung?: string;
-  onSelect: () => void;
+  /** Kurzer Satz klein unter dem Punkt, etwa warum er gesperrt ist („Steht schon als Zeile darunter“) */
+  hinweis?: string;
+  /** Ein Link statt einer Aktion, etwa „Original herunterladen“: Der Browser lädt die Datei, onSelect entfällt */
+  href?: string;
+  onSelect?: () => void;
 };
 
 function enabledMenuItems(menu: HTMLElement | null): HTMLElement[] {
@@ -147,7 +151,11 @@ export function MoreActionsMenu({
     else if (e.key === "ArrowUp") move(at - 1);
     else if (e.key === "Home") move(0);
     else if (e.key === "End") move(all.length - 1);
-    else if (e.key === "Escape") {
+    else if (e.key === " " && document.activeElement instanceof HTMLAnchorElement) {
+      // Ein Link löst nur mit Enter aus; im Menü gilt die Leertaste wie bei den Knöpfen daneben (WAI-ARIA APG), und die Seite rollt nicht
+      e.preventDefault();
+      document.activeElement.click();
+    } else if (e.key === "Escape") {
       e.preventDefault();
       closeMenu(true);
     } else if (e.key === "Tab") setOpen(false);
@@ -192,20 +200,34 @@ export function MoreActionsMenu({
 function MenuPunkte({ items, schliessen }: { items: ActionMenuItem[]; schliessen: () => void }) {
   return items.map((item) => [
     item.trenner && <hr key={`${item.key}-trenner`} className="split-menu-trenner" />,
-    <button
-      key={item.key}
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      disabled={item.disabled}
-      aria-describedby={item.beschreibung}
-      onClick={() => {
-        schliessen();
-        item.onSelect();
-      }}
-    >
-      {item.icon && <Icon name={item.icon} size={16} />}
-      <span>{item.label}</span>
-    </button>,
+    item.href ? (
+      <a key={item.key} href={item.href} role="menuitem" tabIndex={-1} aria-describedby={item.beschreibung} onClick={schliessen}>
+        {item.icon && <Icon name={item.icon} size={16} />}
+        <span>{item.label}</span>
+      </a>
+    ) : (
+      <button
+        key={item.key}
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        disabled={item.disabled}
+        aria-describedby={item.beschreibung}
+        onClick={() => {
+          schliessen();
+          item.onSelect?.();
+        }}
+      >
+        {item.icon && <Icon name={item.icon} size={16} />}
+        {item.hinweis ? (
+          <span className="split-menu-text">
+            <span>{item.label}</span>
+            <span className="small muted">{item.hinweis}</span>
+          </span>
+        ) : (
+          <span>{item.label}</span>
+        )}
+      </button>
+    ),
   ]);
 }

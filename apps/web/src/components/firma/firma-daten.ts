@@ -47,6 +47,7 @@ export function firmaDaten({
     email: text("email"),
     steuernummer: text("steuernummer"),
     ustId: text("ustId").toUpperCase().replace(/\s/g, ""),
+    weeeNummer: text("weeeNummer"),
     finanzamt: text("finanzamt"),
     bundesland: (text("bundesland") || null) as Bundesland | null,
     versteuerung: text("versteuerung") === "soll" ? "soll" : "ist",
@@ -66,7 +67,6 @@ export function firmaDaten({
     kleinunternehmer: form.get("kleinunternehmer") === "on",
     foundedOn: text("foundedOn") || null,
     ohneVorsteuerabzug: form.get("ohneVorsteuerabzug") === "on",
-    tageskurs: form.get("tageskurs") === "on",
     einkunftsart: text("einkunftsart") === "gewerbe" ? "gewerbe" : text("einkunftsart") === "selbstaendig" ? "selbstaendig" : null,
     taetigkeit: text("taetigkeit"),
     dunning: {

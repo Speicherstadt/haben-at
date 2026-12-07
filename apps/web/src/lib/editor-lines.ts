@@ -6,6 +6,7 @@ import {
   formatDecimal,
   formatQuantity,
   LINE_DESCRIPTION_MAX,
+  lineAmount,
   LINE_QUANTITY_MAX,
   LINE_UNIT_PRICE_MAX,
   lineDiscountProblem,
@@ -51,6 +52,51 @@ let nextKey = 1;
 /** Bezeichnungen vergleichen, ohne dass Zeilenumbrüche und doppelte Leerzeichen zählen */
 export const sameText = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
 
+/** Texte eines Artikels für die Sprache des Belegs (#2150): je Feld der englische, wenn es ihn gibt, sonst der deutsche */
+export function articleTexts(
+  article: { description: string; detail: string; descriptionEn: string; detailEn: string },
+  language: "de" | "en",
+): { description: string; detail: string } {
+  if (language === "de") return { description: article.description, detail: article.detail };
+  return { description: article.descriptionEn || article.description, detail: article.detailEn || article.detail };
+}
+
+type ArticleTextSource = Parameters<typeof articleTexts>[0] & { number: string };
+
+/**
+ * Sprache des Belegs wechseln (#2150): Eine Position, die noch genau die Nummer und den Text eines Artikels in der alten
+ * Sprache trägt, bekommt seinen Text in der neuen. Von Hand geänderte und freie Positionen bleiben, wie sie sind.
+ */
+export function linesInLanguage<L extends { itemNumber: string; description: string; detail: string }>(
+  lines: readonly L[],
+  articles: readonly ArticleTextSource[],
+  from: "de" | "en",
+  to: "de" | "en",
+): L[] {
+  if (from === to) return [...lines];
+  return lines.map((line) => {
+    const article = articles.find((a) => {
+      const texts = articleTexts(a, from);
+      return a.number === line.itemNumber && sameText(texts.description, line.description) && sameText(texts.detail, line.detail);
+    });
+    return article ? { ...line, ...articleTexts(article, to) } : line;
+  });
+}
+
+/**
+ * Einzelpreis einer gespeicherten Position im Feld. Leer bleibt er nur in der leeren Zeile, mit der ein neuer Entwurf
+ * beginnt; eine Position mit Beschreibung zeigt auch 0,00 (#2430). Sonst gälte sie nach dem Öffnen als unvollständig: In
+ * Rechnung und Angebot fiele sie beim Speichern weg (keepLayout), die wiederkehrende Rechnung ließe sich nicht speichern
+ */
+export const preisEingabe = (line: { description: string; unitPrice: number }) =>
+  line.unitPrice === 0 && line.description.trim() === "" ? "" : formatDecimal(line.unitPrice);
+
+/**
+ * Position zu 0,00 € (#2430): Sie lässt sich festschreiben, ein vergessener Preis soll aber auffallen (Hinweis unter der
+ * Position). Nur vollständige Positionen, sonst steht schon ein Fehler am Feld; Menge × Preis gerundet wie beim Buchen
+ */
+export const nullPosition = (line: { valid: boolean; quantity: number; unitPrice: number }) => line.valid && lineAmount(line.quantity, line.unitPrice) === 0;
+
 export function toLineState(line: EditorLine): LineState {
   return {
     key: nextKey++,
@@ -59,7 +105,7 @@ export function toLineState(line: EditorLine): LineState {
     itemNumber: line.itemNumber ?? "",
     quantity: formatQuantity(line.quantity),
     unit: line.unit,
-    unitPrice: line.unitPrice === 0 ? "" : formatDecimal(line.unitPrice),
+    unitPrice: preisEingabe(line),
     taxRate: line.taxRate,
     discount: discountInput(line.discount),
     kind: line.kind ?? null,

@@ -49,10 +49,12 @@ test("klappt am Desktop ein, bleibt beim Neuladen schmal und bedient Flyouts per
   await expect(verkaufBtn).toHaveAttribute("aria-expanded", "false");
   await expect(verkaufBtn).toBeFocused();
 
-  // Klick auf einen Link navigiert und schließt das Flyout
+  // Klick auf einen Link navigiert und schließt das Flyout; erst nach Abschluss des Routenwechsels
+  // das nächste Flyout öffnen, sonst schließt der Effekt auf resolvedPathname (_app.tsx) es sofort wieder
   await verkaufBtn.click();
   await nav(page).getByRole("link", { name: "Rechnungen" }).click();
   await expect(page).toHaveURL(/\/rechnungen/);
+  await expect(page.getByRole("heading", { name: "Rechnungen", level: 1 })).toBeVisible();
   await expect(verkaufBtn).toHaveAttribute("aria-expanded", "false");
   await expect(verkaufBtn).toHaveAttribute("data-active", "true");
 
@@ -61,6 +63,9 @@ test("klappt am Desktop ein, bleibt beim Neuladen schmal und bedient Flyouts per
   await kontoBtn.click();
   await expect(kontoBtn).toHaveAttribute("aria-expanded", "true");
   await expect(nav(page).getByRole("button", { name: "Abmelden" })).toBeVisible();
+  // Ohne HABEN_BETREIBER_* (#949) steht nichts vom Betreiber im Menü, „Quellcode (AGPL)“ immer
+  await expect(nav(page).getByRole("link", { name: "Quellcode (AGPL)" })).toBeVisible();
+  await expect(nav(page).getByText("Betrieben von")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(kontoBtn).toHaveAttribute("aria-expanded", "false");
   await expect(kontoBtn).toBeFocused();
@@ -357,7 +362,7 @@ test("eingeklappt: Pfeiltasten wandern durch Leiste und Flyout, → öffnet, ←
   await expect(verkauf).toHaveAttribute("aria-expanded", "true");
   await expect(nav(page).getByRole("link", { name: "Angebote" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(nav(page).getByRole("link", { name: "Rechnungen", exact: true })).toBeFocused();
+  await expect(nav(page).getByRole("link", { name: "Auftragsbestätigungen", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(nav(page).getByRole("link", { name: "Angebote" })).toBeFocused();
   await page.keyboard.press("ArrowLeft");

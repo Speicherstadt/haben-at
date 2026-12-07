@@ -22,7 +22,7 @@ function block(selektor: string): Record<string, string> {
 
 /** Gesperrte Felder sehen überall gleich aus, gebucht wie kurz beim Speichern (DESIGN.md › Felder) */
 const GESPERRTE_FELDER =
-  ".field input:disabled, select:disabled, textarea:disabled, .combobox input:disabled, .month-picker-trigger:disabled, .select-button:disabled, .line-row input:disabled, .line-row .line-detail:disabled, .kz-row input:disabled";
+  ".field input:disabled, select:disabled, textarea:disabled, .combobox input:disabled, .month-picker-trigger:disabled, .select-button:disabled, .line-row input:disabled, .line-row .line-detail:disabled, .zeilen-feld:disabled, .kz-row input:disabled";
 
 /** Tokens einer Farbe in einem Modus, in der Reihenfolge der Kaskade, var() aufgelöst */
 function tokens(farbe: (typeof FARBEN)[number], dunkel: boolean): Record<string, string> {
@@ -116,6 +116,19 @@ describe("Farbkontraste der Themes (WCAG 1.4.3)", () => {
         expect(kontrast(token("color")!, token("background-color")!)).toBeGreaterThanOrEqual(4.5);
       });
 
+  // Platzhalter in den Positionen des Belegeditors stehen in --muted ohne Deckkraft, also gelten die 4,5 : 1 von --muted auf
+  // der Fläche der Felder; „Beschreibung ergänzen“ und „Rabatt hinzufügen“ stehen in --muted auf der getönten Position (#358)
+  it("Platzhalter in den Positionen in --muted ohne Deckkraft", () => {
+    expect(block(".positionen-karte-beleg ::placeholder")).toEqual({ color: "var(--muted)", opacity: "1" });
+    expect(block(".line-row input, .line-row select")["background-color"]).toBe("var(--surface)");
+  });
+  for (const farbe of FARBEN)
+    for (const dunkel of [false, true])
+      it(`${farbe}${dunkel ? " dunkel" : ""}: --muted auf der Fläche einer Position mindestens 4,5 : 1`, () => {
+        const t = tokens(farbe, dunkel);
+        expect(kontrast(t["--muted"]!, mischen(t["--ink"]!, t["--surface"]!, 0.06))).toBeGreaterThanOrEqual(4.5);
+      });
+
   // Wo man mit den Pfeilen steht, zeigt in Auswahllisten der Fokusring wie an jedem Bedienelement (:focus-visible), nach
   // innen versetzt und nicht nur die Tönung (WCAG 1.4.11); kein Balken an einer Seite. Er grenzt an die Tönung der Zeile
   // und an die Fläche der Liste
@@ -139,6 +152,50 @@ describe("Farbkontraste der Themes (WCAG 1.4.3)", () => {
 
   it("erzwungene Farben: Der aktive Eintrag einer Auswahlliste behält eine Kontur", () => {
     expect(css).toMatch(/@media \(forced-colors: active\) \{[^@]*\.combobox-option\.active \{ outline: 2px solid Highlight; outline-offset: -2px; \}/);
+  });
+
+  /**
+   * Die gewählte Umsatzzeile der Bankseite (#2292): Tönung und Kontur rundum statt eines Balkens an einer Seite (DESIGN.md). Die
+   * Tönung allein hat gegen die Karte nur etwa 1,1 : 1, die Kontur muss die 3 : 1 tragen (WCAG 1.4.11).
+   */
+  const WAEHLT_ZEILE = ".tx-row.selected";
+  const WAEHLT_ZEILE_MIT_MARKIERFELD = ".card:has(.tx-check) .tx-wrap:has(> .tx-row.selected)";
+
+  it("kein farbiger Balken an einer Seite: kein innerer Schatten nur mit waagrechtem Versatz", () => {
+    const versatz = String.raw`-?(?:[1-9]\d*(?:\.\d+)?|0?\.\d*[1-9]\d*)(?:px|rem|em)?\s+0(?:px)?\s+0(?:px)?`;
+    // `inset` steht in CSS vor oder nach den Maßen
+    const balken = new RegExp(String.raw`box-shadow:[^;}]*(?:inset\s+${versatz}(?![\d.])|${versatz}(?![\d.])[^;},]*\binset\b)`);
+    expect("box-shadow: inset 3px 0 0 var(--accent)").toMatch(balken);
+    expect("box-shadow: inset -2px 0 0 red").toMatch(balken);
+    expect("box-shadow: inset 0 0 0 1px red").not.toMatch(balken);
+    expect("box-shadow: 3px 0 0 var(--accent) inset").toMatch(balken);
+    expect("box-shadow: inset 0 -1px 0 red").not.toMatch(balken);
+    expect(css).not.toMatch(balken);
+  });
+
+  for (const theme of FARBEN)
+    for (const dark of [false, true])
+      it(`${theme}${dark ? " dunkel" : ""}: Kontur der gewählten Umsatzzeile in --accent, gegen Tönung und Karte mindestens 3 : 1`, () => {
+        const t = tokens(theme, dark);
+        for (const selektor of [WAEHLT_ZEILE, WAEHLT_ZEILE_MIT_MARKIERFELD]) {
+          const regel = block(selektor);
+          expect(regel.outline, selektor).toBe("1px solid var(--accent)");
+          expect(regel["outline-offset"], selektor).toBe("-1px");
+          expect(regel.background, selektor).toBe("var(--accent-tint)");
+          expect(regel["box-shadow"], selektor).toBeUndefined();
+        }
+        expect(kontrast(t["--accent"]!, t["--accent-tint"]!)).toBeGreaterThanOrEqual(3);
+        expect(kontrast(t["--accent"]!, t["--surface"]!)).toBeGreaterThanOrEqual(3);
+      });
+
+  it("mit Markierfeld trägt nur der Umschlag die Kontur, die Zeile nur bei Tastaturfokus ihren Fokusring", () => {
+    expect(css).toMatch(/\n\.card:has\(\.tx-check\) \.tx-wrap > \.tx-row\.selected:not\(:focus-visible\) \{ outline: none; \}/);
+  });
+
+  it("erzwungene Farben: Die gewählte Umsatzzeile behält ihre Kontur, mit Markierfeld auf dem Umschlag", () => {
+    expect(css).toMatch(
+      /@media \(forced-colors: active\) \{[^@]*\.tx-row\.selected, \.card:has\(\.tx-check\) \.tx-wrap:has\(> \.tx-row\.selected\) \{ outline: 2px solid Highlight; outline-offset: -2px; \}/,
+    );
   });
 
   it("rechnet wie WCAG: Schwarz auf Weiß 21 : 1, #777 auf Weiß 4,48 : 1", () => {
@@ -169,12 +226,36 @@ describe("Nicht-Text-Kontrast der Themes (WCAG 1.4.11)", () => {
     // Felder der Navigation (Farbe und Modus, Firmensuche) und ihr Fokusring; der Fokusring auch um den gewählten Punkt
     ["--nav-control-border", ["--nav"]],
     ["--brand", ["--nav", "--nav-active"]],
+    // Ausgelesene Werte „laut Beleg“ (#1975): gestrichelter Rahmen auf der Karte und auf der eigenen Tönung
+    ["--ausgelesen-line", ["--surface", "--ausgelesen-soft"]],
   ];
   for (const farbe of FARBEN)
     for (const dunkel of [false, true])
       it(`${farbe}${dunkel ? " dunkel" : ""}: Rahmen der Felder und Fokusringe mindestens 3 : 1`, () => {
         expect(unterGrenze(tokens(farbe, dunkel), BEDIENELEMENTE, 3)).toEqual([]);
       });
+
+  // Positionen im Belegeditor liegen auf einer getönten Fläche, der Kopf einer Gruppe auf --accent-soft (#2343, DESIGN.md
+  // › Positionen im Editor). Dort mischt der Editor --ink in den Rahmen der Felder, damit er 3 : 1 hält.
+  const FLAECHE_POSITION = 0.06;
+  const RAHMEN_AUF_FLAECHE = 0.25;
+  for (const farbe of FARBEN)
+    for (const dunkel of [false, true])
+      it(`${farbe}${dunkel ? " dunkel" : ""}: Rahmen der Felder auf Fläche und Kopf einer Position mindestens 3 : 1`, () => {
+        const t = tokens(farbe, dunkel);
+        const rahmen = mischen(t["--ink"]!, t["--control-border"]!, RAHMEN_AUF_FLAECHE);
+        const flaechen = { Position: mischen(t["--ink"]!, t["--surface"]!, FLAECHE_POSITION), "Kopf der Gruppe": t["--accent-soft"]! };
+        const zuWenig = Object.entries(flaechen)
+          .map(([name, flaeche]) => ({ name, wert: Math.round(kontrast(rahmen, flaeche) * 1000) / 1000 }))
+          .filter(({ wert }) => wert < 3);
+        expect(zuWenig).toEqual([]);
+      });
+  it("die Regeln der Positionsfläche mischen mit denselben Anteilen wie der Test", () => {
+    const flaeche = block(".line-row:not(.head, .line-group-head, .line-subtotal-row)");
+    expect(flaeche.background).toBe(`color-mix(in srgb, var(--ink) ${FLAECHE_POSITION * 100}%, var(--surface))`);
+    expect(block(":root")["--control-border-flaeche"]).toBe(`color-mix(in srgb, var(--ink) ${RAHMEN_AUF_FLAECHE * 100}%, var(--control-border))`);
+    for (const regel of [flaeche, block(".sortable-block.gruppe-anfang")]) expect(regel["--control-border"]).toBe("var(--control-border-flaeche)");
+  });
 
   // Die Regeln der Felder nehmen den Token wirklich, nicht --line-strong oder --line
   const RAHMEN: [string, string, string][] = [
@@ -185,11 +266,12 @@ describe("Nicht-Text-Kontrast der Themes (WCAG 1.4.11)", () => {
     [".select-button", "border", "--control-border"],
     [".month-picker-trigger", "border", "--control-border"],
     [".kz-row input", "border", "--control-border"],
+    [".zeilen-feld", "border", "--control-border"],
     [".line-row input, .line-row select", "border", "--control-border"],
     [".line-row .line-detail", "border", "--control-border"],
     [".chip", "border", "--control-border"],
     [".search-box", "border", "--control-border"],
-    [".nav-theme select", "border", "--nav-control-border"],
+    [".nav-theme-button", "border", "--nav-control-border"],
     [".firma-wechsler .firma-suche input,\n.nav-flyout .firma-suche input", "border-color", "--nav-control-border"],
   ];
   it.each(RAHMEN)("%s: Rahmen (%s) aus %s", (selektor, eigenschaft, token) => {
@@ -204,4 +286,29 @@ describe("Nicht-Text-Kontrast der Themes (WCAG 1.4.11)", () => {
   it("gesperrte Felder bleiben blasser (1.4.11 nimmt sie aus)", () => {
     expect(block(GESPERRTE_FELDER)["border-color"]).toBe("var(--line)");
   });
+});
+
+describe("Farbmuster der Farbschema-Auswahl", () => {
+  // Das Muster (ThemePicker.tsx) zeigt jede Farbe außerhalb ihres Themes, also stehen die Werte eigens in styles.css
+  for (const theme of FARBEN) {
+    it(`${theme}: Muster aus dem Akzent hell und dunkel`, () => {
+      const swatch = block(`.theme-swatch[data-swatch="${theme}"]`);
+      expect(swatch["--swatch-light"]).toBe(tokens(theme, false)["--accent"]);
+      expect(swatch["--swatch-dark"]).toBe(tokens(theme, true)["--accent"]);
+    });
+  }
+});
+
+describe("Liste im Ton der Navigation (.nav-tone, Darstellung)", () => {
+  // WCAG 1.4.11: Haken und Fokusring der aktiven Zeile (beide --brand) sind Markierungen eines Zustands, mindestens 3 : 1
+  for (const theme of FARBEN) {
+    for (const dark of [false, true]) {
+      it(`${theme}${dark ? " dunkel" : ""}: Haken und Fokusring heben sich mit 3 : 1 ab`, () => {
+        const t = tokens(theme, dark);
+        for (const surface of ["--nav", "--nav-active"]) {
+          expect(kontrast(t["--brand"]!, t[surface]!), `--brand auf ${surface}`).toBeGreaterThanOrEqual(3);
+        }
+      });
+    }
+  }
 });

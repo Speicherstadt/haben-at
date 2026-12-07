@@ -1,11 +1,11 @@
 import { notFound } from "@tanstack/react-router";
-import { BELEGKATEGORIEN, kategorieMitKonto, type Kontenrahmen } from "@haben/core";
-import { loadInboxSettings } from "../modules/belege/index.ts";
+import { BELEGKATEGORIEN, kategorieMitKonto, type Kontenrahmen, PRIVATENTNAHME, privatZulaessig } from "@haben/core";
+import { lautBelegGelesen, loadInboxSettings } from "../modules/belege/index.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
   bookDocument,
-  bookingIssueList,
+  pageBookingIssues,
   cancelDocument,
   cancellationInputSchema,
   cancellationIssues,
@@ -17,7 +17,7 @@ import {
   documentInputSchema,
   documentNavigation,
   dauerbelegName,
-  formularansicht,
+  extractedAt,
   duplicateDocument,
   getDocument,
   supplierCategory,
@@ -38,6 +38,7 @@ import {
   extractionAvailable,
   extractionKeySchema,
   extractionSettings,
+  keinBelegLautKi,
   saveExtractionKey,
   supplierSuggestion,
   zeigtZahlungen,
@@ -53,6 +54,7 @@ import {
 } from "../modules/bank/index.ts";
 import { authMiddleware, readMiddleware } from "../middleware.ts";
 import { ownAccountsOverview } from "../modules/eigene-konten/index.ts";
+import { listCostCenters } from "../modules/kostenstellen/index.ts";
 import { extractionLimitsSchema, listContactChoices, loadCompany, saveExtractionLimits, setExtractionPaused } from "../modules/stammdaten/index.ts";
 import { belegGirocodeFuer, documentBankAllocations, documentIbanCheck, documentPaymentList, documentSepaTransfers } from "../modules/bank/index.ts";
 import { buchungenZu } from "../modules/buchhaltung/index.ts";
@@ -96,14 +98,20 @@ export const getDocumentDetail = createServerFn({ method: "GET" })
     const result = await getDocument(data);
     if (!result) throw notFound();
     const company = await loadCompany();
-    // Das Formular kennt noch Kategorie und Privatanteil am Beleg (#1975): die Positionen in dieser Form, sonst als Aufteilung
-    const ansicht = formularansicht(result.document, result.positionen, (category) => (category ? company.privateShares[category] : undefined));
     // Rohdaten der Auslesung bleiben auf dem Server
-    const { extraction: _extraction, ...document } = ansicht.document;
+    const { extraction, ...document } = result.document;
     const [asset] = await db.select({ id: schema.assets.id }).from(schema.assets).where(eq(schema.assets.documentId, data));
     const { cancellation, reentryId } = await documentCancellation(data);
     return {
       document,
+      // Laut KI gar kein Beleg (#2353), aus der Rohantwort, die auf dem Server bleibt
+      keinBeleg: await keinBelegLautKi(data),
+      // Der Prozentsatz steht am Beleg selbst (Altbestand), nicht aus den Positionen abgeleitet; die Vorschau rechnet ihn wie gebucht
+      privatanteilAmBeleg: result.document.privateShare !== 0,
+      // Nur der Zeitpunkt der Auslesung, für den Hinweis neben den Belegdaten
+      extractedAt: extractedAt(extraction),
+      // Was die Auslesung als Gesamt und Steuer je Satz gelesen hat: Das Formular markiert diese Werte (#1975)
+      lautBeleg: lautBelegGelesen(extraction),
       cancellation,
       reentryId,
       // Buchung des Belegs, Freigabe der Vorsteuer (#693) und Storno im Journal (#1855)
@@ -132,9 +140,11 @@ export const getDocumentDetail = createServerFn({ method: "GET" })
       ohneVorsteuerabzug: company.ohneVorsteuerabzug,
       tageskurs: company.tageskurs,
       amounts: result.amounts,
-      splits: ansicht.splits,
+      // Positionen des Belegs (#1975), `parentId` als Platz (ab 1) der Ausgangsposition; bei festgeschriebenem Altbestand
+      // eine je Satz mit Kategorie und Konto des Belegs (positionenJeBeleg), sein Privatanteil steht dann am Beleg
+      positionen: result.positionen,
       // Je Hinweis das Feld, an dem er liegt: Die Seite klappt „Weitere Angaben“ dafür auf
-      issues: result.document.lockedAt ? [] : bookingIssueList(result.document, result.amounts, today(), result.positionen, company.rechtsform),
+      issues: result.document.lockedAt ? [] : pageBookingIssues(result.document, result.amounts, today(), result.positionen, company),
       // Andere Belege desselben Lieferanten mit derselben Rechnungsnummer: Hinweis auf eine mögliche Dublette (#1314)
       gleicheNummer: await belegeMitGleicherNummer(result.document),
       // Bisherige Kategorie und Bezahlung des Lieferanten als Hinweis am Feld, nur solange der Beleg offen ist (#295)
@@ -142,8 +152,11 @@ export const getDocumentDetail = createServerFn({ method: "GET" })
       paymentHint: result.document.lockedAt ? null : await supplierPayment(result.document),
       aiAvailable: await extractionAvailable(),
       categories: categoryOptions(company.kontenrahmen),
+      // Eine ganz private Position (#1975): nur im Einzelunternehmen, nur an einer Position, nicht als Kategorie des Belegs
+      entnahme: privatZulaessig(company.rechtsform) ? { value: PRIVATENTNAHME, label: kategorieMitKonto(company.kontenrahmen, PRIVATENTNAHME) } : null,
       // Eigene Sachkonten (#270) zur Wahl bei der Kategorie und je Zeile der Aufteilung
       ownAccounts: (await ownAccountsOverview()).accounts,
+      kostenstellen: await listCostCenters(),
       // Vorschlag für „Neuen Lieferanten anlegen“ aus E-Rechnung oder Auslesung; die IBAN nur zum ausdrücklichen Übernehmen (#329)
       supplierSuggestion: result.document.lockedAt ? null : await supplierSuggestion(data),
       // Lieferanten aus den Kontakten zur Auswahl im Beleg

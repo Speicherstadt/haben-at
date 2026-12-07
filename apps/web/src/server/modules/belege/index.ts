@@ -8,12 +8,14 @@
 export {
   applyPublishedRates,
   bookDocument,
+  pageBookingIssues,
   bookingIssueList,
   bookingIssues,
   type BookingIssue,
   deleteDocument,
   DocumentError,
   documentFileProblem,
+  extractedAt,
   documentInputSchema,
   getDocument,
   inputTaxForPeriod,
@@ -28,6 +30,7 @@ export { zeigtZahlungen } from "./zahlungen-karte.ts";
 export { duplicateDocument } from "./duplizieren.ts";
 export { belegeMitGleicherNummer, type GleicheNummer } from "./gleiche-nummer.ts";
 export { documentIdsByText, searchBelege, searchDocuments, type DocumentHit, type RecurringDocumentHit } from "./search.ts";
+export { keinBelegLautKi } from "./kein-beleg.ts";
 export { type Lieferant, supplierCategory, supplierPayment } from "./vorschlaege.ts";
 export {
   cancelDocument,
@@ -54,7 +57,7 @@ export {
   type DocumentSplit,
 } from "./positionen.ts";
 export { auswertungsKontierung, splitLines } from "./splits.ts";
-export { formularansicht } from "./beleg-eingabe.ts";
+export { lautBelegGelesen } from "./laut-beleg.ts";
 export { belegZeilen } from "./belegbuchung.ts";
 export { supplierDocuments } from "./lieferant-belege.ts";
 export { pdfPageTexts } from "./pdf-seitentext.ts";
@@ -69,7 +72,17 @@ export {
   runDueInboxFetch,
   saveInboxSettings,
 } from "./inbox.ts";
-export { assertOutgoingOpen, discardOutgoing, listOutgoing, markOutgoingAdopted, outgoingFile } from "./inbox-ausgang.ts";
+export {
+  assertOutgoingOpen,
+  discardOutgoing,
+  einliefernAusgang,
+  listOutgoing,
+  markOutgoingAdopted,
+  outgoingBySha256,
+  outgoingEntry,
+  outgoingFile,
+  type OutgoingRow,
+} from "./inbox-ausgang.ts";
 export {
   createDauerbeleg,
   DAUERBELEG_AKTIONEN,
@@ -94,3 +107,4 @@ export {
   runDueDauerbelege,
 } from "./dauerbelege-lauf.ts";
 export { runDueTextebene } from "./textebene.ts";
+export { vorschaubild } from "./vorschaubild.ts";

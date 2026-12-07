@@ -11,6 +11,7 @@ Erlaubt sind nur diese Abweichungen von Haben:
 - Pakete `packages/at` und `packages/at-*`, etwa für FinanzOnline, den EKR oder ebInterface
 - eigene Workflows `.github/workflows/at-*`
 - diese Datei und die Warnung oben in `README.md`
+- in `bun.lock` die Einträge der Pakete `packages/at*`
 
 Muss eine Änderung eine andere Datei anfassen (Code, Doku, Skill, `CLAUDE.md`, `AGENTS.md`, Migration oder Konfiguration von Haben), fehlt in Haben eine Nahtstelle: eine Stelle, an der Haben das Deutsche hinter eine Schnittstelle legt, die ein österreichisches Paket ebenso erfüllen kann. Typisch sind das Einbinden eines Länderpakets, Steuerland, Kontenrahmen, Übermittlung, ein weiteres Rechnungsformat, Felder an Kontakt oder Beleg sowie Tabellen und Migrationen eines Pakets. Nicht im Fork um die deutsche Stelle herumbauen und nichts „vorläufig“ hier ändern. Ein Fehler im gemeinsamen Teil wird ebenfalls in Haben behoben.
 
@@ -21,10 +22,19 @@ Vor dem Bauen überlegen, welche Dateien die Änderung braucht; vor jedem Push u
 ```sh
 git fetch -q https://github.com/Speicherstadt/haben main
 git diff --name-only "$(git merge-base FETCH_HEAD HEAD)" HEAD \
-  | grep -vE '^(packages/at(-[^/]+)?/|\.github/workflows/at-[^/]+$|\.claude/rules/haben-at\.md$|README\.md$)'
+  | grep -vE '^(packages/at(-[^/]+)?/|\.github/workflows/at-[^/]+$|\.claude/rules/haben-at\.md$|README\.md$|bun\.lock$)'
 ```
 
-Keine Ausgabe: in Ordnung (bei `README.md` nur die Warnung oben). Dieselbe Prüfung läuft bei jedem Pull Request als Workflow `.github/workflows/at-abweichungen.yml`; ändert sich die Liste, beide zusammen ändern. Jede Zeile ist eine Datei von Haben, die der Fork ändert: im Review ein Befund, bei der eigenen Arbeit die Änderung zurücknehmen und die Nahtstelle in Haben bauen.
+Keine Ausgabe: in Ordnung (bei `README.md` nur die Warnung oben, bei `bun.lock` nur die Einträge der AT-Pakete). Dieselbe Prüfung läuft bei jedem Pull Request als Workflow `.github/workflows/at-abweichungen.yml`; ändert sich die Liste, beide zusammen ändern. Jede Zeile ist eine Datei von Haben, die der Fork ändert: im Review ein Befund, bei der eigenen Arbeit die Änderung zurücknehmen und die Nahtstelle in Haben bauen.
+
+## Merge von Haben
+
+Konflikte gibt es nur in den zwei Dateien, die auch Haben hat; alles andere ist neu im Fork:
+
+- `README.md`: die Fassung von Haben nehmen und die Warnung oben behalten.
+- `bun.lock`: die Fassung von Haben nehmen, `bun install` laufen lassen, das Ergebnis committen.
+
+Danach die Prüfung oben laufen lassen.
 
 ## Nahtstelle in Haben bauen
 

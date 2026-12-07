@@ -16,6 +16,8 @@ Haben übermittelt Voranmeldung, Jahreserklärungen und Nachrichten über ERiC, 
 | **Hersteller-ID** (fünf Ziffern) | Kennung der Software in jeder Übermittlung; ERiC verlangt sie schon fürs Prüfen | ELSTER-Entwicklerbereich: auf elster.de als Entwickler registrieren, Produktname „Haben-Nachname“ ([siehe unten](#hersteller-id-beantragen)), das Bayerische Landesamt für Steuern prüft den Antrag | Tage bis Wochen |
 | **Zertifikatsdatei** (.pfx) und PIN | unterschreibt jede Übermittlung | ELSTER-Benutzerkonto mit der Anmeldeart „Zertifikatsdatei“, siehe [unten](#zertifikatsdatei-statt-elster-secure) | ein bis zwei Wochen (Brief) |
 
+Beim [Hosting der Maintainer](gehostet.md#hosting-der-maintainer) bringt das Hosting ERiC und die Hersteller-ID mit. Du brauchst nur die Zertifikatsdatei. Die [Schritte](#schritte) 1 bis 3 entfallen, es bleibt ab Schritt 4: Datenschutzhinweise bestätigen und Zertifikat hochladen.
+
 Bis Hersteller-ID und Zertifikat da sind, arbeitest du normal: Belege, Rechnungen, Bank, Auswertungen, Voranmeldung und Jahreserklärungen rechnet Haben vollständig, Prüfen und Senden laufen simuliert. Abgeben kannst du in der Zwischenzeit in Mein ELSTER: die Voranmeldung per XML-Import, alle Formulare mit der Erweiterung „Haben für Mein ELSTER“, mit einem KI-Assistenten oder von Hand. Die Wege im Vergleich: [Abgabe an ELSTER](elster-abgabe.md).
 
 ## Hersteller-ID beantragen
@@ -37,7 +39,7 @@ Ein ELSTER-Benutzerkonto hat genau eine Anmeldeart. Du legst deshalb ein zweites
 
 ## Hersteller-ID: wer ist Hersteller?
 
-Die Hersteller-ID gehört dem Softwarehersteller, nicht dem Steuerpflichtigen. Bei gekaufter Software senden alle Kunden mit der ID des Anbieters. Bei Haben ist jeder, der es betreibt, selbst Hersteller: Jede Installation trägt ihre eigene ID in `ELSTER_HERSTELLER_ID` ein, Haben bringt keine mit.
+Die Hersteller-ID gehört dem Softwarehersteller, nicht dem Steuerpflichtigen. Bei gekaufter Software senden alle Kunden mit der ID des Anbieters. Bei Haben ist jeder, der es betreibt, selbst Hersteller: Jede Installation trägt ihre eigene ID in `ELSTER_HERSTELLER_ID` ein, Haben bringt keine mit. Beim [Hosting der Maintainer](gehostet.md#hosting-der-maintainer) ist dessen Anbieter Hersteller, und alle Instanzen senden mit seiner ID.
 
 Betreibst du Haben für andere mit deiner ID, bist du für sie Softwarehersteller im Sinne des ERiC-Lizenzvertrags (`lizenz.pdf` im ERiC-Paket):
 
@@ -76,19 +78,17 @@ Vor dem Senden prüft Haben die Firmendaten: Name, Anschrift, Bundesland und ein
 
 ## Welche ERiC-Version
 
-Haben lädt vorgeschlagen ERiC 44.3.6.0, die neueste für Echtfälle freigegebene Version. Haben arbeitet mit ERiC 43 bis 45 und erkennt die Version selbst; eine andere trägst du ins Feld **Version** ein.
-
-ERiC 45.1.5.0 ist ein BETA-Release: Damit gehen nur Testübermittlungen mit Testmerker, Echtfälle lehnt ERiC ab (ERiC-Entwicklerhandbuch, Kap. 5.4.3). Nimm sie nur zum Ausprobieren der Formulare 2027. Das Hauptrelease 45.2 kündigt ELSTER für Mitte November an (Kap. 2.3); es bringt die Jahresversionen unten für Echtfälle, und dann hebt Haben den Vorschlag darauf.
+Haben lädt vorgeschlagen ERiC 45.2.6.0, die neueste für Echtfälle freigegebene Version. Haben arbeitet mit ERiC 43 bis 45 und erkennt die Version selbst; eine andere trägst du ins Feld **Version** ein. Ist eine ältere Version eingerichtet, steht im Feld schon die vorgeschlagene, **Herunterladen und einrichten** hebt darauf.
 
 | Was | ab ERiC |
 | --- | --- |
-| Voranmeldung, Dauerfristverlängerung und Sondervorauszahlung 2027, Kapitalertragsteuer-Anmeldung 2027, Anlage EÜR und Einkommensteuer 2026 | 45 |
+| Voranmeldung, Dauerfristverlängerung und Sondervorauszahlung 2027, Lohnsteuer- und Kapitalertragsteuer-Anmeldung 2027, Anlage EÜR und Einkommensteuer 2026 | 45.2 (45.1 nur mit Testmerker) |
 | Sonstige Nachricht und Antrag auf Anpassung der Vorauszahlungen als Echtfall (Version 22) | 43.5 |
 | E-Bilanz ohne rechtsformfremde Angaben | jede; ERiC prüft das ab 43.5 |
 | Postfach und Belegabruf (Datenabholung Version 32) | 43.4 |
 
 Den Firmennamen samt Anschrift im Kopf jeder Übermittlung und im Datenlieferanten von Voranmeldung, Dauerfristverlängerung und Lohnsteuer-Anmeldung lässt ELSTER nur im Zeichensatz der Datenarten zu. Gedankenstriche und Mittelpunkte („Mustermann IT · Max Mustermann“) schreibt Haben dort als `-`, typografische Anführungszeichen als `"` und `'`; bis Version 0.14 lehnte ERiC eine Übermittlung mit solchen Zeichen im Firmennamen ab. Mehr unter [Finanzamt](finanzamt.md#verlauf).
 
-Mit dem Mindestversionswechsel im April sperrt ELSTER die Versionen 43 und 44 für den Versand (ERiC-Entwicklerhandbuch, Kap. 2.3); bis dahin brauchst du die 45.
+Mit dem Mindestversionswechsel im April sperrt ELSTER die Versionen 43 und 44 für den Versand (ERiC-Entwicklerhandbuch, Kap. 2.3); bis dahin brauchst du die 45.2.
 
 Wie du Voranmeldungen erstellst und was die Vorprüfung meldet, steht in [Umsatzsteuer](umsatzsteuer.md). Gibst du nicht monatlich ab, stellst du dort den [Voranmeldungszeitraum](umsatzsteuer.md#voranmeldungszeitraum) ein: vierteljährlich oder keine Voranmeldung, so wie es das Finanzamt festgelegt hat.

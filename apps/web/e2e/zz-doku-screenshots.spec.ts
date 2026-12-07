@@ -51,24 +51,14 @@ async function go(path: string) {
 }
 
 /**
- * Setzt den Modus ohne Neuladen, damit Eingaben und Auswahl der Seite stehen bleiben; die Farbe bleibt Wald. Über die
- * Auswahl „Modus“ unten in der Navigation, sonst zeigte sie im dunklen Bild „Hell“; die eingeklappte Leiste hat eine
- * zweite Auswahl, beide lesen denselben gespeicherten Modus. Per Ereignis statt per Klick, weil die Navigation am Handy
- * zugeklappt ist; steht dort keine Auswahl im DOM, wie die Auswahl es täte über localStorage.
+ * Setzt den Modus ohne Neuladen, damit Eingaben und Auswahl der Seite stehen bleiben; die Farbe bleibt Wald. Über
+ * localStorage und das Ereignis `storage`, wie aus einem anderen Tab: Das Feld „Darstellung“ unten in der Navigation
+ * (lib/theme.ts, subscribeTheme) zeigt dann den neuen Modus, auch am Handy, wo die Navigation zugeklappt ist.
  */
 async function theme(mode: "hell" | "dunkel") {
   await page.evaluate((m) => {
-    const select = [...document.querySelectorAll(".nav-theme label")]
-      .find((label) => label.querySelector("span")?.textContent === "Modus")
-      ?.querySelector("select");
-    if (select) {
-      // Über den Setter des Elements, sonst hält React den alten Wert und meldet keine Änderung
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, m);
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    } else {
-      localStorage.setItem("haben-modus", m);
-      (window as { __habenTheme?: () => void }).__habenTheme?.();
-    }
+    localStorage.setItem("haben-modus", m);
+    window.dispatchEvent(new StorageEvent("storage", { key: "haben-modus", newValue: m }));
   }, mode);
   await expect(page.locator("html")).toHaveAttribute("data-mode", mode === "dunkel" ? "dark" : "light");
   // Ein Bild erst, wenn der Browser mit den neuen Farben gezeichnet hat
@@ -295,11 +285,11 @@ test("Rechnung schreiben mit Vorschau", async () => {
   await kundeWaehlen(page, "Alpenblick Media AG · München");
   await page.getByLabel("Beschreibung Position 1").fill("Konzeption und Umsetzung Kundenportal");
   await page.getByLabel("Menge Position 1").fill("24");
-  await page.getByLabel(/Einzelpreis Position 1/).fill("95,00");
+  await page.getByLabel(/Einzelpreis (?:netto |brutto )?Position 1/).fill("95,00");
   await page.getByRole("button", { name: "Position hinzufügen" }).click();
   await page.getByLabel("Beschreibung Position 2").fill("Hosting");
   await page.getByLabel("Menge Position 2").fill("1");
-  await page.getByLabel(/Einzelpreis Position 2/).fill("49,00");
+  await page.getByLabel(/Einzelpreis (?:netto |brutto )?Position 2/).fill("49,00");
   await page.getByLabel("Leistung von").fill(`${day(-30).slice(0, 8)}01`);
   await page.getByLabel("Leistung bis").fill(day(-1));
   await expect(page.getByLabel("Vorschau der Rechnung")).toContainText("2.329,00");

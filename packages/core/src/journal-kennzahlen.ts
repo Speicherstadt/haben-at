@@ -1,5 +1,6 @@
 import type { Cents } from "./money.ts";
-import { ACCOUNTS, type Kontenrahmen, type Versteuerung } from "./posting.ts";
+import { ACCOUNTS, REVERSE_CHARGE_IN, type Kontenrahmen, type Versteuerung } from "./posting.ts";
+import { isLegacyLineOnNewInputTaxAccount } from "./legacy-input-tax-lines.ts";
 
 /*
  * Kennzahlen der Umsatzsteuer-Voranmeldung aus Konto und Steuerschlüssel der Journalzeilen (#542, Schritt 2). Heute
@@ -80,6 +81,7 @@ const BEMESSUNG: Record<string, Ziel> = {
   frei: { feld: "steuerfrei", seite: "haben" },
   RC13bEU: { feld: "kz46", seite: "soll" },
   RC13bDrittland: { feld: "kz84", seite: "soll" },
+  RC13bInland: { feld: "kz84", seite: "soll" },
   IGE19: { feld: "kz89", seite: "soll" },
   IGE7: { feld: "kz93", seite: "soll" },
   EUSt: { feld: "kz62", seite: "soll" },
@@ -102,6 +104,11 @@ function steuerkonto(
     case a.vorsteuer[1900]:
     case a.vorsteuer[700]:
       return { steuer: "kz66", seite: "soll" };
+    case a.vorsteuer[1600]:
+    case a.vorsteuer[500]:
+    case a.vorsteuer.custom:
+      // Eine Umbuchung von vor #696 ohne den Schlüssel des Kontos bleibt, was sie war: kein Steuerkonto
+      return isLegacyLineOnNewInputTaxAccount(kontenrahmen, zeile) ? undefined : { steuer: "kz66", seite: "soll" };
     // Zwischenkonto einer Gutschrift, die bereits Bezahltes erstattet: keine Kennzahl, auch wenn die Zeile einen
     // Steuerschlüssel trägt. Kz 66 mindert erst die Umbuchung beim Ausgleich (#786).
     case a.vorsteuerNochNichtAbziehbar:
@@ -118,7 +125,10 @@ function steuerkonto(
     // Die Umbuchung der geparkten Steuer (#2181) trägt die Bemessungsgrundlage an dieser Zeile; Belegbuchungen tragen sie
     // an der Aufwandszeile, nie hier
     case a.ustRc:
-      return zeile.taxCode === "RC13bDrittland" ? { steuer: "kz85", seite: "haben", bemessung: "kz84" } : { steuer: "kz47", seite: "haben", bemessung: "kz46" };
+      // Kennzahlen des Falls aus REVERSE_CHARGE_IN: 46/47 (EU) oder 84/85 (Drittland, Bauleistung im Inland)
+      return Object.values(REVERSE_CHARGE_IN).find((f) => f.code === zeile.taxCode)?.taxKz === "85"
+        ? { steuer: "kz85", seite: "haben", bemessung: "kz84" }
+        : { steuer: "kz47", seite: "haben", bemessung: "kz46" };
     case a.ustIge[1900]:
       return { steuer: "tax89", seite: "haben" };
     case a.ustIge[700]:
@@ -159,7 +169,7 @@ export function leereJournalKennzahlen(): JournalKennzahlen {
  * Bemessungsgrundlagen, die das Journal bei Ist-Versteuerung erst mit der Zahlung bucht: steuerpflichtige und steuerfreie
  * inländische Umsätze (Kz 81, 86, 43, 48, 0 %), dazu Kz 50: Ein ausgefallener Rest war bei Ist nie gemeldet. Reverse
  * Charge (auch § 13b im Inland, Kz 60), innergemeinschaftliche Lieferung und Drittland zählen auch bei Ist mit der Rechnung (DATEV-Dok. 1080673;
- * NACH_RECHNUNGSDATUM in vat-figures.ts). Kz 43 und 48 meldet die Voranmeldung trotzdem im Zeitraum der Leistung
+ * NACH_RECHNUNGSDATUM in umsatz-quellen-kontext.ts). Kz 43 und 48 meldet die Voranmeldung trotzdem im Zeitraum der Leistung
  * (IST_NACH_LEISTUNG).
  */
 export const IST_NACH_ZAHLUNG: ReadonlySet<JournalKennzahl> = new Set(["kz81", "kz86", "kz43", "kz48", "kz50", "steuerfrei"]);

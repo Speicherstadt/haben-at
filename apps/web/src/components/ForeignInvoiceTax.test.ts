@@ -4,12 +4,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { nurNetto, startZeilen, TaxSection, type TaxRow } from "./ForeignInvoiceTax.tsx";
 
-const render = (treatment: TaxTreatment, rows: TaxRow[]) =>
+const render = (treatment: TaxTreatment, rows: TaxRow[], kleinunternehmer = treatment === "kleinunternehmer") =>
   renderToStaticMarkup(
     createElement(TaxSection, {
       treatment,
       onTreatment: () => {},
-      kleinunternehmer: treatment === "kleinunternehmer",
+      kleinunternehmer,
       exemptionReason: "",
       onExemptionReason: () => {},
       foreignPlace: null,
@@ -31,6 +31,12 @@ describe("Steuer der hochgeladenen Ausgangsrechnung (#1880)", () => {
       expect(html).not.toContain("Steuer 1 (€)");
       expect(html).not.toContain("Weiteren Steuersatz");
     }
+  });
+
+  it.each([true, false])("bietet nicht steuerbaren Schadensersatz für Kleinunternehmer=%s an", (kleinunternehmer) => {
+    const html = render("nicht_steuerbar", [{ rate: "0", net: "500,00", tax: "0,00" }], kleinunternehmer);
+    expect(html).toContain('value="nicht_steuerbar"');
+    expect(html).toContain("Kein Leistungsaustausch");
   });
 
   it("regulär bleiben Steuersatz, Netto und Steuer je Zeile", () => {
@@ -78,5 +84,25 @@ describe("Steuer der hochgeladenen Ausgangsrechnung (#1880)", () => {
     expect(startZeilen([], "steuerfrei")).toEqual([{ rate: "0", net: "", tax: "0,00" }]);
     expect(startZeilen([{ rate: 0, net: 50_000, tax: 0 }], "steuerfrei")).toEqual([{ rate: "0", net: "500,00", tax: "0,00" }]);
     expect(startZeilen([{ rate: 1900, net: 10_000, tax: 1900 }], "kleinunternehmer")).toEqual([{ rate: "1900", net: "100,00", tax: "19,00" }]);
+  });
+});
+
+// #2557: nurNettoFeld fragt jetzt fixedRate(treatment) === 0 statt treatment !== "regulaer"
+describe("hochgeladene Ausgangsrechnung, regulär zu 0 %", () => {
+  it("regulär mit einer einzigen Zeile zu 0 % bleiben Steuersatz, Netto und Steuer wählbar", () => {
+    const html = renderToStaticMarkup(
+      createElement(TaxSection, {
+        treatment: "regulaer",
+        onTreatment: () => {},
+        kleinunternehmer: false,
+        exemptionReason: "",
+        onExemptionReason: () => {},
+        foreignPlace: null,
+        onForeignPlace: () => {},
+        rows: [{ rate: "0", net: "100,00", tax: "0,00" }],
+        onRows: () => {},
+      }),
+    );
+    for (const text of ["Steuersatz 1", "Netto 1 (€)", "Steuer 1 (€)", "Weiteren Steuersatz"]) expect(html).toContain(text);
   });
 });

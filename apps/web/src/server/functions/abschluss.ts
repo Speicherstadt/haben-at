@@ -4,6 +4,7 @@ import { closeYear, jahresabschluss } from "../modules/jahresabschluss/index.ts"
 import { elsterClient, elsterMode, loadActiveCertificate } from "../modules/elster/index.ts";
 import {
   abschlussVermerkSchema,
+  beschlussStand,
   bilanzVermerkeFuer,
   ebilanzOverview,
   hinterlegungStand,
@@ -37,6 +38,7 @@ export const getJahresabschluss = createServerFn({ method: "GET" })
     const vermerke = abschluss.kapitalgesellschaft ? (await bilanzVermerkeFuer(data, abschluss.kontenrahmen)).jahr : [];
     return {
       ...abschluss,
+      beschluss: abschluss.kapitalgesellschaft && abschluss.rechtsform === "gmbh" ? await beschlussStand(data) : null,
       today: now,
       vermerke,
       restlaufzeiten,
@@ -58,10 +60,13 @@ export const closeYearFn = createServerFn({ method: "POST" })
 
 export const submitEbilanzFn = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.object({ year: yearSchema, kind: z.enum(["validate", "test", "send"]), pin: z.string().max(64).optional() }))
+  .validator(
+    z.object({ year: yearSchema, kind: z.enum(["validate", "test", "send"]), pin: z.string().max(64).optional(), berichtigung: z.boolean().optional() }),
+  )
   .handler(async ({ data, context }) => {
     const result = await submitEbilanz(context.user.id, data.year, elsterClient(), {
       kind: data.kind,
+      berichtigung: data.berichtigung,
       pin: data.pin,
       herstellerId: env().ELSTER_HERSTELLER_ID,
       today: today(),

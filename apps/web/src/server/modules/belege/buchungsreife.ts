@@ -1,7 +1,11 @@
 import {
+  abziehbarerAnteil,
   ELEKTRO_NUR_EINZELUNTERNEHMEN,
   einfuhrumsatzsteuerIssues,
+  einzigeKontierung,
+  customRateProblem,
   elektroAvailable,
+  isCustomRate,
   VOLLER_ABZUG,
   assetIssues,
   maxDegressiveRate,
@@ -15,6 +19,7 @@ import {
   ustIdProblem,
   type AssetKind,
   type AssetMethod,
+  type BasisPoints,
   type Cents,
   type Rechtsform,
 } from "@haben/core";
@@ -24,9 +29,10 @@ import { documentOwnAccountProblems } from "../eigene-konten/index.ts";
 import type { Company } from "../stammdaten/index.ts";
 import { today } from "../../today.ts";
 import { belegBuchungstag, totalsOf } from "./belegbuchung.ts";
+import { taxRateDate } from "./average-rate-confirmation.ts";
 import { kursHinweis } from "./kurs.ts";
 import { DocumentError, type Document, type DocumentAmount, type DocumentInput } from "./documents.ts";
-import { belegKategorie, einzigePosition, istEntnahme, privatteil, type Belegposition } from "./positionen.ts";
+import { belegKategorie, einzigePosition, ganzPrivat, istEntnahme, privatteil, type Belegposition } from "./positionen.ts";
 import { splitBookingIssues, splitLines } from "./splits.ts";
 
 /*
@@ -92,6 +98,8 @@ export function igErwerbFirmaIssues(doc: Document, category: string | null, comp
   return [];
 }
 
+export { taxRateDate };
+
 /** Was vor dem Buchen fehlt, als Satz; `feld` nennt das Feld am Beleg, an dem es liegt, benannt wie in `documentInputSchema` */
 export interface BookingIssue {
   text: string;
@@ -104,23 +112,43 @@ export function bookingIssues(
   amounts: DocumentAmount[],
   todayDate: string,
   positionen: readonly Belegposition[],
-  rechtsform?: Rechtsform,
+  company?: Pick<Company, "rechtsform" | "kleinunternehmer" | "ohneVorsteuerabzug">,
 ): string[] {
-  return bookingIssueList(doc, amounts, todayDate, positionen, rechtsform).map((issue) => issue.text);
+  // Mit der Firma wie die Belegseite: Ein Kleinunternehmer braucht für 7,8 % keine Bestätigung § 24 (#696)
+  const issues = company ? pageBookingIssues(doc, amounts, todayDate, positionen, company) : bookingIssueList(doc, amounts, todayDate, positionen);
+  return issues.map((issue) => issue.text);
 }
 
 /**
  * Passt die Kontierung? Ohne Positionen oder mit einer ohne Kategorie fehlt sie. Eine betriebliche Kontierung neben
- * Entnahmen braucht nur Positionen, die je Satz die Beträge ergeben; mehrere prüft splitBookingIssues wie eine Aufteilung.
+ * Entnahmen oder nur Entnahmen (ganzPrivat) brauchen nur Positionen, die je Satz die Beträge ergeben; mehrere prüft
+ * splitBookingIssues wie eine Aufteilung.
  */
 function kontierungIssues(doc: Document, amounts: DocumentAmount[], positionen: readonly Belegposition[], rechtsform?: Rechtsform): string[] {
   if (positionen.length === 0 || positionen.some((p) => p.category === null)) return ["Kategorie fehlt"];
-  if (!einzigePosition(positionen)) return splitBookingIssues(doc, amounts, positionen, rechtsform);
+  const eine = einzigeKontierung(positionen, (p) => JSON.stringify([p.category, p.ownAccountId, p.kost1Id ?? null, p.kost2Id ?? null]));
+  if (!eine && !ganzPrivat(positionen)) return splitBookingIssues(doc, amounts, positionen, rechtsform);
   const issues: string[] = [];
   // Eine Entnahme gibt es nur im Einzelunternehmen; in GmbH und UG ist privat Genutztes Arbeitslohn oder verdeckte
   // Gewinnausschüttung (privatZulaessig, wie in der Buchung)
   if (rechtsform && !privatZulaessig(rechtsform) && positionen.some(istEntnahme)) issues.push("Einen Privatanteil gibt es nur im Einzelunternehmen");
   return [...issues, ...satzIssues(splitLines(positionen), amounts)];
+}
+
+/**
+ * Hinweise „Vor dem Buchen“ für die Belegseite: wie bookingIssueList, der Vorsteuerabzug zum eigenen Satz aber nach der Firma
+ * wie beim Buchen (abziehbarerAnteil). Ein Kleinunternehmer braucht für 7,8 % keine Bestätigung, also zeigt die Seite keine
+ */
+export function pageBookingIssues(
+  doc: Document,
+  amounts: DocumentAmount[],
+  todayDate: string,
+  positionen: readonly Belegposition[],
+  company: Pick<Company, "rechtsform" | "kleinunternehmer" | "ohneVorsteuerabzug">,
+): BookingIssue[] {
+  const customAmount = amounts.find((a) => isCustomRate(a.taxRate, taxRateDate(doc, todayDate), Boolean(doc.reverseCharge)));
+  const deductible = customAmount ? abziehbarerAnteil(company, customAmount.vorsteuerAnteil ?? abziehbarerAnteil(company, doc.vorsteuerAnteil)) > 0 : false;
+  return bookingIssueList(doc, amounts, todayDate, positionen, company.rechtsform, undefined, deductible);
 }
 
 /**
@@ -134,10 +162,32 @@ export function bookingIssueList(
   positionen: readonly Belegposition[],
   rechtsform?: Rechtsform,
   buchungstag?: string | null,
+  /**
+   * Bucht der Beleg Vorsteuer zum eigenen Satz (#696)? Ohne Angabe nach dem Anteil am Beleg; mit Firma (Kleinunternehmer,
+   * Vorgabe ohne Abzug) weiß es erst, wer sie kennt
+   */
+  vorsteuerAbzug?: boolean,
 ): BookingIssue[] {
   const issues: BookingIssue[] = [];
   const add = (...texts: string[]) => issues.push(...texts.map((text) => ({ text })));
   const category = belegKategorie(positionen);
+  // Die Vorgaben richten sich nach dem Tag der Leistung (§ 27 Abs. 1 UStG); ohne Belegdatum nach heute
+  const date = taxRateDate(doc, todayDate);
+  const customAmount = amounts.find((a) => isCustomRate(a.taxRate, date, Boolean(doc.reverseCharge)));
+  const rateCheck = {
+    rates: amounts.map((a) => a.taxRate),
+    date,
+    averageTaxRateApplies: doc.averageTaxRateApplies,
+    vorsteuerAbzug: vorsteuerAbzug ?? (customAmount?.vorsteuerAnteil ?? doc.vorsteuerAnteil) !== 0,
+    reverseCharge: doc.reverseCharge,
+    currency: doc.currency,
+    category,
+  };
+  const rateProblem = customRateProblem(rateCheck);
+  // Am Haken § 24 steht nur die Bitte um Bestätigung: Mit Haken wäre sie weg. Andere Gründe (Einfuhrumsatzsteuer,
+  // Fremdwährung, zwei eigene Sätze) bleiben auch mit Haken und stehen ohne Feld
+  const onlyConfirmation = customRateProblem({ ...rateCheck, averageTaxRateApplies: true }) === null;
+  if (rateProblem) issues.push({ text: rateProblem.replace(/\.$/, ""), ...(onlyConfirmation ? { feld: "averageTaxRateApplies" as const } : {}) });
   if (!doc.supplierName) add("Lieferant fehlt");
   if (!doc.documentDate) add("Belegdatum fehlt");
   add(...kontierungIssues(doc, amounts, positionen, rechtsform));
@@ -158,9 +208,9 @@ export function bookingIssueList(
   if (doc.reverseCharge === "ig_erwerb") issues.push(...igErwerbIssues(doc, amounts));
   else if (doc.reverseCharge) {
     if (amounts.some((a) => a.taxRate === 0)) add("Bei § 13b steht jede Zeile auf 19 % oder 7 %");
-    if (category === "anlage") add("§ 13b bei Anlagegütern wird nicht unterstützt");
-    // § 13b Abs. 1 und Abs. 2 Nr. 1 UStG: nur sonstige Leistungen und Werklieferungen; Waren sind innergemeinschaftlicher Erwerb (§ 1a UStG) oder Einfuhr
-    if (category === "wareneinkauf") add("§ 13b gilt nicht für Wareneinkäufe");
+    if (category === "anlage") add("Bei Anlagegütern wird § 13b nicht unterstützt");
+    // § 13b Abs. 1, Abs. 2 Nr. 1 und Nr. 4 UStG: nur sonstige Leistungen und Werklieferungen; Waren sind innergemeinschaftlicher Erwerb (§ 1a UStG) oder Einfuhr
+    if (category === "wareneinkauf") add("Bei Wareneinkäufen gilt § 13b nicht");
   }
   const teilleistungen = teilleistungenIssue(doc, foreign);
   if (teilleistungen) issues.push({ text: teilleistungen, feld: "teilleistungen13b" });
@@ -213,10 +263,11 @@ export async function pruefeBuchungsreife(
   amounts: DocumentAmount[],
   positionen: readonly Belegposition[],
   company: Company,
-  wirksameBetraege: readonly { vorsteuerAnteil: number }[],
+  wirksameBetraege: readonly { taxRate: BasisPoints; vorsteuerAnteil: number }[],
   buchungstag: string | null,
 ): Promise<void> {
-  const vorab = bookingIssueList(doc, amounts, today(), positionen, company.rechtsform, buchungstag);
+  const customAmount = wirksameBetraege.find((a) => isCustomRate(a.taxRate, taxRateDate(doc, today()), Boolean(doc.reverseCharge)));
+  const vorab = bookingIssueList(doc, amounts, today(), positionen, company.rechtsform, buchungstag, (customAmount?.vorsteuerAnteil ?? 0) > 0);
   const issues = vorab.map((issue) => issue.text);
   const eine = einzigePosition(positionen);
   const category = belegKategorie(positionen);

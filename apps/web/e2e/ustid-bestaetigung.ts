@@ -4,11 +4,12 @@ import postgres from "postgres";
 import { receiptJpeg } from "./belegbild.ts";
 import { day, YEAR } from "./daten.ts";
 import { type Durchlauf, databaseUrlFuer, EVATR_PORT } from "./durchlaeufe.ts";
-import { bestaetigen, gehe, kontrasteInThemes, kundeWaehlen, landWaehlen, lieferantWaehlen, ohneAxeVerstoesse } from "./einrichtung.ts";
+import { bestaetigen, gehe, kontrasteInThemes, kundeWaehlen, landWaehlen, lieferantWaehlen, ohneAxeVerstoesse, belegLoeschen } from "./einrichtung.ts";
 import { waehleKategorie } from "./kategorie.ts";
 import { serverAufrufe } from "./warten.ts";
 import { TAX_TREATMENTS } from "@haben/core";
 import { pickOption } from "./pick-option.ts";
+import { nettoEintragen, umsatzsteuerWaehlen } from "./beleg-positionen.ts";
 
 /*
  * Bestätigung der USt-IdNr. beim BZSt am Kontakt (#1385), gegen einen nachgebauten eVatR-Dienst auf EVATR_PORT; nur die
@@ -190,7 +191,7 @@ export function ustIdBestaetigungPruefen(getPage: () => Page, durchlauf: Durchla
       await kundeWaehlen(page, "Bergsee GmbH · Innsbruck");
       await pickOption(page.getByRole("combobox", { name: "Umsatzsteuer", exact: true }), TAX_TREATMENTS.reverse_charge.label);
       await page.getByLabel("Beschreibung Position 1").fill("Beratung");
-      await page.getByLabel(/Einzelpreis Position 1/).fill("500,00");
+      await page.getByLabel(/Einzelpreis (?:netto |brutto )?Position 1/).fill("500,00");
       await page.getByRole("button", { name: "Entwurf speichern" }).click();
       await page.waitForURL(/rechnungen\/[0-9a-f-]{36}$/);
       await page.waitForLoadState("networkidle");
@@ -273,24 +274,23 @@ export function ustIdBestaetigungPruefen(getPage: () => Page, durchlauf: Durchla
       await page.getByLabel("Rechnungsnummer").fill("NL-2026-17");
       await page.getByLabel("Belegdatum").fill(day(-3));
       await waehleKategorie(page.getByLabel("Kategorie"), "buero");
-      await page.getByLabel("Netto", { exact: true }).fill("500,00");
-      const steuerschuldner = page.getByRole("combobox", { name: /^Wer schuldet die Umsatzsteuer/ });
+      await nettoEintragen(page, "500,00");
       const dialog = page.getByRole("dialog", { name: "Beleg buchen?" });
       const oeffnen = async () => {
-        await page.getByRole("button", { name: "Bestätigen und buchen" }).click();
+        await page.locator(".page-head").getByRole("button", { name: "Buchen", exact: true }).click();
         await expect(dialog).toBeVisible();
       };
 
       // Normaler Beleg und § 13b aus dem Drittland: Haben fragt nicht, obwohl die Nummer noch nie bestätigt ist
-      for (const wahl of ["", "drittland"]) {
-        await steuerschuldner.selectOption(wahl);
+      for (const wahl of ["", "drittland"] as const) {
+        await umsatzsteuerWaehlen(page, wahl);
         await oeffnen();
         await page.waitForLoadState("networkidle");
         await expect(dialog.getByText("Frage beim BZSt")).toHaveCount(0);
         await bestaetigen(page, "Abbrechen");
       }
       expect(dienst.anfragen).toHaveLength(0);
-      await steuerschuldner.selectOption("ig_erwerb");
+      await umsatzsteuerWaehlen(page, "ig_erwerb");
 
       // Laut BZSt nicht vergeben: einfach gefragt, Hinweis in der Rückfrage, Buchen bliebe möglich
       dienst.status = "evatr-2001";
@@ -306,7 +306,7 @@ export function ustIdBestaetigungPruefen(getPage: () => Page, durchlauf: Durchla
       await expect.poll(() => dienst.anfragen.length).toBe(2);
       await expect(dialog).not.toContainText("Laut BZSt");
       await bestaetigen(page, "Abbrechen");
-      await steuerschuldner.selectOption("eu");
+      await umsatzsteuerWaehlen(page, "eu");
       await oeffnen();
       await page.waitForLoadState("networkidle");
       await expect(dialog.getByText("Frage beim BZSt")).toHaveCount(0);
@@ -314,8 +314,7 @@ export function ustIdBestaetigungPruefen(getPage: () => Page, durchlauf: Durchla
       await bestaetigen(page, "Abbrechen");
 
       // Nicht buchen: Beleg löschen, damit die folgenden Tests unverändert rechnen
-      await page.getByRole("button", { name: "Löschen", exact: true }).click();
-      await bestaetigen(page, "Beleg löschen");
+      await belegLoeschen(page);
       await page.waitForURL(/\/belege$/);
     } finally {
       await sql.begin(async (tx) => {

@@ -1,6 +1,7 @@
 import { AUFLADUNG, type DirectBooking, type OffeneKorrektur, zahlungMitKorrektur, type ZahlungMitKorrektur } from "@haben/core";
 import { aufladungWahl, type KategorieWahl } from "../../components/KategorieFelder.tsx";
 import { grenzeText, zaehlerText } from "../../components/ListenFilter.tsx";
+import { type ListenZeitraum, zeitraumGesetzt } from "../../lib/listen-zeitraum.ts";
 import type { getBankOverview } from "../../server/functions/bank.ts";
 import { today as todayInGermany } from "../../server/today.ts";
 import type { AufzuhebendeZuordnung } from "../../components/ZuordnungAufheben.tsx";
@@ -21,6 +22,8 @@ export const KIND_LABEL = {
   sondervorauszahlung: "Sondervorauszahlung",
   gebuehren: "Bankgebühren",
   mahnerloes: "Mahngebühren und Zinsen",
+  mahngebuehrGezahlt: "Mahngebühren an Lieferanten",
+  verzugszinsGezahlt: "Verzugszinsen an Lieferanten",
   kursdifferenz: "Kursdifferenz",
   kapest: "Kapitalertragsteuer",
   lohn: "Lohn/Gehalt",
@@ -49,6 +52,7 @@ export function zuordnungText(a: Allocation, gesellschaft: boolean): string {
     a.steuerLabel ? `: ${a.steuerLabel}` : "",
     a.darlehenLabel ? `: ${a.darlehenLabel}` : "",
     a.kategorieLabel ? `: ${a.kategorieLabel}` : "",
+    a.gbrPartner ? ` · ${a.gbrPartner}` : "",
   ].join("");
 }
 
@@ -139,8 +143,10 @@ export function restAngebot(target: Posten | undefined, tx: Detail["transaction"
   const feeRest = target && !korrektur && target.type !== "ustva" && tx.amount > 0 && target.open > tx.open ? tx.open - target.open : 0;
   // Zahlung unter dem offenen Betrag: Rest ausbuchen (Skonto, Forderungsausfall) statt als Teilzahlung stehen lassen
   const rest = target && Math.sign(target.open) === Math.sign(tx.open) && Math.abs(target.open) > Math.abs(tx.open) ? target.open - tx.open : 0;
+  // Mit offener Korrektur, die den Rest nicht ausgleicht, auch kein Rest als Skonto oder Forderungsausfall: Ausbuchen lässt sich
+  // nur der Stand nach der Korrektur, den ganzen Rest weist der Server ab (#2136)
   const restKinds: RestArt[] =
-    rest === 0 || korrektur
+    rest === 0 || korrektur || (target?.type === "invoice" && (target.openCorrections?.length ?? 0) > 0)
       ? []
       : target?.type === "invoice" && tx.amount > 0
         ? ["skonto", "forderungsausfall"]
@@ -201,9 +207,12 @@ export function umsatzZaehler(
   );
 }
 
-/** Weicht die Liste vom Start der Seite ab (Filter „Offen“, keine Suche)? Dann bietet die leere Liste „Filter zurücksetzen“ */
-export function filterGesetzt(filter: string | undefined, suche: string | undefined): boolean {
-  return (filter ?? "offen") !== "offen" || Boolean(suche);
+/** Weitere Filter der Adresse neben dem Zeitraum (#2589): nur Zugänge oder Abgänge, nur Duplikatsverdacht */
+export type WeitereFilter = ListenZeitraum & { bewegung?: string | undefined; dublette?: boolean | undefined };
+
+/** Weicht die Liste vom Start der Seite ab (Filter „Offen“, keine Suche, kein Zeitraum, keine Richtung, kein Duplikatsverdacht)? Dann bietet die leere Liste „Filter zurücksetzen“ */
+export function filterGesetzt(filter: string | undefined, suche: string | undefined, weitere: WeitereFilter = {}): boolean {
+  return (filter ?? "offen") !== "offen" || Boolean(suche) || zeitraumGesetzt(weitere) || weitere.bewegung !== undefined || weitere.dublette === true;
 }
 
 /** Zahl der offenen über der Liste (#1253), nicht im Filter „Offen“: Dort steht sie schon im Chip und im Zähler der Filterleiste */
@@ -227,13 +236,14 @@ export function nextOpenAfter(
 }
 
 /**
- * Wohin „Nächsten offenen“ führt: zum nächsten offenen Umsatz der Liste. Steht keiner in der Liste (Filter, Suche), zu allen
- * offenen ohne Suche, wo der erste gewählt wird; null, wenn die Liste schon alle offenen zeigt, der Knopf also nichts täte.
+ * Wohin „Nächsten offenen“ führt: zum nächsten offenen Umsatz der Liste. Steht keiner in der Liste (Filter, Suche, Zeitraum,
+ * Richtung, Duplikatsverdacht), zu allen offenen ohne Filter, wo der erste gewählt wird; null, wenn die Liste schon alle offenen
+ * zeigt, der Knopf also nichts täte.
  */
-export function naechstenOffenenZiel(naechsteId: string | undefined, filter: string | undefined, suche: string | undefined) {
+export function naechstenOffenenZiel(naechsteId: string | undefined, filter: string | undefined, suche: string | undefined, weitere: WeitereFilter = {}) {
   if (naechsteId) return { umsatz: naechsteId };
-  if ((filter ?? "offen") === "offen" && !suche) return null;
-  return { filter: "offen" as const, suche: undefined, umsatz: undefined };
+  if (!filterGesetzt(filter, suche, weitere)) return null;
+  return { filter: "offen" as const, suche: undefined, von: undefined, bis: undefined, bewegung: undefined, dublette: undefined, umsatz: undefined };
 }
 
 /** Zähler solange etwas offen ist; „Alles zugeordnet.“ mit nächsten Schritten nur, wenn es Umsätze gibt (sonst gibt es nichts zuzuordnen) */

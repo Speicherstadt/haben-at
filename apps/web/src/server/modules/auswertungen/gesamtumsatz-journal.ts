@@ -1,4 +1,4 @@
-import { ACCOUNTS, heutigesKonto, settlementTaxShares, type InvoiceTotals, type Kontenrahmen, type TaxShare } from "@haben/core";
+import { ACCOUNTS, heutigesKonto, istBankSachkonto, settlementTaxShares, type InvoiceTotals, type Kontenrahmen, type TaxShare } from "@haben/core";
 import { and, asc, eq, gte, inArray, lt, type SQL } from "drizzle-orm";
 import { schema, type Db, type Tx } from "../../db/index.ts";
 import { externalSettlementLinks } from "./import-zahlungsbezuege.ts";
@@ -7,7 +7,22 @@ import { turnoverRange, unknownTurnover, type GesamtumsatzItem } from "./gesamtu
 type JournalLine = typeof schema.journalLines.$inferSelect;
 type Journal = typeof schema.journalEntries.$inferSelect & { lines: JournalLine[] };
 const outgoingCodes = new Set(["USt19", "USt7", "frei", "KU", "Steuerfrei", "RC", "RC13bBau", "Drittland", "NichtSteuerbar", "IGL", "Ausfuhr"]);
-const incomingCodes = new Set(["VSt19", "VSt7", "keineVSt", "RC13bEU", "RC13bDrittland", "VSt13b", "IGE19", "IGE7", "VStIGE", "EUSt"]);
+const incomingCodes = new Set([
+  "VSt19",
+  "VSt7",
+  "VSt16",
+  "VSt5",
+  "VStAndere",
+  "keineVSt",
+  "RC13bEU",
+  "RC13bDrittland",
+  "RC13bInland",
+  "VSt13b",
+  "IGE19",
+  "IGE7",
+  "VStIGE",
+  "EUSt",
+]);
 
 async function journalRows(q: Db | Tx, where: SQL) {
   const e = schema.journalEntries;
@@ -112,7 +127,7 @@ async function settlementItems(year: number, q: Db | Tx, entries: Journal[]) {
 
 function monetaryAccount(account: string, kr: Kontenrahmen) {
   const own = ACCOUNTS[kr];
-  return [own.bank, own.kasse, own.geldtransit].some((value) => value === account);
+  return istBankSachkonto(kr, account) || [own.kasse, own.geldtransit].some((value) => value === account);
 }
 
 /**

@@ -44,11 +44,11 @@ describe("Gemeinsame Steuerfelder der Ausgangsbelege", () => {
   });
 
   it("lässt Kleinunternehmer § 19, eigene Befreiungen und geklärte Auslandsfälle wählen; was die Einstellung ausschließt, steht gesperrt mit Grund darunter", () => {
-    expect(selectable(true).sort()).toEqual(["drittland", "eu_sonstige", "kleinunternehmer", "reverse_charge", "steuerfrei"]);
+    expect(selectable(true).sort()).toEqual(["drittland", "eu_sonstige", "kleinunternehmer", "nicht_steuerbar", "reverse_charge", "steuerfrei"]);
     expect(disabledReason(true).sort()).toEqual(["ausfuhr", "bauleistung_13b", "ig_lieferung", "regulaer"]);
     // Der Normalfall zuerst, Gesperrtes am Ende seiner Gruppe
     expect(treatmentGroups(true).map((group) => group.options.map((option) => option.value))).toEqual([
-      ["kleinunternehmer", "steuerfrei", "regulaer", "bauleistung_13b"],
+      ["kleinunternehmer", "nicht_steuerbar", "steuerfrei", "regulaer", "bauleistung_13b"],
       ["reverse_charge", "eu_sonstige", "ig_lieferung"],
       ["drittland", "ausfuhr"],
     ]);
@@ -136,11 +136,18 @@ describe("Gemeinsame Steuerfelder der Ausgangsbelege", () => {
       "drittland",
       "eu_sonstige",
       "ig_lieferung",
+      "nicht_steuerbar",
       "regulaer",
       "reverse_charge",
       "steuerfrei",
     ]);
     expect(disabledReason(false)).toEqual(["kleinunternehmer"]);
+  });
+
+  it("nennt in der Auswahl der Befreiungsvorschrift zuerst die Sache, dann den Paragrafen (#1253)", () => {
+    const html = render({ treatment: "steuerfrei", details });
+    expect(html).toContain('<option value="14a">Heilbehandlung (§ 4 Nr. 14 Buchst. a UStG)</option>');
+    expect(html).toContain('<option value="21">Unterricht und Bildung (§ 4 Nr. 21 UStG)</option>');
   });
 
   it.each([{ number: "14", letter: "a" }, { number: "21" }])("zeigt die ausdrücklich gewählte Vorschrift %j als festen Belegtext", (exemption) => {

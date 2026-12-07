@@ -190,6 +190,8 @@ const alleEuerFelder: EuerFigures = {
   sonderAfa: 20_000,
   // Zeilen 39 und 48 (#312)
   miete: 1_200_000,
+  // Kz 222 (#2363): Pfad und Reihenfolge von E6004304 prüft hier ERiC gegen das Schema E77
+  mieteLeasing: 18_000,
   erhaltung: 30_000,
   steuerpflichtig: 8_000_000,
   steuerfrei: 1_000_000,
@@ -355,6 +357,23 @@ const zm =
     });
 
 const faelle: [string, () => string][] = [
+  ...jahre.map((year): [string, () => string] => [
+    `Anlage EÜR ${year} IAB-Abzug, Hinzurechnungen und Herabsetzung`,
+    () =>
+      buildEuerXml({
+        ...envelope(year),
+        allgemein,
+        figures: {
+          kleinunternehmer: 10_000_000,
+          iabAbzug: 2_000_000,
+          iabHinzurechnungVorjahr: 1_500_000,
+          iabHinzurechnungVorZweiJahren: 20_000,
+          iabHinzurechnungVorDreiJahren: 30_000,
+          iabHerabsetzung: 500_000,
+        },
+        anlagen: [],
+      }),
+  ]),
   // Voranmeldung
   ["UStVA 2027 einfach (ERiC 45)", ustva(2027, { kz81: 100_000, kz86: 50_000, kz66: 1_745 })],
   ["UStVA 2027 alle Kennzahlen", ustva(2027, alleKennzahlen)],
@@ -371,6 +390,11 @@ const faelle: [string, () => string][] = [
   ["UStVA 2026 alle Kennzahlen", ustva(2026, alleKennzahlen)],
   ["UStVA 2025 alle Kennzahlen", ustva(2025, alleKennzahlen)],
   ["UStVA § 13b als Leistungsempfänger", ustva(2026, { kz81: 0, kz86: 0, kz66: 0, kz46: 12_345, kz47: 2_345, kz84: 5_000, kz85: 950, kz67: 3_295 })],
+  ["UStVA § 13b unter 1 € mit Steuer (#2456)", ustva(2026, { kz81: 0, kz86: 0, kz66: 0, kz46: 50, kz47: 10, kz84: 99, kz85: 19, kz67: 29 })],
+  ["UStVA 2027 § 13b unter 1 € mit Steuer (#2456)", ustva(2027, { kz81: 0, kz86: 0, kz66: 0, kz46: 50, kz47: 10, kz84: 99, kz85: 19, kz67: 29 })],
+  ["UStVA 2025 § 13b unter 1 € mit Steuer (#2456)", ustva(2025, { kz81: 0, kz86: 0, kz66: 0, kz46: 50, kz47: 10, kz84: 99, kz85: 19, kz67: 29 })],
+  ["UStVA § 13b Gutschrift unter 1 € (#2456)", ustva(2026, { kz81: 0, kz86: 0, kz66: 0, kz46: -50, kz47: -10, kz67: -10 })],
+  ["UStVA § 13b ohne Steuer (#2456)", ustva(2026, { kz81: 0, kz86: 0, kz66: 0, kz46: 12_300, kz47: 0, kz84: 5_000, kz85: 0 })],
   [
     "UStVA innergemeinschaftliche Lieferung, Ausfuhr und Erwerb",
     ustva(2026, { kz81: 100_000, kz86: 0, kz66: 0, kz41: 300_000, kz43: 120_000, kz89: 50_000, kz93: 10_000, kz61: 10_200 }),
@@ -436,6 +460,24 @@ const faelle: [string, () => string][] = [
           ...envelope(year),
           versteuerung: "ist",
           figures: { base19: 0, tax19: 0, base7: 1_000_000, tax7: 70_000, vorsteuer: 0, vorauszahlungen: 70_000 },
+        }),
+    ],
+    [
+      `USt-Erklärung ${year} § 13b unter 1 € mit Steuer (#2456)`,
+      () =>
+        buildUstErklaerungXml({
+          ...envelope(year),
+          versteuerung: "ist",
+          figures: { base19: 0, tax19: 0, base7: 0, tax7: 0, vorsteuer: 29, vorauszahlungen: 0, kz46: 0, kz47: 10, kz84: 0, kz85: 19, kz67: 29 },
+        }),
+    ],
+    [
+      `USt-Erklärung ${year} § 13b ohne Steuer (#2456)`,
+      () =>
+        buildUstErklaerungXml({
+          ...envelope(year),
+          versteuerung: "ist",
+          figures: { base19: 0, tax19: 0, base7: 0, tax7: 0, vorsteuer: 0, vorauszahlungen: 0, kz46: 12_300, kz47: 0, kz84: 5_000, kz85: 0 },
         }),
     ],
     [
@@ -810,6 +852,19 @@ describe.skipIf(!ericHome)("Echtes ERiC: Nachrichten lokal prüfen", () => {
       const meldungen = ericMeldungen(result.responseXml).filter((m) => !m.startsWith(VOR_ABLAUF));
       if (meldungen.length === 0 && result.code === ERIC_GLOBAL_PRUEF_FEHLER && ericMeldungen(result.responseXml).length > 0) return;
       expect(result.ok, `${result.code} ${result.message}\n${meldungen.join("\n")}`).toBe(true);
+    },
+    ericTestTimeout(60_000),
+  );
+
+  it(
+    "beanstandet die EÜR 2025, wenn eine IAB-Hinzurechnung im korrigierten Gewinn fehlt",
+    async () => {
+      const fall = faelle.find(([name]) => name.startsWith("Anlage EÜR 2025 IAB-Abzug"))!;
+      if (!vorhanden(fall[1])) return;
+      const xml = fall[1]().replace("<E6006801>90500,00</E6006801>", "<E6006801>75500,00</E6006801>");
+      const result = await client.validate(xml);
+      expect(result.ok).toBe(false);
+      expect(ericMeldungen(result.responseXml).join(" ")).toMatch(/korrigierte.*Gewinn/i);
     },
     ericTestTimeout(60_000),
   );

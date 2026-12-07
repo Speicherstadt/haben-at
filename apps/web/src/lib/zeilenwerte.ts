@@ -1,6 +1,6 @@
 import type { Cents } from "@haben/core";
 import type { UstErklaerungFigures } from "@haben/elster";
-import { EUER_AUSGABEN, EUER_EINNAHMEN, EUER_FIELDS } from "@haben/elster/euer-felder";
+import { EUER_AUSGABEN, EUER_EINNAHMEN, EUER_FIELDS, EUER_IAB_KORREKTUREN } from "@haben/elster/euer-felder";
 import { z } from "zod";
 
 /*
@@ -172,8 +172,8 @@ const UST_FELDER: Record<UstBetrag | "abschluss", string> = {
   kz50: "Minderung der Bemessungsgrundlage bei Forderungsausfall, in den Umsätzen zu 19 und 7 % enthalten (Kz 650)",
   kz46: "§-13b-Leistungen aus dem EU-Ausland, Bemessung (Kz 46)",
   kz47: "Steuer aus §-13b-Leistungen aus dem EU-Ausland (Kz 47)",
-  kz84: "§-13b-Leistungen aus dem Drittland, Bemessung (Kz 84)",
-  kz85: "Steuer aus §-13b-Leistungen aus dem Drittland (Kz 85)",
+  kz84: "§-13b-Leistungen aus dem Drittland und Bauleistungen im Inland, Bemessung (Kz 84)",
+  kz85: "Steuer aus §-13b-Leistungen aus dem Drittland und Bauleistungen im Inland (Kz 85)",
   kz89: "Innergemeinschaftliche Erwerbe zu 19 %, Bemessung (Kz 89)",
   tax89: "Steuer aus innergemeinschaftlichen Erwerben zu 19 % (Kz 89)",
   kz93: "Innergemeinschaftliche Erwerbe zu 7 %, Bemessung (Kz 93)",
@@ -241,6 +241,7 @@ export const ERKLAERTE_ZEILEN = {
     // Die nicht abziehbaren Teile stehen im Vordruck bei den beschränkt abziehbaren Ausgaben und zählen nicht zur Summe
     euerZeile("bewirtungNichtAbziehbar"),
     euerZeile("gewerbesteuerNichtAbziehbar"),
+    ...EUER_IAB_KORREKTUREN.map(euerZeile),
     EUER_SUMMEN.ausgaben,
     EUER_SUMMEN.gewinn,
     euerZeile("entnahmen"),

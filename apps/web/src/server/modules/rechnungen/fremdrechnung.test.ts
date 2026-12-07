@@ -1,4 +1,5 @@
 import { ACCOUNTS } from "@haben/core";
+import { readEInvoice } from "@haben/dokumente";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
@@ -87,10 +88,12 @@ describe.skipIf(!testDatabaseUrl)("Fremde Ausgangsrechnung übernehmen (Postgres
       it(`${kontenrahmen}, ${versteuerung}: Nummer und PDF bleiben, gebucht wie beim Festschreiben, Zahlung wie sonst`, async () => {
         await company(kontenrahmen, versteuerung);
         const contactId = await customer();
-        const { id } = await foreign.adoptForeignInvoice(actor, input(contactId), pdf, kleinunternehmerStand);
+        // Mit Bestellnummer, Auftragsnummer und Verwendungszweck (#2554): Sie ändern an der Buchung nichts
+        const referenzen = { buyerOrderReference: "PO-77812", sellerOrderReference: "AU-0042", paymentReference: "Kd 4711 RE-2026-0042" };
+        const { id } = await foreign.adoptForeignInvoice(actor, input(contactId, referenzen), pdf, kleinunternehmerStand);
 
-        const [row] =
-          await sql`select status, number, number_year, number_counter, gross, external_source, external_id, pdf_sha256, locked_at from invoices where id = ${id}`;
+        const [row] = await sql`select status, number, number_year, number_counter, gross, external_source, external_id, pdf_sha256, locked_at,
+                           buyer_order_reference, seller_order_reference, payment_reference from invoices where id = ${id}`;
         expect(row).toMatchObject({
           status: "final",
           number: "RE-2026-0042",
@@ -99,6 +102,9 @@ describe.skipIf(!testDatabaseUrl)("Fremde Ausgangsrechnung übernehmen (Postgres
           gross: 476_000,
           external_source: "fremdsystem",
           external_id: "RE-2026-0042",
+          buyer_order_reference: "PO-77812",
+          seller_order_reference: "AU-0042",
+          payment_reference: "Kd 4711 RE-2026-0042",
         });
         expect(row!.locked_at).not.toBeNull();
         expect(row!.pdf_sha256).toBe((await import("node:crypto")).createHash("sha256").update(pdf).digest("hex"));
@@ -521,6 +527,66 @@ describe.skipIf(!testDatabaseUrl)("Fremde Ausgangsrechnung übernehmen (Postgres
     const [row] = await sql`select tax_treatment from invoices where id = ${id}`;
     expect(row!.tax_treatment).toBe("bauleistung_13b");
     expect(await vat.computeVatFigures({ year: 2026, month: 9 })).toMatchObject({ kz60: 20_000, kz81: 0 });
+  }, 30_000);
+
+  it("übernimmt Kategorie O als nicht steuerbaren Schadensersatz ohne Umsatzsteuerkonto", async () => {
+    await company("SKR04", "soll");
+    const contactId = await customer();
+    const draft = await invoices.createDraft(actor, {
+      ...(await invoices.newDraftDefaults("2026-09-26")),
+      contactId,
+      taxTreatment: "nicht_steuerbar",
+      lines: [{ description: "Dokumentierte Mahnkosten", quantity: 1000, unit: "Psch.", unitPrice: 10_000, taxRate: 0 }],
+    });
+    const own = await invoices.finalizeInvoice(actor, draft.id, kleinunternehmerStand);
+    expect(own.xml).toContain("VATEX-EU-O");
+
+    await company("SKR04", "soll");
+    const importedContactId = await customer();
+    const file = { bytes: pdfWithXml(own.xml!), filename: "mahnung.pdf", mimeType: "application/pdf" };
+    const proposal = await foreign.foreignInvoiceProposal(file);
+    expect(proposal.warnings).toEqual([]);
+    expect(proposal.taxes).toEqual([{ rate: 0, net: 10_000, tax: 0 }]);
+    const { id } = await foreign.adoptForeignInvoiceFile(
+      actor,
+      { ...proposal, contactId: importedContactId, taxTreatment: "nicht_steuerbar" },
+      file,
+      kleinunternehmerStand,
+    );
+    expect(await sql`select tax_treatment from invoices where id = ${id}`).toEqual([{ tax_treatment: "nicht_steuerbar" }]);
+    const a = ACCOUNTS.SKR04;
+    expect(await balances()).toEqual({ [a.forderungen]: 10_000, [a.schadenersatz]: -10_000 });
+    expect(await vat.computeVatFigures({ year: 2026, month: 9 })).toMatchObject({ kz21: 0, kz41: 0, kz43: 0, kz45: 0, kz48: 0, kz60: 0, kz81: 0 });
+  }, 30_000);
+
+  it("weist Kategorie O zusammen mit einer anderen Kategorie mit klarer Fehlermeldung zurück", async () => {
+    await company("SKR03", "soll");
+    const contactId = await customer("DE", "DE811128135");
+    const own = await invoices.finalizeInvoice(
+      actor,
+      (
+        await invoices.createDraft(actor, {
+          ...(await invoices.newDraftDefaults("2026-09-26")),
+          contactId,
+          lines: [
+            { description: "Beratung", quantity: 1000, unit: "Psch.", unitPrice: 10_000, taxRate: 1900 },
+            { description: "Mahnkosten", quantity: 1000, unit: "Psch.", unitPrice: 5_000, taxRate: 0 },
+          ],
+        })
+      ).id,
+      kleinunternehmerStand,
+    );
+    const xml = own.xml!.replaceAll("<ram:CategoryCode>Z</ram:CategoryCode>", "<ram:CategoryCode>O</ram:CategoryCode>");
+    expect(xml).not.toBe(own.xml);
+    const file = { bytes: new TextEncoder().encode(xml), filename: "re.xml", mimeType: "application/xml" };
+    const parsed = await readEInvoice(file);
+    expect(parsed?.invoice.taxes.map((tax) => tax.category)).toEqual(["S", "O"]);
+    const proposal = await foreign.foreignInvoiceProposal(file);
+    expect(proposal.warnings.join(" ")).toMatch(/Kategorie O darf.*nicht mit anderen Steuerkategorien kombiniert werden/);
+    await expect(
+      foreign.adoptForeignInvoiceFile(actor, { ...proposal, contactId, taxTreatment: "nicht_steuerbar" }, file, kleinunternehmerStand),
+    ).rejects.toThrow(/Kategorie O darf.*nicht mit anderen Steuerkategorien kombiniert werden/);
+    expect(await sql`select 1 from invoices where number = ${own.number}`).toHaveLength(1);
   }, 30_000);
 
   it("lehnt eine E-Rechnung als Gutschrift oder in Fremdwährung beim Übernehmen ab", async () => {

@@ -6,6 +6,7 @@ import { databaseUrlFuer, portFuer } from "./durchlaeufe.ts";
 import { einrichten } from "./einrichtung.ts";
 import { kategorieName } from "./kategorie.ts";
 import { abgearbeitet } from "./warten.ts";
+import { kategorieFeld } from "./beleg-positionen.ts";
 
 /** Beleg und zugeordnete Bankzahlung in eigener Datenbank; der Storno läuft durch die echte Oberfläche (#653). */
 test.describe.configure({ mode: "serial" });
@@ -86,7 +87,7 @@ test.afterAll(async () => {
   expect(errors).toEqual([]);
 });
 
-test("Beleg speichern, dann „Bestätigen und buchen“: der Dialog bleibt nach dem Neuladen offen", async ({ browser }) => {
+test("Beleg speichern, dann „Buchen“: der Dialog bleibt nach dem Neuladen offen", async ({ browser }) => {
   const id = await receipt(browser, "Review Flake GmbH", "R-1", currentDay(), false);
   await page.goto(`/belege/${id}`);
   await page.waitForLoadState("networkidle");
@@ -99,7 +100,7 @@ test("Beleg speichern, dann „Bestätigen und buchen“: der Dialog bleibt nach
   const neuGeladen = page.waitForResponse((antwort) => antwort.request().method() === "GET" && ladeBeleg(new URL(antwort.url())));
   await page.getByLabel("Rechnungsnummer").fill("R-2");
   await page.getByRole("button", { name: "Speichern", exact: true }).click();
-  await page.getByRole("button", { name: "Bestätigen und buchen", exact: true }).click();
+  await page.locator(".page-head").getByRole("button", { name: "Buchen", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: "Buchen", exact: true })).toBeVisible();
   // Erst wenn die Seite die neu geladenen Daten verarbeitet hat, zeigt sich, ob der Dialog bleibt
@@ -170,9 +171,9 @@ test("Bankzuordnung im Stornodialog bestätigen und zusammen mit dem Beleg zurü
   await expect(zielzeile).toContainText("Storno: Beleg L-4711");
 });
 
-test("gebuchter Beleg erklärt die Aufteilung über Storno, ein stornierter nicht mehr (#1112)", async () => {
+test("gebuchter Beleg erklärt das Ändern der Positionen über Storno, ein stornierter nicht mehr (#1112)", async () => {
   await page.goto(`/belege/${unpaidDocumentId}`);
-  await expect(page.getByText("Die Aufteilung auf mehrere Kategorien geht vor dem Buchen.")).toBeVisible();
+  await expect(page.getByText("Gebucht: Positionen ändern geht vor dem Buchen.")).toBeVisible();
   // Der Beleg aus dem ersten Test ist storniert: Er lässt sich nicht noch einmal stornieren, der Weg ist die Neuerfassung
   await page.goto(`/belege/${documentId}`);
   await expect(page.locator(".page-head").getByText("Storniert", { exact: true })).toBeVisible();
@@ -183,9 +184,7 @@ test("gebuchter Beleg: alle gesperrten Felder sehen gleich aus, der Status steht
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/belege/${unpaidDocumentId}`);
   await page.waitForLoadState("networkidle");
-  const felder = ["Lieferant", "Rechnungsnummer", "Belegdatum", "Kategorie", "Wer schuldet die Umsatzsteuer?"].map((name) =>
-    page.getByLabel(name, { exact: true }),
-  );
+  const felder = ["Lieferant", "Rechnungsnummer", "Belegdatum", "Kategorie Position 1", "Umsatzsteuer"].map((name) => page.getByLabel(name, { exact: true }));
   const aussehen = (feld: Locator) =>
     feld.evaluate((el) => {
       const stil = getComputedStyle(el);
@@ -263,7 +262,7 @@ test("Beleg duplizieren: neue Datei mit den Feldern des Originals und Datum heut
   await expect(page.getByLabel("Lieferant", { exact: true })).toHaveValue("Papierhaus Petersen");
   await expect(page.getByLabel("Rechnungsnummer", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("Belegdatum", { exact: true })).toHaveValue(currentDay());
-  await expect(page.getByLabel("Kategorie", { exact: true })).toHaveValue(kategorieName("software"));
+  await expect(kategorieFeld(page)).toHaveValue(kategorieName("software"));
   const [neu] =
     await sql`select filename, status, gross, sha256 = (select sha256 from documents where id = ${original}) as gleiche_datei from documents where id = ${kopie}`;
   expect(neu).toEqual({ filename: "P-1102.jpg", status: "neu", gross: 11_900, gleiche_datei: false });
@@ -290,7 +289,7 @@ test("gleiche Rechnungsnummer desselben Lieferanten: Hinweis mit Link und im Buc
   await expect(hinweis).toContainText(/119,00\s€, gebucht/);
 
   // Buchen bleibt möglich; der Dialog nennt die mögliche Dublette
-  await page.getByRole("button", { name: "Bestätigen und buchen", exact: true }).click();
+  await page.locator(".page-head").getByRole("button", { name: "Buchen", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Mögliche Dublette:");
   await expect(dialog.getByRole("button", { name: "Buchen", exact: true })).toBeEnabled();
@@ -452,6 +451,8 @@ test("Belegliste: Filter „Zu prüfen“ und „Gebucht“ stehen in der Adress
   await expect(zeilen).toHaveCount(offen + gebucht);
   await expect(filter.getByRole("link", { name: "Alle", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(filter.getByRole("link", { name: `Zu prüfen · ${offen}`, exact: true })).toBeVisible();
+  // Solange kein Beleg laut KI keiner ist, fehlt der Filter „Kein Beleg“ (#2353)
+  await expect(filter.getByRole("link", { name: /^Kein Beleg/ })).toHaveCount(0);
 
   await filter.getByRole("link", { name: /^Zu prüfen/ }).click();
   await expect(page).toHaveURL(/status=pruefen/);
@@ -604,7 +605,7 @@ test("Belegliste: Lieferant sortiert nach dem angezeigten Text, ohne Lieferant n
 
 test("Belegliste: Kategorie sortiert nach dem angezeigten Text mit Kontonummer, nicht nach Schlüssel oder Name", async ({ browser }) => {
   // Entwürfe, das Jahr ist weiter oben abgeschlossen. Schlüssel und Name stellen „beratung“ vor „telefon“, angezeigt
-  // „4920 · Telefon“ vor „4950 · Rechts- und Beratungskosten“ (SKR04 6805 vor 6825)
+  // „Rechts- und Beratungskosten (4950)“ vor „Telefon (4920)“
   await receipt(browser, "Kanzlei Klar", "K-1", currentDay(), false, "beratung");
   await receipt(browser, "Telefonwerk Thal", "K-2", currentDay(), false, "telefon");
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -783,3 +784,34 @@ test("Kontaktliste: Rechnungsformat sortiert nach dem angezeigten Text", async (
   expect(formate).toContain("XRechnung (Leitweg-ID)");
   expect(formate).toEqual([...formate].sort((a, b) => a.localeCompare(b, "de")));
 });
+
+test("Belegliste: laut KI kein Beleg steht als „Kein Beleg?“ unter eigenem Filter und zählt weiter zu „Zu prüfen“ (#2353)", async ({ browser }) => {
+  const id = await receipt(browser, "Beilagenhaus Muster GmbH", "KB-1", currentDay(), false);
+  const [vorher] = await sql`select extracted_by, extraction_status from documents where id = ${id}`;
+  // So speichert applyFields die Antwort der KI, wenn das Dokument kein Beleg ist (Beilage wie AGB oder Katalog)
+  await sql`update documents set extracted_by = 'ki', extraction_status = 'fertig', extraction = ${sql.json({ keinBeleg: true })},
+    extraction_error = 'Laut KI kein Beleg: nur Allgemeine Geschäftsbedingungen' where id = ${id}`;
+  try {
+    await pruefeKeinBeleg();
+  } finally {
+    // Danach wieder ein gewöhnlicher Beleg, auch wenn etwas fehlschlug, damit die Zählungen der anderen Tests stimmen
+    await sql`update documents set extracted_by = ${vorher!.extracted_by}, extraction_status = ${vorher!.extraction_status},
+      extraction = null, extraction_error = null where id = ${id}`;
+  }
+});
+
+async function pruefeKeinBeleg() {
+  await page.goto("/belege");
+  const filter = page.getByRole("navigation", { name: "Filter" });
+  const offen = Number((await sql`select count(*) from documents where status = 'neu'`)[0]!.count);
+  await expect(filter.getByRole("link", { name: `Zu prüfen · ${offen}`, exact: true })).toBeVisible();
+  await filter.getByRole("link", { name: "Kein Beleg · 1", exact: true }).click();
+  await expect(page).toHaveURL(/status=kein-beleg/);
+  const zeilen = page.locator("a.table-row.document-cols");
+  await expect(zeilen).toHaveCount(1);
+  await expect(zeilen.first()).toContainText("Kein Beleg?");
+  await zeilen.first().click();
+  await expect(page.getByText("Laut KI kein Beleg: nur Allgemeine Geschäftsbedingungen")).toBeVisible();
+  // Die Detailseite nennt denselben Status wie die Liste
+  await expect(page.locator(".title-with-status")).toContainText("Kein Beleg?");
+}

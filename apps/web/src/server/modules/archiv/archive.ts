@@ -3,6 +3,7 @@ import { DatevParseError, isDatevFile, otherDatevExportName, parseDatevBuchungss
 import { and, asc, count, desc, eq, gte, ilike, lte, or, sql, type SQL } from "drizzle-orm";
 import { withActor } from "../../db/actor.ts";
 import { datevAufladung, datevFieldWithoutNumber, datevInternalId, datevOpenBooking } from "./datev-belegnummer.ts";
+import { datevStackOverlap } from "./datev-abgleich.ts";
 import { loadCompany } from "../stammdaten/index.ts";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import { loadFile, sha256Of, sniff, storeFile } from "../../storage.ts";
@@ -21,6 +22,9 @@ export const ARCHIVE_KINDS = {
 export type ArchiveKind = keyof typeof ARCHIVE_KINDS;
 
 export class ArchiveError extends UserError {}
+
+/** Rückmeldung je Datei von „Ins Archiv legen“; `notice` ist ein Hinweis ohne Fehler, etwa Jahre ohne Buchungen */
+export type ArchiveUploadResult = { filename: string; bookings?: number; warnings?: string[]; notice?: string; error?: string };
 
 const EXTENSION_TYPES: Record<string, string> = {
   csv: "text/csv",
@@ -52,7 +56,7 @@ export async function addArchiveFile(
   actor: string,
   file: { bytes: Uint8Array; filename: string; kind: ArchiveKind; year: number | null; note?: string },
   maxBytes = MAX_ARCHIVE_SIZE,
-): Promise<{ id: string; bookings: number; warnings: string[] }> {
+): Promise<{ id: string; year: number; bookings: number; warnings: string[] }> {
   if (file.bytes.byteLength === 0) throw new ArchiveError(`${file.filename}: Datei ist leer.`);
   if (file.bytes.byteLength > maxBytes) throw new ArchiveError(`${file.filename}: größer als ${Math.floor(maxBytes / 1024 / 1024)} MB.`);
   const sha256 = sha256Of(file.bytes);
@@ -140,7 +144,7 @@ export async function addArchiveFile(
     }
     return fileId;
   });
-  return { id, bookings: bookings.length, warnings };
+  return { id, year, bookings: bookings.length, warnings };
 }
 
 /**
@@ -336,13 +340,7 @@ export async function assertNoDatevOverlap(q: Db | Tx, filename: string, from: s
       to: sql<string>`${schema.archiveFiles.meta} ->> 'dateTo'`,
     })
     .from(schema.archiveFiles)
-    .where(
-      and(
-        eq(schema.archiveFiles.kind, "datev"),
-        sql`${schema.archiveFiles.meta} ->> 'dateFrom' <= ${to}`,
-        sql`${schema.archiveFiles.meta} ->> 'dateTo' >= ${from}`,
-      ),
-    )
+    .where(datevStackOverlap(from, to))
     .limit(1);
   if (overlap) {
     throw new ArchiveError(

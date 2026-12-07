@@ -1,19 +1,18 @@
 import {
   direktBuchungenFuerKonto,
-  direktKategorienFuerKonto,
   directBookingLabel,
   STEUER_POSTEN,
   STEUER_POSTEN_KEYS,
   DARLEHEN_TEILE,
   DARLEHEN_TEIL_KEYS,
   formatEuro,
-  kategorienMitKonto,
   STEUERARTEN,
   steuerartenFor,
   vorauswahlUmsatz,
 } from "@haben/core";
-import { loadCompany } from "../modules/stammdaten/index.ts";
+import { listGbrPartners, loadCompany } from "../modules/stammdaten/index.ts";
 import { storePayoutView } from "../modules/stores/index.ts";
+import { zuordnungAuswahl } from "./bank-zuordnung.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
@@ -25,14 +24,10 @@ import {
   allocateDirectDebitReturn,
   allocateSplit,
   allocationSchema,
-  BankError,
-  KontoWaehlenError,
   gemeldeteVoranmeldungen,
   createAccount,
   createProviderAccount,
   providerAccountSchema,
-  importStatementFile,
-  UnbekannteCsvError,
   listAccounts,
   hebePrivatAuf,
   markierePrivat,
@@ -69,7 +64,7 @@ import { klaerungView, resolveConflict, resolveConflictSchema } from "../modules
 import { abrufUndKarten, kontenAngaben } from "./bank-karten.ts";
 import { authMiddleware } from "../middleware.ts";
 import { today } from "../today.ts";
-import { UserError } from "../errors.ts";
+import { zeitraumFelder } from "../../lib/listen-zeitraum.ts";
 
 export const getBankOverview = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -82,14 +77,20 @@ export const getBankOverview = createServerFn({ method: "GET" })
       umsatz: z.uuid().optional(),
       sort: z.enum(UMSATZ_SORTIERFELDER).default("datum"),
       dir: z.enum(SORTIERRICHTUNGEN).default("ab"),
+      ...zeitraumFelder,
+      /** Nur Zugänge oder nur Abgänge (#2589) */
+      bewegung: z.enum(["zugang", "abgang"]).optional(),
+      /** Nur Umsätze mit offenem Duplikatsverdacht (#2589) */
+      dublette: z.literal(true).optional(),
     }),
   )
   .handler(async ({ data }) => {
-    const accounts = await listAccounts();
+    const suche = { text: data.suche, von: data.von, bis: data.bis, richtung: data.bewegung, dublette: data.dublette };
+    const [accounts, company] = await Promise.all([listAccounts(), loadCompany()]);
     // „Alle Konten“ erst ab zwei Konten; mit einem zeigt die Seite dieses
     const allAccounts = data.konto === "alle" && accounts.length > 1;
     const shown = allAccounts ? accounts : [accounts.find((a) => a.id === data.konto) ?? accounts[0]].filter((a) => a !== undefined);
-    const transactions = shown.length > 0 ? await umsatzauswahl(shown, data.filter, data.suche, { feld: data.sort, richtung: data.dir }) : [];
+    const transactions = shown.length > 0 ? await umsatzauswahl(shown, data.filter, suche, { feld: data.sort, richtung: data.dir }) : [];
     const dienstleister = new Set(accounts.filter((a) => a.purpose === "zahlungsdienstleister").map((a) => a.id));
     const selectedId = data.umsatz ?? vorauswahlUmsatz(transactions, dienstleister)?.id;
     const found = selectedId ? await transactionDetail(selectedId) : null;
@@ -99,6 +100,7 @@ export const getBankOverview = createServerFn({ method: "GET" })
     const excludeBlockedBy = account && !allAccounts ? await excludeBlocker(account.id) : null;
     return {
       accounts,
+      gbrPartners: company.rechtsform === "gbr" ? await listGbrPartners() : null,
       /** Monate mit abgegebener Voranmeldung: danach ist der Tag der Aufhebung vorbelegt (#782) */
       gemeldeteMonate: await gemeldeteVoranmeldungen(),
       accountId: allAccounts ? null : (account?.id ?? null),
@@ -110,7 +112,7 @@ export const getBankOverview = createServerFn({ method: "GET" })
       grenze: await listenGrenze(
         shown.map((a) => a.id),
         data.filter,
-        data.suche,
+        suche,
         transactions.length,
       ),
       detail: detail
@@ -122,20 +124,16 @@ export const getBankOverview = createServerFn({ method: "GET" })
             klaerung: await klaerungView(detail.transaction.id),
           }
         : null,
-      directKinds: await (async () => {
-        const { rechtsform } = await loadCompany();
-        // Auf einem privaten Konto entfallen vier Angebote (#873)
-        return direktBuchungenFuerKonto(rechtsform, account?.purpose ?? "geschaeft").map((value) => ({
-          value,
-          label: directBookingLabel(value, rechtsform),
-        }));
-      })(),
+      // Auf einem privaten Konto entfallen vier Angebote (#873)
+      directKinds: direktBuchungenFuerKonto(company.rechtsform, account?.purpose ?? "geschaeft").map((value) => ({
+        value,
+        label: directBookingLabel(value, company.rechtsform),
+      })),
       /** Steuerzahlung: Steuerarten der Rechtsform und Teile (Steuer, Zinsen, Zuschläge) */
-      steuerarten: steuerartenFor((await loadCompany()).rechtsform).map((value) => ({ value, label: STEUERARTEN[value] })),
+      steuerarten: steuerartenFor(company.rechtsform).map((value) => ({ value, label: STEUERARTEN[value] })),
       steuerPosten: STEUER_POSTEN_KEYS.map((value) => ({ value, label: STEUER_POSTEN[value] })),
-      /** Direkt buchen auf eine Kategorie: Einnahmen und die Ausgabekategorien, die ohne Beleg gehen (#324) */
-      kategorien: kategorienMitKonto(direktKategorienFuerKonto(account?.purpose ?? "geschaeft"), (await loadCompany()).kontenrahmen),
-      ...(({ kleinunternehmer, kontenrahmen }) => ({ kleinunternehmer, kontenrahmen }))(await loadCompany()),
+      ...(await zuordnungAuswahl(account?.purpose ?? "geschaeft")),
+      ...(({ kleinunternehmer, kontenrahmen }) => ({ kleinunternehmer, kontenrahmen }))(company),
       /** Darlehen mit Bestand und die Teile einer Rate */
       loans: (await listLoans()).map((l) => ({ value: l.id, label: `${l.name} · Bestand ${formatEuro(l.balance)}` })),
       loanParts: DARLEHEN_TEIL_KEYS.map((value) => ({ value, label: DARLEHEN_TEILE[value] })),
@@ -143,40 +141,6 @@ export const getBankOverview = createServerFn({ method: "GET" })
       /** Kontoabruf (Enable Banking, FinTS) und die Karten der Konten mit ihrem Stand (#1951) */
       ...(await abrufUndKarten(accounts)),
     };
-  });
-
-export const importStatements = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator((data: unknown) => {
-    if (!(data instanceof FormData)) throw new UserError("FormData erwartet");
-    const files = data.getAll("files").filter((f): f is File => f instanceof File);
-    if (files.length === 0) throw new UserError("Keine Datei ausgewählt.");
-    if (files.length > 50) throw new UserError("Höchstens 50 Dateien auf einmal.");
-    if (files.some((f) => f.size > 20 * 1024 * 1024)) throw new UserError("Eine Datei ist größer als 20 MB.");
-    const accountId = z
-      .uuid()
-      .nullable()
-      .parse(data.get("accountId") || null);
-    return { files, accountId };
-  })
-  .handler(async ({ data, context }) => {
-    const results = [];
-    for (const file of data.files) {
-      try {
-        const result = await importStatementFile(context.user.id, { bytes: new Uint8Array(await file.arrayBuffer()), filename: file.name }, data.accountId);
-        results.push({ filename: file.name, ...result });
-      } catch (error) {
-        if (!(error instanceof BankError)) throw error;
-        // zuordnen: Spalten einer unbekannten Bank zuordnen; kontoWaehlen: die Datei nennt kein Konto, das Haben findet
-        results.push({
-          filename: file.name,
-          error: error.message,
-          zuordnen: error instanceof UnbekannteCsvError,
-          kontoWaehlen: error instanceof KontoWaehlenError,
-        });
-      }
-    }
-    return results;
   });
 
 export const addBankAccount = createServerFn({ method: "POST" })

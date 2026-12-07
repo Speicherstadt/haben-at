@@ -1,13 +1,15 @@
-import { amountError, type OutgoingTaxDetails, parseEuro, type TaxTreatment } from "@haben/core";
+import { amountError, fixedRate, type OutgoingTaxDetails, parseEuro, type TaxTreatment } from "@haben/core";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { UmsatzgrenzeBestaetigung } from "../lib/kleinunternehmer.ts";
 import { adoptForeignInvoiceFn, readForeignInvoice } from "../server/functions/fremdrechnung.ts";
 import { EMPTY_DETAILS } from "./OutgoingTaxFields.tsx";
-import { ContactCombobox, savedAsChoice } from "./ContactCombobox.tsx";
+import { ContactCombobox, replaceContactChoice, savedAsChoice } from "./ContactCombobox.tsx";
+import type { SavedContact } from "./ContactForm.tsx";
 import { Field } from "./Field.tsx";
 import { FilePicker } from "./FilePicker.tsx";
 import { ForeignCancellationForm } from "./ForeignCancellationForm.tsx";
+import { ForeignInvoiceReferences, type ForeignReferences } from "./ForeignInvoiceReferences.tsx";
 import { FOREIGN, nurNetto, startZeilen, TaxSection, type TaxRow } from "./ForeignInvoiceTax.tsx";
 import { NewContactDialog } from "./NewContactDialog.tsx";
 import { UmsatzgrenzeDialog } from "./UmsatzgrenzeDialog.tsx";
@@ -24,9 +26,10 @@ export function ForeignInvoiceImport({
   vorgabe,
 }: {
   onClose: () => void;
-  /** Statt zur Rechnung zu springen: etwa zur nächsten wartenden Rechnung aus dem Postfach */
+  /** Statt zur Rechnung zu springen: etwa zur nächsten wartenden Rechnung unter „Zu übernehmen“ */
   onAdopted?: () => void;
-  vorgabe?: { file: File; data: Read; postfach: string };
+  /** Eine wartende Datei aus Postfach oder REST-API; `quelle` sagt, wie sie kam, etwa „Per E-Mail von Webshop“ */
+  vorgabe?: { file: File; data: Read; postfach: string; quelle: string };
 }) {
   const [read, setRead] = useState<{ file: File; data: Read } | null>(vorgabe ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +64,7 @@ export function ForeignInvoiceImport({
         )}
         {vorgabe ? (
           <p className="muted" style={{ margin: 0 }}>
-            Aus dem Postfach: <span className="mono small">{vorgabe.file.name}</span>
+            {vorgabe.quelle}: <span className="mono small">{vorgabe.file.name}</span>
           </p>
         ) : (
           <Field label="Original der Rechnung oder des Stornos (PDF, auch ZUGFeRD)">
@@ -167,6 +170,11 @@ function ForeignInvoiceForm({
   /** Nur der Leistungsort einer Auslandsleistung; null = ungeklärt, nie aus der Kundenanschrift vorbelegt */
   const [foreignPlace, setForeignPlace] = useState<OutgoingTaxDetails["foreignPlace"]>(null);
   const [rows, setRows] = useState<TaxRow[]>(() => startZeilen(p.taxes, initialTreatment));
+  const [referenzen, setReferenzen] = useState<ForeignReferences>({
+    buyerOrderReference: p.buyerOrderReference,
+    sellerOrderReference: p.sellerOrderReference,
+    paymentReference: p.paymentReference,
+  });
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -190,33 +198,29 @@ function ForeignInvoiceForm({
       serviceFrom: basics.serviceFrom || null,
       serviceTo: basics.serviceTo || null,
       taxes,
+      ...referenzen,
     });
   }
 
   return (
     <>
       <form onSubmit={(e) => void submit(e)} aria-label="Angaben zur Rechnung" style={{ display: "flex", flexDirection: "column" }}>
-        {(p.warnings.length > 0 || error) && (
-          <div className="form-section">
-            {p.warnings.map((w) => (
-              <div key={w} className="banner banner-warn" role="status">
-                {w}
-              </div>
-            ))}
-            {error && (
-              <div className="banner banner-danger" role="alert">
-                {error}
-              </div>
-            )}
-          </div>
-        )}
+        <FormMessages warnings={p.warnings} error={error} />
         <BasicsSection value={basics} onChange={setBasics} />
-        <CustomerSection proposal={p} customers={customers} contactId={contactId} onContactId={setContactId} onNewContact={setNewContactName} />
+        <CustomerSection
+          proposal={p}
+          customers={customers}
+          contactId={contactId}
+          onContactId={setContactId}
+          onNewContact={setNewContactName}
+          // Die Kunden lädt das Formular einmal; eine Änderung über den Stift kommt so ins Feld, ohne die Eingaben zu verlieren
+          onContactSaved={(saved) => setCustomers((list) => replaceContactChoice(list, saved, "kunde"))}
+        />
         <TaxSection
           treatment={treatment}
           onTreatment={(value) => {
             setTreatment(value);
-            if (value !== "regulaer") setRows(nurNetto);
+            if (fixedRate(value) === 0) setRows(nurNetto);
             // Wie im Rechnungseditor: Eine neue Behandlung braucht eine erneute Bestätigung des Leistungsorts
             setForeignPlace(null);
           }}
@@ -228,6 +232,7 @@ function ForeignInvoiceForm({
           rows={rows}
           onRows={setRows}
         />
+        <ForeignInvoiceReferences value={referenzen} onChange={setReferenzen} />
         <div className="actions form-footer">
           <button type="button" className="btn" onClick={onClose}>
             Abbrechen
@@ -262,6 +267,25 @@ function ForeignInvoiceForm({
   );
 }
 
+/** Hinweise aus dem Lesen der Datei und der Fehler beim Übernehmen über dem Formular */
+function FormMessages({ warnings, error }: { warnings: readonly string[]; error: string | null }) {
+  if (warnings.length === 0 && !error) return null;
+  return (
+    <div className="form-section">
+      {warnings.map((w) => (
+        <div key={w} className="banner banner-warn" role="status">
+          {w}
+        </div>
+      ))}
+      {error && (
+        <div className="banner banner-danger" role="alert">
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Kunde wählen oder anlegen; der Dialog „Neuer Kunde“ steht neben dem Formular (siehe ForeignInvoiceForm) */
 function CustomerSection({
   proposal,
@@ -269,6 +293,7 @@ function CustomerSection({
   contactId,
   onContactId,
   onNewContact,
+  onContactSaved,
 }: {
   proposal: Read["proposal"];
   customers: Read["customers"];
@@ -276,6 +301,7 @@ function CustomerSection({
   onContactId: (id: string) => void;
   /** Öffnet den Dialog mit diesem Namen als Vorgabe */
   onNewContact: (name: string) => void;
+  onContactSaved: (saved: SavedContact) => void;
 }) {
   return (
     <section className="form-section" aria-labelledby="fremdrechnung-kunde">
@@ -293,6 +319,7 @@ function CustomerSection({
             required
             onChoose={onContactId}
             onCreate={(name) => onNewContact(name || proposal.buyerName || "")}
+            onContactSaved={onContactSaved}
           />
         )}
       </Field>

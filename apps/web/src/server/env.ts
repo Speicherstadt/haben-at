@@ -1,7 +1,30 @@
 import { z } from "zod";
 import { parseOrigin } from "@haben/core";
+import { parseNetwork } from "@speicherstadt/auth-security/ip";
+import type { Betreiber } from "../lib/betreiber.ts";
 import { parseFirmen } from "../lib/firmen.ts";
 import { LOG_FORMATS, LOG_LEVELS } from "../lib/log-werte.ts";
+
+function gueltigesNetz(netz: string): boolean {
+  try {
+    parseNetwork(netz);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Adresse, die als Link auf der Seite steht (#949): nur https, ohne Zugangsdaten, da sie im Quelltext und in der Anmeldeseite jedem zu sehen ist */
+const httpsAdresse = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((adresse) => {
+    if (!URL.canParse(adresse)) return false;
+    const url = new URL(adresse);
+    return url.protocol === "https:" && !url.username && !url.password;
+  }, "nur https://-Adressen ohne Zugangsdaten")
+  .optional();
 
 const envSchema = z
   .object({
@@ -28,6 +51,15 @@ const envSchema = z
     BETTER_AUTH_URL: z.string().url(),
     /** Code für die Ersteinrichtung unter /setup; ohne ihn erzeugt Haben beim Start einen und schreibt ihn ins Log */
     HABEN_SETUP_CODE: z.union([z.literal(""), z.string().min(8)]).optional(),
+    /**
+     * Proxys, deren X-Forwarded-For für die Client-Adresse zählt (Rate-Limits), als Adressen oder Netze mit Komma; Standard:
+     * Loopback und private Netze, in denen Caddy aus compose.yml und den Quadlets oder ein Ingress läuft (client-ip.ts)
+     */
+    HABEN_TRUSTED_PROXIES: z
+      .string()
+      .optional()
+      .transform((wert) => (wert?.trim() ? wert.split(",").map((netz) => netz.trim()) : undefined))
+      .refine((netze) => !netze || netze.every(gueltigesNetz), "Adressen oder Netze wie 10.0.0.0/8, mit Komma getrennt"),
     /** 32 Byte, base64 – verschlüsselt die ELSTER-Zertifikatsdatei und die API-Schlüssel für Lexoffice und sevDesk */
     HABEN_ENCRYPTION_KEY: z.string().refine((value) => Buffer.from(value, "base64").length === 32, "muss 32 Byte (base64) sein"),
     /** Verzeichnis des entpackten ERiC-Pakets; fehlt es, sendet Haben nur simuliert */
@@ -97,11 +129,15 @@ const envSchema = z
     SEVDESK_API_URL: z.union([z.literal(""), z.string().url()]).optional(),
     /** Adresse der FastBill-API, nur zum Testen oder falls FastBill die Adresse ändert */
     FASTBILL_API_URL: z.union([z.literal(""), z.string().url()]).optional(),
+    /** Adresse der MOCO-API statt https://<subdomain>.mocoapp.com/api/v1, nur zum Testen */
+    MOCO_API_URL: z.union([z.literal(""), z.string().url()]).optional(),
     /** Automatischer Kontoabruf: Application ID und privater Schlüssel (PEM oder Pfad zur PEM-Datei) der Enable-Banking-Anwendung */
     ENABLE_BANKING_APP_ID: z.string().optional(),
     ENABLE_BANKING_KEY: z.string().optional(),
     ENABLE_BANKING_KEY_FILE: z.string().optional(),
     ENABLE_BANKING_API_URL: z.string().url().optional(),
+    /** Basis-URL der Vivid Business API (#1393), nur zum Testen oder falls Vivid die Adresse ändert */
+    VIVID_API_URL: z.union([z.literal(""), z.string().url()]).optional(),
     /**
      * Kontoabruf über FinTS (#654): eigene Registrierungsnummer des Produkts bei der Deutschen Kreditwirtschaft
      * (HKVVB Produktbezeichnung, an..25). Haben bringt keine mit; ohne sie bleibt FinTS aus.
@@ -122,6 +158,28 @@ const envSchema = z
     ETSY_AUTH_URL: z.string().url().optional(),
     /** Transaction Search von PayPal: nur im E2E-Durchlauf „paypal-abruf“ auf die nachgebaute API gesetzt, für Live und Sandbox */
     PAYPAL_API_URL: z.string().url().optional(),
+    EBAY_API_URL: z.string().url().optional(),
+    EBAY_TOKEN_URL: z.string().url().optional(),
+    EBAY_AUTH_URL: z.string().url().optional(),
+    /** Optionaler Kontolöschungs-Empfang: öffentliche URL, Prüf-Token und bestehender eBay-Zugang derselben App. */
+    EBAY_DELETION_URL: z
+      .string()
+      .url()
+      .refine((value) => {
+        const u = new URL(value);
+        return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash && u.pathname === "/api/eingang/ebay-kontoloeschung";
+      }, "öffentliche HTTPS-Adresse mit /api/eingang/ebay-kontoloeschung, ohne Query oder Zugangsdaten")
+      .optional(),
+    EBAY_DELETION_TOKEN: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{32,80}$/)
+      .optional(),
+    EBAY_DELETION_CONNECTION_ID: z.uuid().optional(),
+    /** Nur für den Erstaufbau: Challenge beantworten, noch keine Meldungen annehmen. */
+    EBAY_DELETION_SETUP: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
     /** Stripe-API: nur im E2E-Durchlauf „stripe-abruf“ auf die nachgebaute API gesetzt, sonst gilt https://api.stripe.com */
     STRIPE_API_URL: z.string().url().optional(),
     /** Selling Partner API von Amazon (#1947): nur im E2E-Durchlauf „amazon-abruf“ auf die nachgebaute API gesetzt, sonst https://sellingpartnerapi-eu.amazon.com */
@@ -135,6 +193,14 @@ const envSchema = z
       .string()
       .optional()
       .transform((value) => (value?.trim() ? (parseOrigin(value.trim()) ?? value) : undefined)),
+    /** Wer die Instanz für andere betreibt (#949): „Betrieben von <Name>“ unten in der Navigation und auf der Anmeldeseite; ohne die vier Variablen ändert sich nichts */
+    HABEN_BETREIBER_NAME: z.string().trim().min(1).max(80).optional(),
+    /** Wohin sich Nutzer bei Problemen wenden (Support nach § 7 ERiC-Lizenzvertrag); nur https */
+    HABEN_BETREIBER_SUPPORT_URL: httpsAdresse,
+    /** Impressum des Betreibers; nur https */
+    HABEN_BETREIBER_IMPRESSUM_URL: httpsAdresse,
+    /** Datenschutzerklärung des Betreibers; nur https */
+    HABEN_BETREIBER_DATENSCHUTZ_URL: httpsAdresse,
   })
   // Unvollständig eingerichteter Dienst: lieber nicht starten als stillschweigend einen anderen Anbieter nehmen
   .superRefine((value, ctx) => {
@@ -235,4 +301,19 @@ export function env(): Env {
     ),
   );
   return cached;
+}
+
+/**
+ * Die Betreiber-Angaben (#949) aus HABEN_BETREIBER_*, `null`, solange keine gesetzt ist. Sie gehen auch ohne Anmeldung an den
+ * Browser (Anmeldeseite): Deshalb nur diese vier Werte, nie das Objekt aus `env()`.
+ */
+export function betreiberAngaben(): Betreiber | null {
+  const e = env();
+  const angaben: Betreiber = {
+    name: e.HABEN_BETREIBER_NAME ?? null,
+    supportUrl: e.HABEN_BETREIBER_SUPPORT_URL ?? null,
+    impressumUrl: e.HABEN_BETREIBER_IMPRESSUM_URL ?? null,
+    datenschutzUrl: e.HABEN_BETREIBER_DATENSCHUTZ_URL ?? null,
+  };
+  return Object.values(angaben).some((wert) => wert !== null) ? angaben : null;
 }

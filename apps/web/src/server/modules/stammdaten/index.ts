@@ -49,6 +49,7 @@ export {
   setArchiveSearch,
   setLiquiditaetLohn,
   setMindestbestand,
+  setTageskurs,
   versteuerungForYear,
   type Company,
   type CompanyInput,
@@ -76,6 +77,7 @@ export {
   createContact,
   findContactsByUstId,
   getContact,
+  contactsLastUsed,
   listContactChoices,
   listContacts,
   setContactArchived,
@@ -103,6 +105,18 @@ export {
 } from "./exchange-rates.ts";
 export { AccentColorError, loadDesign, loadLetterhead, lockFooter, saveAccentColor, saveDesign } from "./letterhead.ts";
 export { loadLogo, logoInfo, MAX_LOGO_BYTES, removeLogo, saveLogo } from "./logo.ts";
+export {
+  type CustomFont,
+  fontsForRender,
+  layoutsNeedingFonts,
+  listFonts,
+  MAX_FONT_BYTES,
+  MAX_FONTS,
+  putFont,
+  removeAllFonts,
+  removeFont,
+  saveFont,
+} from "./schriften.ts";
 export {
   loadNavMark,
   NavMarkError,
@@ -137,7 +151,8 @@ export {
 } from "./layouts.ts";
 export { layoutOverview, layoutSource, listLayouts } from "./layout-liste.ts";
 export { CustomerNumberError, customerNumbering, saveCustomerNumbering } from "./customer-numbers.ts";
-export { personenkontoKey, vergibPersonenkonten } from "./personenkonten-vergabe.ts";
+export { personenkontoBelegtVon, personenkontoKey, personenkontoKontakt, vergibPersonenkonten } from "./personenkonten-vergabe.ts";
+export { lockLedgerAccounts, reservedLedgerAccount, reserveLedgerAccounts } from "./reserved-ledger-accounts.ts";
 export { PlanTemplateError, planTemplatesProblem, savePlanTemplates } from "./plan-templates.ts";
 export {
   addMandateFile,
@@ -185,6 +200,12 @@ export {
   type ContactPerson,
   type ContactPersonInput,
 } from "./contact-persons.ts";
+export {
+  deliveryAddressSchema,
+  lieferanschriftenSchema,
+  setLieferanschriften,
+  type Lieferanschrift,
+} from "./lieferanschriften.ts";
 export { saveTaxpayer, taxpayerSchema } from "./taxpayer.ts";
 export {
   createTextBlock,
@@ -209,3 +230,13 @@ export {
   alteStandardEinleitungen,
 } from "./uebernahme.ts";
 export { gestaltungUebernehmen } from "./uebernahme-gestaltung.ts";
+export {
+  gbrPartnerForPosting,
+  gbrPartnerNumberSchema,
+  gbrPartnerSchema,
+  gbrSharesSchema,
+  gleicheTeileFestschreiben,
+  listGbrPartners,
+  saveGbrPartner,
+  saveGbrShares,
+} from "./gbr.ts";
