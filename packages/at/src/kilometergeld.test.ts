@@ -41,6 +41,8 @@ describe("Kilometergeld Österreich (#14)", () => {
 
   it("rundet auf Cent und zahlt für keine Strecke nichts", () => {
     expect(kilometergeld(12.3, "2025-08-01", "motorrad")).toBe(308);
+    // 2,3 km × 0,25 € = 0,575 €, kaufmännisch 0,58 €; als Gleitkommazahl wäre es 57,4999…
+    expect(kilometergeld(2.3, "2025-07-01", "motorrad")).toBe(58);
     expect(kilometergeld(0, "2025-08-01", "pkw")).toBe(0);
     expect(kilometergeld(-5, "2025-08-01", "pkw")).toBe(0);
   });
