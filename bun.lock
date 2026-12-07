@@ -87,9 +87,6 @@
       "dependencies": {
         "@haben/core": "workspace:*",
       },
-      "devDependencies": {
-        "@types/node": "^26.0.0",
-      },
     },
     "packages/core": {
       "name": "@haben/core",
