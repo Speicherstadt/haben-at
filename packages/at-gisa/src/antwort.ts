@@ -107,7 +107,10 @@ export function leseAntwort(xml: string): GelesenerInhalt {
   }
   const body = knoten(knoten(dokument?.Envelope)?.Body);
   const response = body && knoten(Object.values(body)[0]);
-  const result = response && knoten(Object.values(response)[0]);
+  // Ohne Inhalt kommt das Ergebnis als leeres Element: Returncode OK und eine fehlende GewerbeListe schreibt GISA nicht
+  // (WSDL: EmitDefaultValue="false")
+  const inhalt = response && Object.values(response)[0];
+  const result = inhalt === "" ? {} : knoten(inhalt);
   if (!result) return { art: "unlesbar" };
 
   // Fehler: Returncode ERROR (technische Dokumentation V2) oder eine Meldung der Art „Fehler“ (WSDL: Fehler, Warning,
