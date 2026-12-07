@@ -1,0 +1,8 @@
+# Haben AT: Volumes für node_modules der eigenen Pakete (compose.yml von Haben hat nur seine)
+services:
+  app:
+    volumes:
+      - node_modules_at:/app/packages/at/node_modules
+
+volumes:
+  node_modules_at:
