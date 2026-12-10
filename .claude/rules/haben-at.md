@@ -4,7 +4,7 @@ Dieses Repository ist Haben AT, die österreichische Fassung von [Haben](https:/
 
 ## Grundsatz: nur eigene Pakete
 
-Haben AT unterscheidet sich von Haben nur durch eigene österreichische Pakete und eigene neue Dateien. Alles andere ist der Stand von Haben und kommt per Merge aus `Speicherstadt/haben`. So läuft jeder Merge von Haben ohne Konflikte.
+Haben AT unterscheidet sich von Haben nur durch eigene österreichische Pakete und eigene neue Dateien. Alles andere ist der Stand von Haben und kommt per Merge aus `Speicherstadt/haben`. So läuft jeder Merge von Haben ohne Konflikte; die einzige Ausnahme steht unter [Erst im Fork](#erst-im-fork).
 
 Erlaubt sind nur diese Abweichungen von Haben:
 
@@ -13,8 +13,9 @@ Erlaubt sind nur diese Abweichungen von Haben:
 - diese Datei und die Warnung oben in `README.md`
 - in `bun.lock` die Einträge der Pakete `packages/at*`
 - `compose.override.yml`: die Volumes für `node_modules` der Pakete `packages/at*` im Dev-Container
+- vorläufig die Dateien in `.github/at-abweichungen.txt` und die Liste selbst ([Erst im Fork](#erst-im-fork))
 
-Muss eine Änderung eine andere Datei anfassen (Code, Doku, Skill, `CLAUDE.md`, `AGENTS.md`, Migration oder Konfiguration von Haben), fehlt in Haben eine Nahtstelle: eine Stelle, an der Haben das Deutsche hinter eine Schnittstelle legt, die ein österreichisches Paket ebenso erfüllen kann. Typisch sind das Einbinden eines Länderpakets, Steuerland, Kontenrahmen, Übermittlung, ein weiteres Rechnungsformat, Felder an Kontakt oder Beleg sowie Tabellen und Migrationen eines Pakets. Nicht im Fork um die deutsche Stelle herumbauen und nichts „vorläufig“ hier ändern. Ein Fehler im gemeinsamen Teil wird ebenfalls in Haben behoben.
+Muss eine Änderung eine andere Datei anfassen (Code, Doku, Skill, `CLAUDE.md`, `AGENTS.md`, Migration oder Konfiguration von Haben), fehlt in Haben eine Nahtstelle: eine Stelle, an der Haben das Deutsche hinter eine Schnittstelle legt, die ein österreichisches Paket ebenso erfüllen kann. Typisch sind das Einbinden eines Länderpakets, Steuerland, Kontenrahmen, Übermittlung, ein weiteres Rechnungsformat, Felder an Kontakt oder Beleg sowie Tabellen und Migrationen eines Pakets. Nicht im Fork um die deutsche Stelle herumbauen; vorläufig hier ändern nur nach [Erst im Fork](#erst-im-fork). Ein Fehler im gemeinsamen Teil wird ebenfalls in Haben behoben.
 
 ## Abweichungen prüfen
 
@@ -23,21 +24,34 @@ Vor dem Bauen überlegen, welche Dateien die Änderung braucht; vor jedem Push u
 ```sh
 git fetch -q https://github.com/Speicherstadt/haben main
 git diff --name-only "$(git merge-base FETCH_HEAD HEAD)" HEAD \
-  | grep -vE '^(packages/at(-[^/]+)?/|\.github/workflows/at-[^/]+$|\.claude/rules/haben-at\.md$|compose\.override\.yml$|README\.md$|bun\.lock$)'
+  | grep -vE '^(packages/at(-[^/]+)?/|\.github/workflows/at-[^/]+$|\.github/at-abweichungen\.txt$|\.claude/rules/haben-at\.md$|compose\.override\.yml$|README\.md$|bun\.lock$)' \
+  | grep -vxFf <(grep -vE '^(#|$)' .github/at-abweichungen.txt | cut -d' ' -f1)
 ```
 
-Keine Ausgabe: in Ordnung (bei `README.md` nur die Warnung oben, bei `bun.lock` nur die Einträge der AT-Pakete). Dieselbe Prüfung läuft bei jedem Pull Request als Workflow `.github/workflows/at-abweichungen.yml`; ändert sich die Liste, beide zusammen ändern. Jede Zeile ist eine Datei von Haben, die der Fork ändert: im Review ein Befund, bei der eigenen Arbeit die Änderung zurücknehmen und die Nahtstelle in Haben bauen.
+Keine Ausgabe: in Ordnung (bei `README.md` nur die Warnung oben, bei `bun.lock` nur die Einträge der AT-Pakete). Dieselbe Prüfung läuft bei jedem Pull Request als Workflow `.github/workflows/at-abweichungen.yml`; ändert sich die Liste, beide zusammen ändern. Jede Zeile ist eine Datei von Haben, die der Fork ändert, ohne dass sie in der Liste steht: im Review ein Befund, bei der eigenen Arbeit die Änderung zurücknehmen und die Nahtstelle in Haben bauen oder sie nach [Erst im Fork](#erst-im-fork) eintragen.
 
 ## Merge von Haben
 
 Den Merge macht der Workflow `.github/workflows/at-haben-abgleich.yml`: täglich und auf Knopfdruck, immer im Branch `haben-abgleich` mit einem einzigen offenen Pull Request, der mit jedem Lauf mitwächst. Ihn nur als Merge-Commit mergen, nie per Squash oder Rebase; sonst merged der nächste Abgleich dieselben Commits von Haben noch einmal. Löst er einen Konflikt nicht selbst, wird der Lauf rot; dann den Merge von Hand wie hier beschrieben im Branch `haben-abgleich` machen und dafür einen Pull Request öffnen, sonst ersetzt ihn der nächste Lauf.
 
-Konflikte gibt es nur in den zwei Dateien, die auch Haben hat; alles andere ist neu im Fork:
+Konflikte gibt es nur in Dateien, die auch Haben hat; alles andere ist neu im Fork:
 
 - `README.md`: die Fassung von Haben nehmen und die Warnung oben behalten.
 - `bun.lock`: die Fassung von Haben nehmen, `bun install` laufen lassen, das Ergebnis committen.
+- Dateien aus `.github/at-abweichungen.txt`: die Änderung aus Haben übernehmen und die österreichischen Zweige wieder einsetzen. Danach müssen die Tests von Haben und von `packages/at*` grün sein. Hat ein Agent den Konflikt gelöst, prüft ein Mensch die gelösten Stellen vor dem Merge.
 
 Danach die Prüfung oben laufen lassen.
+
+## Erst im Fork
+
+Wie eine Nahtstelle aussehen muss, zeigt sich oft erst an einer laufenden österreichischen Umsetzung. Dann darf Haben AT Dateien von Haben zuerst selbst ändern und die Nahtstelle danach aus dem echten Diff ableiten:
+
+- Für das Thema gibt es ein Issue in `Speicherstadt/haben`, das der Maintainer von Haben kennt.
+- Jede geänderte Datei von Haben steht mit diesem Issue in `.github/at-abweichungen.txt`.
+- In den Dateien von Haben nur Zweige ergänzen (etwa abhängig von `land`), den deutschen Weg nicht umschreiben.
+- Die Tests von Haben bleiben unverändert grün; kein Test von Haben wird angepasst, damit ein Merge durchgeht. Jede österreichische Abweichung hat eigene Tests unter `packages/at*`.
+
+Läuft ein Thema im Fork, kommt die Nahtstelle in kleinen Schritten nach Haben ([Nahtstelle in Haben bauen](#nahtstelle-in-haben-bauen)); danach wandert der österreichische Teil nach `packages/at*`, und die Zeilen fliegen aus der Liste. Was sich nicht sinnvoll verallgemeinern lässt, bleibt bewusst im Fork und behält seine Zeile mit Begründung.
 
 ## Nahtstelle in Haben bauen
 
