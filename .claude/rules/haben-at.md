@@ -4,7 +4,7 @@ Dieses Repository ist Haben AT, die österreichische Fassung von [Haben](https:/
 
 ## Grundsatz: nur eigene Pakete
 
-Haben AT unterscheidet sich von Haben nur durch eigene österreichische Pakete und eigene neue Dateien. Alles andere ist der Stand von Haben und kommt per Merge aus `Speicherstadt/haben`. So läuft jeder Merge von Haben ohne Konflikte; die einzige Ausnahme steht unter [Erst im Fork](#erst-im-fork).
+Ziel ist, dass sich Haben AT von Haben nur durch eigene österreichische Pakete und eigene neue Dateien unterscheidet. Alles andere ist der Stand von Haben und kommt per Merge aus `Speicherstadt/haben`, dann läuft jeder Merge ohne Konflikte. Der Weg dahin führt über den Fork: Braucht etwas Österreichisches eine Datei von Haben, entsteht es zuerst hier ([Erst im Fork](#erst-im-fork)). Nahtstellen in Haben kommen erst danach, abgeleitet aus dem, was im Fork läuft. In Haben kommt nie österreichische Steuerlogik, nur die Stelle, an der Haben das Land fragt.
 
 Erlaubt sind nur diese Abweichungen von Haben:
 
@@ -15,7 +15,7 @@ Erlaubt sind nur diese Abweichungen von Haben:
 - `compose.override.yml`: die Volumes für `node_modules` der Pakete `packages/at*` im Dev-Container
 - vorläufig die Dateien in `.github/at-abweichungen.txt` und die Liste selbst ([Erst im Fork](#erst-im-fork))
 
-Muss eine Änderung eine andere Datei anfassen (Code, Doku, Skill, `CLAUDE.md`, `AGENTS.md`, Migration oder Konfiguration von Haben), fehlt in Haben eine Nahtstelle: eine Stelle, an der Haben das Deutsche hinter eine Schnittstelle legt, die ein österreichisches Paket ebenso erfüllen kann. Typisch sind das Einbinden eines Länderpakets, Steuerland, Kontenrahmen, Übermittlung, ein weiteres Rechnungsformat, Felder an Kontakt oder Beleg sowie Tabellen und Migrationen eines Pakets. Nicht im Fork um die deutsche Stelle herumbauen; vorläufig hier ändern nur nach [Erst im Fork](#erst-im-fork). Ein Fehler im gemeinsamen Teil wird ebenfalls in Haben behoben.
+Muss eine Änderung eine andere Datei anfassen (Code, Doku, Skill, `CLAUDE.md`, `AGENTS.md`, Migration oder Konfiguration von Haben), fehlt in Haben noch eine Nahtstelle: eine Stelle, an der Haben das Deutsche hinter eine Schnittstelle legt, die ein österreichisches Paket ebenso erfüllen kann. Typisch sind das Einbinden eines Länderpakets, Steuerland, Kontenrahmen, Übermittlung, ein weiteres Rechnungsformat, Felder an Kontakt oder Beleg sowie Tabellen und Migrationen eines Pakets. Dann die Datei hier ändern nach [Erst im Fork](#erst-im-fork); die Nahtstelle in Haben folgt später. Ein Fehler im gemeinsamen Teil wird in Haben behoben.
 
 ## Abweichungen prüfen
 
@@ -28,7 +28,7 @@ git diff --name-only "$(git merge-base FETCH_HEAD HEAD)" HEAD \
   | grep -vxFf <(grep -vE '^(#|$)' .github/at-abweichungen.txt | cut -d' ' -f1)
 ```
 
-Keine Ausgabe: in Ordnung (bei `README.md` nur die Warnung oben, bei `bun.lock` nur die Einträge der AT-Pakete). Dieselbe Prüfung läuft bei jedem Pull Request als Workflow `.github/workflows/at-abweichungen.yml`; ändert sich die Liste, beide zusammen ändern. Jede Zeile ist eine Datei von Haben, die der Fork ändert, ohne dass sie in der Liste steht: im Review ein Befund, bei der eigenen Arbeit die Änderung zurücknehmen und die Nahtstelle in Haben bauen oder sie nach [Erst im Fork](#erst-im-fork) eintragen.
+Keine Ausgabe: in Ordnung (bei `README.md` nur die Warnung oben, bei `bun.lock` nur die Einträge der AT-Pakete). Dieselbe Prüfung läuft bei jedem Pull Request als Workflow `.github/workflows/at-abweichungen.yml`; ändert sich die Liste, beide zusammen ändern. Jede Zeile ist eine Datei von Haben, die der Fork ändert, ohne dass sie in der Liste steht: im Review ein Befund, bei der eigenen Arbeit die Datei nach [Erst im Fork](#erst-im-fork) in die Liste eintragen oder die Änderung zurücknehmen.
 
 ## Merge von Haben
 
@@ -44,18 +44,21 @@ Danach die Prüfung oben laufen lassen.
 
 ## Erst im Fork
 
-Wie eine Nahtstelle aussehen muss, zeigt sich oft erst an einer laufenden österreichischen Umsetzung. Dann darf Haben AT Dateien von Haben zuerst selbst ändern und die Nahtstelle danach aus dem echten Diff ableiten:
+Das ist der Regelfall für alles Österreichische, das eine Datei von Haben braucht. Wie eine Nahtstelle aussehen muss, zeigt sich erst an einer laufenden österreichischen Umsetzung; deshalb ändert Haben AT Dateien von Haben zuerst selbst und leitet die Nahtstelle später aus dem echten Diff ab:
 
-- Für das Thema gibt es ein Issue in `Speicherstadt/haben`, das der Maintainer von Haben kennt.
+- Für das Thema gibt es ein Issue in `Speicherstadt/haben-at`.
 - Jede geänderte Datei von Haben steht mit diesem Issue in `.github/at-abweichungen.txt`.
-- In den Dateien von Haben nur Zweige ergänzen (etwa abhängig von `land`), den deutschen Weg nicht umschreiben.
-- Die Tests von Haben bleiben unverändert grün; kein Test von Haben wird angepasst, damit ein Merge durchgeht. Jede österreichische Abweichung hat eigene Tests unter `packages/at*`.
+- In den Dateien von Haben nur Zweige ergänzen, den deutschen Weg nicht umschreiben. Die österreichischen Regeln, Sätze und Werte liegen in `packages/at*`; der Zweig ruft sie nur auf.
+- Die Zweige hängen an `land`. `apps/web/src/lib/land.ts` liefert ohne Einstellung `LAND_DE` und nur mit der Einstellung für Österreich das österreichische Land; die Einstellung muss auch im Browser ankommen. So laufen die Tests von Haben weiter mit dem deutschen Land.
+- Die Tests von Haben bleiben unverändert grün; kein Test von Haben wird angepasst, damit ein Merge durchgeht. Jede österreichische Abweichung hat eigene Tests unter `packages/at*`, die mit dem österreichischen Land laufen.
 
-Läuft ein Thema im Fork, kommt die Nahtstelle in kleinen Schritten nach Haben ([Nahtstelle in Haben bauen](#nahtstelle-in-haben-bauen)); danach wandert der österreichische Teil nach `packages/at*`, und die Zeilen fliegen aus der Liste. Was sich nicht sinnvoll verallgemeinern lässt, bleibt bewusst im Fork und behält seine Zeile mit Begründung.
+Laufen mehrere Themen im Fork, zeigt die Liste, welche Stellen von Haben das Land fragen müssen. Daraus kommen Nahtstellen in kleinen Schritten nach Haben ([Nahtstelle in Haben bauen](#nahtstelle-in-haben-bauen)); danach wandert der österreichische Teil nach `packages/at*`, und die Zeilen fliegen aus der Liste. Was sich nicht sinnvoll verallgemeinern lässt, bleibt bewusst im Fork und behält seine Zeile mit Begründung.
 
 ## Nahtstelle in Haben bauen
 
-1. Issue in `Speicherstadt/haben` nach dem Skill `issue-schreiben`: welches Issue in Haben AT es braucht (Link), Skizze der Schnittstelle (TypeScript-Typ, Paket oder Modul), wie die deutsche Umsetzung dahinter wandert, was ein österreichisches Paket liefert. Bedingung: für deutsche Nutzer ändert sich nichts, bestehende Tests bleiben unverändert grün. Issues nur anlegen, wenn die Person, für die du arbeitest, das will; vor dem Bauen auf die Rückmeldung des Maintainers von Haben warten.
+Erst wenn das Thema im Fork läuft und seine Zeilen in `.github/at-abweichungen.txt` zeigen, was Haben fragen muss:
+
+1. Issue in `Speicherstadt/haben` nach dem Skill `issue-schreiben`: welches Issue in Haben AT es braucht (Link), welche Zeilen der Liste es ersetzt, Skizze der Schnittstelle (TypeScript-Typ, Paket oder Modul), wie die deutsche Umsetzung dahinter wandert, was ein österreichisches Paket liefert. Bedingung: für deutsche Nutzer ändert sich nichts, bestehende Tests bleiben unverändert grün, und die Nahtstelle enthält keine österreichische Steuerlogik. Issues nur anlegen, wenn die Person, für die du arbeitest, das will; vor dem Bauen auf die Rückmeldung des Maintainers von Haben warten.
 2. In einem Clone von `Speicherstadt/haben`, nicht hier (in einer Cloud-Session mit `add_repo`): die deutsche Umsetzung als eigenes Modul oder Paket hinter die Schnittstelle legen, ohne ihr Verhalten zu ändern. Je Nahtstelle ein kleiner Pull Request nach den Skills `beitrag` und `checks`. Das Einbinden gehört dazu: Haben wählt die Umsetzung über eine Einstellung oder ein Register, sodass Haben AT nur sein Paket und einen Konfigurationswert ergänzt.
 3. Nach dem Merge in Haben holt der Maintainer von Haben AT den Stand mit einem Merge (`git fetch upstream && git merge upstream/main`), nie mit Rebase oder Squash. Erst dann entsteht die österreichische Umsetzung unter `packages/at*`, mit eigenen Tests für die österreichischen Regeln.
 

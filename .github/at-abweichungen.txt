@@ -1,3 +1,3 @@
 # Dateien von Haben, die Haben AT vorläufig selbst ändert (.claude/rules/haben-at.md, Abschnitt „Erst im Fork“).
-# Eine Zeile je Datei: Pfad, Leerzeichen, Issue in Haben, bei Bedarf eine kurze Begründung.
-# Beispiel: packages/core/src/posting.ts Speicherstadt/haben#2808
+# Eine Zeile je Datei: Pfad, Leerzeichen, Issue in Haben AT, bei Bedarf eine kurze Begründung.
+# Beispiel: apps/web/src/lib/land.ts Speicherstadt/haben-at#46

@@ -1,6 +1,6 @@
 # Haben AT unterscheidet sich von Haben nur durch eigene Pakete und eigene neue Dateien (.claude/rules/haben-at.md).
 # Prüft je Pull Request, welche Dateien vom Stand in Haben abweichen, und schlägt bei jeder fehl, die nicht erlaubt
-# ist und nicht in .github/at-abweichungen.txt steht: Dort fehlt eine Nahtstelle in Haben. Dieselbe Liste wie in
+# ist und nicht in .github/at-abweichungen.txt steht (Abschnitt „Erst im Fork“). Dieselbe Liste wie in
 # .claude/rules/haben-at.md, beide zusammen ändern.
 name: AT-Abweichungen
 
@@ -29,7 +29,7 @@ jobs:
             | grep -vE '^(packages/at(-[^/]+)?/|\.github/workflows/at-[^/]+$|\.github/at-abweichungen\.txt$|\.claude/rules/haben-at\.md$|compose\.override\.yml$|README\.md$|bun\.lock$)' \
             | grep -vxFf <(grep -vE '^(#|$)' .github/at-abweichungen.txt | cut -d' ' -f1) || true)
           if [ -n "$abweichungen" ]; then
-            echo "Diese Dateien von Haben ändert Haben AT, ohne dass sie in .github/at-abweichungen.txt stehen; dafür fehlt eine Nahtstelle in Haben (.claude/rules/haben-at.md):"
+            echo "Diese Dateien von Haben ändert Haben AT, ohne dass sie in .github/at-abweichungen.txt stehen; eintragen nach „Erst im Fork“ (.claude/rules/haben-at.md):"
             echo "$abweichungen" | while read -r datei; do echo "::error file=$datei::Datei von Haben geändert: $datei"; done
             exit 1
           fi
