@@ -1,4 +1,5 @@
 import { istKalenderdatum } from "./kilometergeld.ts";
+import { steuersaetzeAmAT } from "./steuersaetze.ts";
 
 /*
  * Wann bei Sollbesteuerung die Umsatzsteuer einer gewöhnlichen inländischen Leistung entsteht (#38), nach § 19 Abs. 2 Z 1
@@ -21,10 +22,12 @@ function folgemonat(monat: string): string {
  * Monat (JJJJ-MM), in dem bei Sollbesteuerung die Steuer entsteht: der Leistungsmonat, oder der Folgemonat, wenn die
  * Rechnung erst nach dessen Ende ausgestellt ist. Mehr als einen Monat verschiebt sich nichts, auch wenn die Rechnung noch
  * später oder gar nicht kommt; ohne Rechnung (null) ist es deshalb der Folgemonat, solange im Leistungsmonat keine mehr
- * kommt. So fällt eine noch nicht fakturierte Leistung nicht heraus. Null bei ungültigem Datum.
+ * kommt. Ein solches Ergebnis ist vorläufig und darf nicht festgeschrieben werden, solange der Leistungsmonat läuft.
+ * Bei einer Leistung über einen Zeitraum ist `leistungsdatum` deren Ende, der Tag der Ausführung.
+ * Null bei ungültigem Datum und vor 2025, wie bei den Steuersätzen (#36).
  */
 export function sollMonatAT(leistungsdatum: string, rechnungsdatum: string | null): string | null {
-  if (!istKalenderdatum(leistungsdatum) || (rechnungsdatum !== null && !istKalenderdatum(rechnungsdatum))) return null;
+  if (!steuersaetzeAmAT(leistungsdatum) || (rechnungsdatum !== null && !istKalenderdatum(rechnungsdatum))) return null;
   const leistungsmonat = monatVon(leistungsdatum);
   const spaet = rechnungsdatum === null || monatVon(rechnungsdatum) > leistungsmonat;
   return spaet ? folgemonat(leistungsmonat) : leistungsmonat;
