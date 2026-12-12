@@ -40,26 +40,30 @@ const SUCHE_STANDARD: [string, boolean][] = [
 ];
 
 export function gisaClient({ apikey, fetch = globalThis.fetch, timeoutMs = 10_000 }: GisaClientOptionen): GisaClient {
-  async function rufe<T>(
-    methode: GisaMethode,
-    felder: [string, string | boolean | undefined][],
-    erwartet: (gelesen: GelesenerInhalt) => T | null,
-  ): Promise<GisaAntwort<T>> {
-    let antwort: Response;
-    let roh: string;
+  async function sende(methode: GisaMethode, felder: [string, string | boolean | undefined][]): Promise<{ antwort: Response; roh: string } | null> {
     try {
-      antwort = await fetch(GISA_URL, {
+      const antwort = await fetch(GISA_URL, {
         method: "POST",
         headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: `"${soapAction(methode)}"` },
         body: soapAnfrage(methode, apikey, felder),
         signal: AbortSignal.timeout(timeoutMs),
       });
       // Auch das Lesen der Antwort kann an der Zeitgrenze oder einem Abbruch der Verbindung scheitern
-      roh = await antwort.text();
+      return { antwort, roh: await antwort.text() };
     } catch {
       // Die Fehlermeldung von fetch wird nicht weitergegeben: Sie könnte Teile der Anfrage samt API-Key enthalten
-      return { art: "fehler", grund: "GISA ist nicht erreichbar.", roh: null };
+      return null;
     }
+  }
+
+  async function rufe<T>(
+    methode: GisaMethode,
+    felder: [string, string | boolean | undefined][],
+    erwartet: (gelesen: GelesenerInhalt) => T | null,
+  ): Promise<GisaAntwort<T>> {
+    const empfangen = await sende(methode, felder);
+    if (!empfangen) return { art: "fehler", grund: "GISA ist nicht erreichbar.", roh: null };
+    const { antwort, roh } = empfangen;
     if (!antwort.ok) return { art: "fehler", grund: `GISA antwortet mit HTTP ${antwort.status}.`, roh };
     const gelesen = leseAntwort(roh);
     if (gelesen.art === "meldung") return { art: "meldung", meldung: gelesen.meldung, roh };

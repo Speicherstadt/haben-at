@@ -103,15 +103,19 @@ function istNil(xml: string, element: string): boolean {
   return new RegExp(`<(?:[\\w.-]+:)?${name}\\s[^>]*\\bnil\\s*=\\s*["'](?:true|1)["']`).test(xml);
 }
 
+function parseDokument(xml: string): Knoten | undefined {
+  try {
+    return knoten(parser.parse(xml));
+  } catch {
+    return undefined;
+  }
+}
+
 /** Liest das Ergebnis einer Methode aus dem SOAP-Umschlag; Fehler meldet GISA mit HTTP 200 und einer Meldung */
 export function leseAntwort(xml: string): GelesenerInhalt {
-  let dokument: Knoten | undefined;
-  try {
-    dokument = knoten(parser.parse(xml));
-  } catch {
-    return { art: "unlesbar" };
-  }
-  const body = knoten(knoten(dokument?.Envelope)?.Body);
+  const dokument = parseDokument(xml);
+  if (!dokument) return { art: "unlesbar" };
+  const body = knoten(knoten(dokument.Envelope)?.Body);
   const response = body && knoten(Object.values(body)[0]);
   // Ohne Inhalt kommt das Ergebnis als leeres Element: Returncode OK und eine fehlende GewerbeListe schreibt GISA nicht
   // (WSDL: EmitDefaultValue="false"). Ein nil-Ergebnis (WSDL: nillable="true") ist dagegen keine Antwort.
