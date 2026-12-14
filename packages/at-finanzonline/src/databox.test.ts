@@ -26,8 +26,15 @@ describe("Zeitfenster der DataBox (haben-at#17)", () => {
   });
 
   it("höchstens 31 Tage zurück, sonst Fehler statt still gekürzt (wie rc -5)", () => {
-    expect(zeitfenster({ von: tageZurueck(31), bis: tageZurueck(30) }, JETZT)).toMatchObject({ art: "abschnitte" });
-    expect(zeitfenster({ von: new Date(tageZurueck(31).getTime() - 1000), bis: JETZT }, JETZT)).toMatchObject({ art: "fehler", rc: -5 });
+    const PUFFER = 5 * 60_000;
+    expect(zeitfenster({ von: new Date(tageZurueck(31).getTime() + PUFFER), bis: tageZurueck(30) }, JETZT)).toMatchObject({ art: "abschnitte" });
+    expect(zeitfenster({ von: new Date(tageZurueck(31).getTime() - 1000), bis: JETZT }, JETZT)).toMatchObject({ art: "fehler" });
+  });
+
+  it("lässt an der 31-Tage-Grenze 5 Minuten Puffer: FinanzOnline prüft mit seiner eigenen, späteren Uhr", () => {
+    // Gesendet wird ohne Millisekunden, und bis der Request ankommt, ist die Uhr des Servers weiter
+    expect(zeitfenster({ von: tageZurueck(31), bis: tageZurueck(30) }, JETZT)).toMatchObject({ art: "fehler" });
+    expect(zeitfenster({ von: new Date(tageZurueck(31).getTime() + 4 * 60_000), bis: tageZurueck(30) }, JETZT)).toMatchObject({ art: "fehler" });
   });
 
   it("teilt 31 Tage in lückenlose Abschnitte unter 7 Tagen", () => {
