@@ -31,6 +31,13 @@ describe("PIN (haben-at#17: nie loggen, auch nicht im Request-Dump)", () => {
     expect(JSON.parse(JSON.stringify(z))).toEqual({ tid: "T00000000001", benid: "WEBSERV01", herstellerid: "ATU00000000" });
   });
 
+  it("ein Zugang entsteht nur über fonZugang(), nicht als einfaches Objekt mit sichtbarer PIN", () => {
+    const einfach = { tid: "T00000000001", benid: "WEBSERV01", pin: PIN, herstellerid: "ATU00000000" };
+    // @ts-expect-error: FonZugang trägt eine Marke, die nur fonZugang() setzt
+    const versuch = () => fakeFinanzOnline().mitSession(einfach, async () => ({ art: "ok", daten: null }));
+    expect(typeof versuch).toBe("function");
+  });
+
   it("steht nicht in der Meldung zu einer PIN mit falscher Länge", () => {
     const kurz = fonZugang({ tid: "T00000000001", benid: "WEBSERV01", pin: "ab&<", herstellerid: "ATU00000000" });
     expect(zugangFehler(kurz)).not.toContain("ab&<");

@@ -1,5 +1,5 @@
 import { nachRc, rufe, type Verbindung } from "./aufruf.ts";
-import type { FonErgebnis } from "./ergebnis.ts";
+import { type FonErgebnis, technisch } from "./ergebnis.ts";
 import { type Feldwert, type Knoten, knoten, text } from "./soap.ts";
 import type { FonZugang } from "./zugang.ts";
 
@@ -14,7 +14,8 @@ import type { FonZugang } from "./zugang.ts";
  *
  * Returncodes: 0 ok, -1 Session ungültig oder abgelaufen, -2 Wartung, -3 technischer Fehler, -4 ts_zust_von und
  * ts_zust_bis müssen angegeben werden, -5 ts_zust_von liegt mehr als 31 Tage zurück, -6 ts_zust_bis liegt mehr als
- * 7 Tage nach ts_zust_von. Was davon schon vorher feststeht, prüft das Paket selbst und schickt keinen Request.
+ * 7 Tage nach ts_zust_von. Was davon schon vorher feststeht, prüft das Paket selbst, schickt keinen Request und
+ * meldet es als technischen Fehler wie jeden Wert, den es vorher ablehnt.
  */
 
 /** Arten des DataBox-Inhalts (PDF, Abschnitt 3.2 und 6), etwa `P` Protokolle, `B` Bescheide, `M` Mitteilungen */
@@ -50,24 +51,27 @@ export interface DataboxFilter {
 
 const TAG_MS = 86_400_000;
 export const DATABOX_TAGE_ZURUECK = 31;
+/** FinanzOnline prüft die 31 Tage mit seiner eigenen Uhr, wenn der Request ankommt; gesendet wird ohne Millisekunden */
+const PUFFER_MS = 5 * 60_000;
 export const DATABOX_TAGE_JE_AUFRUF = 7;
 
-export type Zeitfenster = { art: "ungelesen" } | { art: "abschnitte"; abschnitte: { von: Date; bis: Date }[] } | { art: "fehler"; rc: number; msg: string };
+export type Zeitfenster = { art: "ungelesen" } | { art: "abschnitte"; abschnitte: { von: Date; bis: Date }[] } | { art: "fehler"; text: string };
 
 const VORHER_GEPRUEFT = "(vor dem Aufruf geprüft, nichts gesendet)";
 
 /**
- * Zerlegt einen Zeitraum in Abschnitte von knapp 7 Tagen. Ein Zeitraum, der weiter als 31 Tage zurückreicht,
- * wird abgelehnt statt still gekürzt: Wer das Protokoll einer älteren Übermittlung sucht, soll es merken.
+ * Zerlegt einen Zeitraum in Abschnitte von knapp 7 Tagen. Ein Zeitraum, der weiter als 31 Tage (weniger 5 Minuten
+ * Puffer) zurückreicht, wird abgelehnt statt still gekürzt: Wer das Protokoll einer älteren Übermittlung sucht, soll es
+ * merken.
  */
 export function zeitfenster({ von, bis }: Pick<DataboxFilter, "von" | "bis">, jetzt: Date): Zeitfenster {
   if (!von && !bis) return { art: "ungelesen" };
-  if (!von || !bis) return { art: "fehler", rc: -4, msg: `ts_zust_von und ts_zust_bis müssen angegeben werden ${VORHER_GEPRUEFT}.` };
+  if (!von || !bis) return { art: "fehler", text: `Für einen Zeitraum braucht es Beginn und Ende ${VORHER_GEPRUEFT}.` };
   if (Number.isNaN(von.getTime()) || Number.isNaN(bis.getTime()) || von > bis) {
-    return { art: "fehler", rc: -4, msg: `ts_zust_von muss ein Zeitpunkt vor ts_zust_bis sein ${VORHER_GEPRUEFT}.` };
+    return { art: "fehler", text: `Der Beginn des Zeitraums muss ein Zeitpunkt vor dem Ende sein ${VORHER_GEPRUEFT}.` };
   }
-  if (von.getTime() < jetzt.getTime() - DATABOX_TAGE_ZURUECK * TAG_MS) {
-    return { art: "fehler", rc: -5, msg: `ts_zust_von darf höchstens ${DATABOX_TAGE_ZURUECK} Tage zurückliegen ${VORHER_GEPRUEFT}.` };
+  if (von.getTime() < jetzt.getTime() - DATABOX_TAGE_ZURUECK * TAG_MS + PUFFER_MS) {
+    return { art: "fehler", text: `Der Zeitraum darf höchstens ${DATABOX_TAGE_ZURUECK} Tage zurückreichen ${VORHER_GEPRUEFT}.` };
   }
   // Die Zeitpunkte gehen ohne Zone als österreichische Zeit hinaus. Über die Umstellung auf Sommerzeit wären 7 Tage
   // gemessen 7 Tage und 1 Stunde auf der Uhr; mit einer Stunde weniger bleibt jeder Abschnitt in beiden Lesarten bei höchstens 7 Tagen
@@ -157,7 +161,7 @@ export async function databox(
   jetzt: Date,
 ): Promise<FonErgebnis<DataboxEintrag[]>> {
   const fenster = zeitfenster(filter, jetzt);
-  if (fenster.art === "fehler") return { art: "fachlich", rc: fenster.rc, msg: fenster.msg };
+  if (fenster.art === "fehler") return technisch(fenster.text);
   const abschnitte = fenster.art === "ungelesen" ? [undefined] : fenster.abschnitte;
   const gesammelt: DataboxEintrag[] = [];
   for (const abschnitt of abschnitte) {

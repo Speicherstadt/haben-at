@@ -4,7 +4,7 @@ Client für die SOAP-Webservices von FinanzOnline (BMF): Session, File Upload un
 
 - `finanzOnline({ fetch?, timeoutMs?, jetzt? })` mit `mitSession(zugang, arbeit)`: meldet an, ruft `arbeit` mit der Session auf und meldet danach immer ab, auch nach einem Fehler oder einer Ausnahme. Die Session kann:
     - `upload(art, uebermittlung, data)`: `data` geht unverändert als CDATA; `T` ist eine Test-Übermittlung, die nicht als eingebracht gilt. rc 0 heißt nur „formal angenommen“, eingebracht ist erst, was das Protokoll in der DataBox bestätigt.
-    - `databox({ erltyp?, von?, bis? })`: ohne Zeitraum nur ungelesene Inhalte. Ein Zeitraum darf höchstens 31 Tage zurückreichen und wird in Abschnitte unter 7 Tagen zerlegt.
+    - `databox({ erltyp?, von?, bis? })`: ohne Zeitraum nur ungelesene Inhalte. Ein Zeitraum darf höchstens 31 Tage zurückreichen (mit 5 Minuten Puffer für die Uhr von FinanzOnline) und wird in Abschnitte von höchstens 7 Tagen zerlegt. Was schon vorher nicht passt, meldet das Paket als technischen Fehler, ohne Request.
     - `databoxEintrag(applkey)`: das Dokument als Bytes. FinanzOnline markiert es damit als gelesen, auch im Portal und für andere Programme.
 - Jedes Ergebnis ist ein `FonErgebnis`: `ok`, `fachlich` (Returncode und Meldung), `zugang` (Login mit rc -4), `wartung` (rc -2) oder `technisch` (SOAP-Fault, HTTP, keine Verbindung, unlesbare Antwort).
 - `fonZugang({ tid, benid, pin, herstellerid })`: Die PIN geht nur in den Login-Request; `JSON.stringify`, `String` und `console.log` des Zugangs zeigen sie nicht, Meldungen von FinanzOnline werden geschwärzt.
@@ -31,4 +31,6 @@ Wo die Quellen voneinander abweichen, gilt die XSD: Die Liste der Arten in `file
 ## Offen
 
 - **Zeitzone der DataBox:** Die Zeitpunkte haben laut PDF die Form `YYYY-MM-DDThh:mm:ss` ohne Zone. Das Paket schreibt österreichische Zeit; mit einer Test-Übermittlung zu bestätigen.
-- **Hersteller-ID, Protokoll der UVA in der DataBox, Zeichensatz im CDATA und das Verhalten nach Fehl-Logins:** siehe „Offen“ in [haben-at#17](https://github.com/Speicherstadt/haben-at/issues/17).
+- **Hersteller-ID:** beschlossen in [haben-at#3](https://github.com/Speicherstadt/haben-at/issues/3#issuecomment-7373068317) (ein Wert je Instanz, voreingestellt auf die eigene UID); vor dem ersten echten Versand beim BMF zu bestätigen.
+- **31 Tage:** ob FinanzOnline nach Datum oder Zeitpunkt prüft („aktuelle Datum - 31 Tage“).
+- **Protokoll der UVA in der DataBox, Zeichensatz im CDATA und das Verhalten nach Fehl-Logins:** siehe „Offen“ in [haben-at#17](https://github.com/Speicherstadt/haben-at/issues/17).

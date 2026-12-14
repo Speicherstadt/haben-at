@@ -18,14 +18,14 @@ describe("Zeitfenster der DataBox (haben-at#17)", () => {
     expect(zeitfenster({}, JETZT)).toEqual({ art: "ungelesen" });
   });
 
-  it("lehnt einen halben, umgedrehten oder ungültigen Zeitraum ab (wie rc -4)", () => {
-    expect(zeitfenster({ von: tageZurueck(3) }, JETZT)).toMatchObject({ art: "fehler", rc: -4 });
-    expect(zeitfenster({ bis: JETZT }, JETZT)).toMatchObject({ art: "fehler", rc: -4 });
-    expect(zeitfenster({ von: JETZT, bis: tageZurueck(1) }, JETZT)).toMatchObject({ art: "fehler", rc: -4 });
-    expect(zeitfenster({ von: new Date("x"), bis: JETZT }, JETZT)).toMatchObject({ art: "fehler", rc: -4 });
+  it("lehnt einen halben, umgedrehten oder ungültigen Zeitraum ab", () => {
+    expect(zeitfenster({ von: tageZurueck(3) }, JETZT)).toMatchObject({ art: "fehler" });
+    expect(zeitfenster({ bis: JETZT }, JETZT)).toMatchObject({ art: "fehler" });
+    expect(zeitfenster({ von: JETZT, bis: tageZurueck(1) }, JETZT)).toMatchObject({ art: "fehler" });
+    expect(zeitfenster({ von: new Date("x"), bis: JETZT }, JETZT)).toMatchObject({ art: "fehler" });
   });
 
-  it("höchstens 31 Tage zurück, sonst Fehler statt still gekürzt (wie rc -5)", () => {
+  it("höchstens 31 Tage zurück, sonst Fehler statt still gekürzt", () => {
     const PUFFER = 5 * 60_000;
     expect(zeitfenster({ von: new Date(tageZurueck(31).getTime() + PUFFER), bis: tageZurueck(30) }, JETZT)).toMatchObject({ art: "abschnitte" });
     expect(zeitfenster({ von: new Date(tageZurueck(31).getTime() - 1000), bis: JETZT }, JETZT)).toMatchObject({ art: "fehler" });
@@ -38,10 +38,11 @@ describe("Zeitfenster der DataBox (haben-at#17)", () => {
   });
 
   it("teilt 31 Tage in lückenlose Abschnitte unter 7 Tagen", () => {
-    const fenster = zeitfenster({ von: tageZurueck(31), bis: JETZT }, JETZT);
+    const von = new Date(tageZurueck(31).getTime() + 5 * 60_000);
+    const fenster = zeitfenster({ von, bis: JETZT }, JETZT);
     const abschnitte = fenster.art === "abschnitte" ? fenster.abschnitte : [];
     expect(abschnitte).toHaveLength(5);
-    expect(abschnitte[0]?.von).toEqual(tageZurueck(31));
+    expect(abschnitte[0]?.von).toEqual(von);
     expect(abschnitte.at(-1)?.bis).toEqual(JETZT);
     abschnitte.forEach((a, i) => {
       expect(a.bis.getTime() - a.von.getTime()).toBeLessThanOrEqual(7 * TAG);
@@ -128,8 +129,14 @@ describe("DataBox-Download-Webservice (haben-at#17)", () => {
 
   it("schickt nichts, wenn der Zeitraum schon vorher nicht passt", async () => {
     const { verbindung: v, server } = verbindung();
-    expect(await databox(v, zugang(), ID, { von: tageZurueck(40), bis: tageZurueck(35) }, JETZT)).toMatchObject({ art: "fachlich", rc: -5 });
-    expect(await databox(v, zugang(), ID, { von: tageZurueck(4) }, JETZT)).toMatchObject({ art: "fachlich", rc: -4 });
+    expect(await databox(v, zugang(), ID, { von: tageZurueck(40), bis: tageZurueck(35) }, JETZT)).toMatchObject({
+      art: "technisch",
+      text: expect.stringContaining("31 Tage"),
+    });
+    expect(await databox(v, zugang(), ID, { von: tageZurueck(4) }, JETZT)).toMatchObject({
+      art: "technisch",
+      text: expect.stringContaining("nichts gesendet"),
+    });
     expect(server.aufrufe).toHaveLength(0);
   });
 

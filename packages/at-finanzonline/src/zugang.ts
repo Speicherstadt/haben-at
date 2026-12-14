@@ -8,13 +8,20 @@
  * nicht zeigen.
  */
 
+declare const ERZEUGT_MIT_FONZUGANG: unique symbol;
+
+/** Nur `fonZugang()` erzeugt einen Zugang; ein einfaches Objekt mit `pin` zeigte sie in `JSON.stringify` */
 export interface FonZugang {
+  readonly [ERZEUGT_MIT_FONZUGANG]: true;
   /** Teilnehmer-Identifikation */
   readonly tid: string;
   /** Benutzer-Identifikation des Webservice-Benutzers */
   readonly benid: string;
   readonly pin: string;
-  /** Laut Session-Webservice die „UID-Nummer des Softwareherstellers“ (haben-at#17, Offen) */
+  /**
+   * Laut Session-Webservice die „UID-Nummer des Softwareherstellers“. Beschluss in haben-at#3: ein Wert je Instanz,
+   * voreingestellt auf die eigene UID des Unternehmens; vor dem ersten echten Versand beim BMF zu bestätigen.
+   */
   readonly herstellerid: string;
 }
 
