@@ -27,7 +27,14 @@ describe("File-Upload-Webservice (haben-at#17)", () => {
   it.each([
     [-1, { art: "fachlich", rc: -1, msg: "m" }],
     [-2, { art: "wartung", msg: "m" }],
-    [-3, { art: "technisch", text: "FinanzOnline meldet einen technischen Fehler (rc -3): m" }],
+    [
+      -3,
+      {
+        art: "technisch",
+        text: expect.stringMatching(/^FinanzOnline meldet einen technischen Fehler \(rc -3\): m Ob die Daten angekommen sind, ist unklar/),
+        zustellung: "unklar",
+      },
+    ],
     // -4 heißt hier Fehler im XML, nicht Zugangsdaten ungültig
     [-4, { art: "fachlich", rc: -4, msg: "m" }],
     [-5, { art: "fachlich", rc: -5, msg: "m" }],
@@ -38,7 +45,7 @@ describe("File-Upload-Webservice (haben-at#17)", () => {
 
   it("nach einem Abbruch ist offen, ob die Daten angekommen sind; kein zweiter Versuch", async () => {
     const { verbindung: v, server } = verbindung({ antworten: { upload: { abbruch: true } } });
-    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toEqual({ art: "technisch", text: UPLOAD_ABGEBROCHEN });
+    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toEqual({ art: "technisch", text: UPLOAD_ABGEBROCHEN, zustellung: "unklar" });
     expect(server.aufrufe).toHaveLength(1);
   });
 
@@ -46,14 +53,15 @@ describe("File-Upload-Webservice (haben-at#17)", () => {
     const { verbindung: v } = verbindung({ antworten: { upload: { fault: "Parser abgestürzt" } } });
     expect(await upload(v, zugang(), ID, "U30", "T", UVA)).toEqual({
       art: "technisch",
-      text: "FinanzOnline meldet einen technischen Fehler: Parser abgestürzt",
+      text: expect.stringMatching(/^FinanzOnline meldet einen technischen Fehler: Parser abgestürzt Ob die Daten angekommen sind, ist unklar/),
+      zustellung: "unklar",
     });
   });
 
   it("HTTP-Fehler mit lesbarem rc 0 ist keine Bestätigung: Annahme unklar", async () => {
     const antwort = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:fileuploadResponse xmlns:ns2="https://finanzonline.bmf.gv.at/fon/ws/fileupload"><ns2:rc>0</ns2:rc><ns2:msg>ok</ns2:msg></ns2:fileuploadResponse></S:Body></S:Envelope>`;
     const { verbindung: v, server } = verbindung({ antworten: { upload: { http: 500, body: antwort } } });
-    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toEqual({ art: "technisch", text: UPLOAD_ABGEBROCHEN });
+    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toEqual({ art: "technisch", text: UPLOAD_ABGEBROCHEN, zustellung: "unklar" });
     expect(server.aufrufe).toHaveLength(1);
   });
 
@@ -71,7 +79,7 @@ describe("File-Upload-Webservice (haben-at#17)", () => {
     ["abgeschnittene Antwort mit HTTP 200", { http: 200, body: '<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:fileupl' }],
   ] as const)("%s: Annahme unklar, kein zweiter Versuch", async (_fall, antwort) => {
     const { verbindung: v, server } = verbindung({ antworten: { upload: antwort } });
-    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toEqual({ art: "technisch", text: UPLOAD_ABGEBROCHEN });
+    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toEqual({ art: "technisch", text: UPLOAD_ABGEBROCHEN, zustellung: "unklar" });
     expect(server.aufrufe).toHaveLength(1);
   });
 

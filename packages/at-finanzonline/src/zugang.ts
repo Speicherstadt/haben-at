@@ -9,6 +9,8 @@
  * PIN und wird vor dem Login abgelehnt.
  */
 
+import { KEIN_XML_ZEICHEN } from "./soap.ts";
+
 declare const ERZEUGT_MIT_FONZUGANG: unique symbol;
 
 /** Nur `fonZugang()` erzeugt einen Zugang mit PIN */
@@ -60,6 +62,10 @@ export function zugangFehler(zugang: FonZugang): string | null {
   const pin = pinVon(zugang);
   if (pin === undefined) return "Der Zugang muss mit fonZugang() erzeugt sein; eine Kopie hat keine PIN.";
   if (pin.length < 5 || pin.length > 128) return "Die PIN muss 5 bis 128 Zeichen haben.";
+  // Ein XML-Parser normalisiert Zeilenenden und verwirft Unerlaubtes: FinanzOnline läse eine andere PIN, ein Fehlversuch
+  if (pin !== pin.trim() || /\p{Cc}/u.test(pin) || KEIN_XML_ZEICHEN.test(pin)) {
+    return "Die PIN darf keine Leerzeichen am Anfang oder Ende, keine Steuerzeichen und keine in XML ungültigen Zeichen enthalten.";
+  }
   if (!/^[0-9A-Za-z]{10,24}$/.test(zugang.herstellerid)) return "Die Hersteller-ID muss 10 bis 24 Buchstaben oder Ziffern haben.";
   return null;
 }

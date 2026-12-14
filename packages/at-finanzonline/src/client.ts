@@ -7,26 +7,31 @@ import type { FonZugang } from "./zugang.ts";
 
 /**
  * Client für die FinanzOnline-Webservices: anmelden, mit der Session arbeiten, abmelden. Es gibt keine Wiederholung:
- * nicht nach rc -4 beim Login (Kontosperre, haben-at#17), nicht bei Wartung (rc -2) und nicht nach einem Abbruch beim
- * Upload, nach dem die Daten trotzdem angekommen sein können. Ob und wann es neu versucht wird, entscheidet die App.
+ * nicht nach rc -4 beim Login (mögliche Kontosperre, haben-at#17), nicht bei Wartung (rc -2) und nicht nach einem
+ * Upload mit `zustellung: "unklar"`, nach dem die Daten trotzdem angekommen sein können. Ob und wann es neu versucht
+ * wird, entscheidet die App.
  */
 
-/** Was in einer Session geht; jede Methode ist genau ein Request, außer `databox` mit einem Zeitraum über 7 Tage */
+/**
+ * Was in einer Session geht; jede Methode ist höchstens ein Request, außer `databox` mit einem Zeitraum ab 7 Tagen
+ * weniger 1 Stunde (dann in Abschnitten). Was vorher nicht passt, geht gar nicht hinaus.
+ */
 export interface FonSession {
   upload(art: FonArt, uebermittlung: Uebermittlung, data: string): Promise<FonErgebnis<{ msg: string }>>;
   databox(filter?: DataboxFilter): Promise<FonErgebnis<DataboxEintrag[]>>;
   databoxEintrag(applkey: string): Promise<FonErgebnis<Uint8Array>>;
 }
 
-/** Ergebnis der Arbeit; `abmeldung` nur, wenn der Logout danach nicht geklappt hat */
+/** Ergebnis der Arbeit; `abmeldung` nur, wenn sie ein Ergebnis geliefert hat und der Logout danach nicht geklappt hat */
 export type MitSessionErgebnis<T> = FonErgebnis<T> & { abmeldung?: FonFehler };
 
 export interface FinanzOnline {
   /**
    * Meldet an, ruft `arbeit` mit der Session auf und versucht danach genau einmal abzumelden, mit der Session-ID und den
-   * Zugangsdaten des Logins, auch wenn `arbeit` einen Fehler liefert oder wirft (die Ausnahme geht nach dem Logout
-   * weiter). Scheitert der Login, läuft `arbeit` nicht. Ein Fehler beim Logout ändert das Ergebnis der Arbeit nicht
-   * und steht in `abmeldung`. Was `arbeit` zurückgibt oder wirft, reicht das Paket unverändert weiter.
+   * Zugangsdaten des Logins, auch wenn `arbeit` einen Fehler liefert oder wirft. Scheitert der Login, läuft `arbeit`
+   * nicht. Liefert `arbeit` ein Ergebnis, kommt es zurück; ein Fehler beim Logout steht dann zusätzlich in `abmeldung`.
+   * Wirft `arbeit`, geht die Ausnahme nach dem Logout-Versuch weiter, ein Fehler beim Logout wird dann nicht gemeldet.
+   * Was in Ergebnis oder Ausnahme von `arbeit` steht, prüft das Paket nicht.
    */
   mitSession<T>(zugang: FonZugang, arbeit: (session: FonSession) => Promise<FonErgebnis<T>>): Promise<MitSessionErgebnis<T>>;
 }

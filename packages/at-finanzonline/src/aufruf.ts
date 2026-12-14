@@ -40,20 +40,25 @@ async function sende(verbindung: Verbindung, aktion: FonAktion, body: string): P
  * Ein Aufruf ohne Wiederholung. Nur eine Antwort mit HTTP 2xx gilt; ein SOAP-Fault kommt auch mit HTTP 500. Was die
  * Returncodes bedeuten, entscheidet der Dienst. `geheim` (die PIN) wird aus Fault und Meldung entfernt, bei jedem
  * Dienst, nicht nur beim Login. `unklar` ersetzt den Text, wenn keine verlässliche Antwort kommt: kein Response, ein
- * HTTP-Fehler ohne Fault oder eine unlesbare Antwort.
+ * HTTP-Fehler ohne Fault oder eine unlesbare Antwort. `faultText` ersetzt den Text eines Faults ganz,
+ * `auchBeiHttpFehler` lässt einen Returncode auch mit HTTP-Fehler gelten.
  */
 export async function rufe(
   verbindung: Verbindung,
   aktion: FonAktion,
   felder: [string, Feldwert][],
-  { geheim, unklar }: { geheim?: string; unklar?: string } = {},
+  { geheim, unklar, faultText, auchBeiHttpFehler }: { geheim?: string; unklar?: string; faultText?: string; auchBeiHttpFehler?: number } = {},
 ): Promise<Antwort | FonFehler> {
   const empfangen = await sende(verbindung, aktion, umschlag(aktion, felder));
   if (!empfangen) return technisch(unklar ?? NICHT_ERREICHBAR);
+  // FinanzOnline antwortet in UTF-8 (File-Upload-Webservice, Abschnitt 2). Ein Ersatzzeichen heißt: anders kodiert, und
+  // eine so zurückgegebene PIN mit Umlaut fände das Schwärzen nicht
+  if (empfangen.text.includes("\uFFFD")) return technisch(unklar ?? UNLESBAR);
   const gelesen = leseAntwort(empfangen.text, aktion);
-  if (gelesen.art === "fault") return technisch(`FinanzOnline meldet einen technischen Fehler: ${schwaerze(gelesen.text, geheim) || "ohne Text"}`);
+  if (gelesen.art === "fault") return technisch(faultText ?? `FinanzOnline meldet einen technischen Fehler: ${schwaerze(gelesen.text, geheim) || "ohne Text"}`);
   const ok = empfangen.status >= 200 && empfangen.status < 300;
-  if (!ok) return technisch(unklar ?? `FinanzOnline antwortet mit HTTP ${empfangen.status}.`);
+  const trotzdem = gelesen.art === "antwort" && gelesen.rc === auchBeiHttpFehler;
+  if (!ok && !trotzdem) return technisch(unklar ?? `FinanzOnline antwortet mit HTTP ${empfangen.status}.`);
   if (gelesen.art === "unlesbar") return technisch(unklar ?? UNLESBAR);
   return { ...gelesen, msg: schwaerze(gelesen.msg, geheim) };
 }

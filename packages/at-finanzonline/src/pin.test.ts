@@ -1,6 +1,7 @@
 import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { finanzOnline } from "./client.ts";
+import { databox } from "./databox.ts";
 import { login } from "./session.ts";
 import { type FakeAntwort, fakeFinanzOnline, fakeFinanzOnlineServer } from "./fake-client.ts";
 import { xmlText } from "./soap.ts";
@@ -91,7 +92,7 @@ describe("PIN (haben-at#17: nie loggen, auch nicht im Request-Dump)", () => {
     const body = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault><faultcode>S:Server</faultcode><faultstring>pin=${referenzen}</faultstring></S:Fault></S:Body></S:Envelope>`;
     const client = fakeFinanzOnline({ jetzt: () => JETZT, antworten: { login: { http: 500, body } } });
     const ergebnis = await client.mitSession(zugang(), async () => ({ art: "ok", daten: null }));
-    expect(ergebnis).toEqual({ art: "technisch", text: "FinanzOnline meldet einen technischen Fehler: pin=***" });
+    expect(ergebnis).toEqual({ art: "technisch", text: "FinanzOnline meldet beim Login einen technischen Fehler (SOAP-Fault)." });
   });
 
   it("der Fake hält die PIN auch bei anderer gültiger Schreibweise des Elements nicht fest", async () => {
@@ -142,5 +143,15 @@ describe("PIN (haben-at#17: nie loggen, auch nicht im Request-Dump)", () => {
     await server.fetch("https://finanzonline.bmf.gv.at:443/fonws/ws/session", { method: "POST", headers: { SOAPAction: '"login"' }, body });
     expect(server.aufrufe).toHaveLength(1);
     expect(enthaeltPin(JSON.stringify(server.aufrufe))).toBe(false);
+  });
+
+  it("steht nicht in einer Meldung, die FinanzOnline nicht in UTF-8 schickt (PIN mit Umlaut)", async () => {
+    const pin = "Grüße4711geheim";
+    const z = fonZugang({ tid: "T00000000001", benid: "WEBSERV01", pin, herstellerid: "ATU00000000" });
+    const antwort = `<?xml version="1.0" encoding="ISO-8859-1"?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:getDataboxResponse xmlns:ns2="https://finanzonline.bmf.gv.at/fon/ws/databox"><ns2:rc>-1</ns2:rc><ns2:msg>PIN ${pin}</ns2:msg></ns2:getDataboxResponse></S:Body></S:Envelope>`;
+    const latin1 = Uint8Array.from(antwort, (c) => c.charCodeAt(0));
+    const ergebnis = await databox({ fetch: async () => new Response(latin1), timeoutMs: 1_000 }, z, "FAKE000000000001", {}, JETZT);
+    expect(ergebnis).toMatchObject({ art: "technisch" });
+    expect(JSON.stringify(ergebnis)).not.toContain("4711geheim");
   });
 });

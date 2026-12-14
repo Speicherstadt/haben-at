@@ -1,5 +1,6 @@
 import { nachRc, rufe, type Verbindung } from "./aufruf.ts";
-import { type FonErgebnis, technisch } from "./ergebnis.ts";
+import { type FonErgebnis, nichtGesendet } from "./ergebnis.ts";
+import { KEIN_XML_ZEICHEN } from "./soap.ts";
 import { type FonZugang, pinVon } from "./zugang.ts";
 
 /**
@@ -60,15 +61,12 @@ export type FonArt = (typeof FON_ARTEN)[number];
 /** `T` Test, `P` Produktion; Test-Übermittlungen gelten nicht als eingebracht */
 export type Uebermittlung = "T" | "P";
 
-export const UPLOAD_ABGEBROCHEN =
-  "Keine verlässliche Antwort von FinanzOnline. Ob die Daten angekommen sind, ist unklar: vor einem neuen Versand das Postausgangsbuch oder das Protokoll in der DataBox prüfen.";
-
-/** Zeichen, die XML 1.0 nicht erlaubt (W3C XML 1.0, Abschnitt 2.2, Char); auch in CDATA nicht */
-const KEIN_XML_ZEICHEN = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
+const UNKLAR = "Ob die Daten angekommen sind, ist unklar: vor einem neuen Versand das Postausgangsbuch oder das Protokoll in der DataBox prüfen.";
+export const UPLOAD_ABGEBROCHEN = `Keine verlässliche Antwort von FinanzOnline. ${UNKLAR}`;
 
 /**
- * Ein Upload, ohne Wiederholung: Ohne verlässliche Antwort (Abbruch, HTTP-Fehler, unlesbar) kann die Übermittlung
- * trotzdem angekommen sein. Zeilenenden CR und CRLF im CDATA liest FinanzOnline wie jeder XML-Parser als LF.
+ * Ein Upload, ohne Wiederholung: Ohne verlässliche Antwort (Abbruch, HTTP-Fehler, Fault, rc -3, unlesbar) kann die
+ * Übermittlung trotzdem angekommen sein; das Ergebnis trägt dann `zustellung: "unklar"`. Zeilenenden CR und CRLF im CDATA liest FinanzOnline wie jeder XML-Parser als LF.
  */
 export async function upload(
   verbindung: Verbindung,
@@ -78,7 +76,8 @@ export async function upload(
   uebermittlung: Uebermittlung,
   data: string,
 ): Promise<FonErgebnis<{ msg: string }>> {
-  if (KEIN_XML_ZEICHEN.test(data)) return technisch("Die Daten enthalten ein Zeichen, das XML 1.0 nicht erlaubt (vor dem Aufruf geprüft, nichts gesendet).");
+  if (KEIN_XML_ZEICHEN.test(data))
+    return nichtGesendet("Die Daten enthalten ein Zeichen, das XML 1.0 nicht erlaubt (vor dem Aufruf geprüft, nichts gesendet).");
   const antwort = await rufe(
     verbindung,
     "upload",
@@ -93,5 +92,8 @@ export async function upload(
     ],
     { geheim: pinVon(zugang), unklar: UPLOAD_ABGEBROCHEN },
   );
-  return nachRc(antwort, (_inhalt, msg) => ({ msg }));
+  const ergebnis = nachRc(antwort, (_inhalt, msg) => ({ msg }));
+  // Gesendet und technisch gescheitert (Abbruch, HTTP-Fehler, Fault, rc -3, unlesbar): ob angenommen, ist offen
+  if (ergebnis.art !== "technisch") return ergebnis;
+  return { ...ergebnis, text: ergebnis.text === UPLOAD_ABGEBROCHEN ? ergebnis.text : `${ergebnis.text} ${UNKLAR}`, zustellung: "unklar" };
 }

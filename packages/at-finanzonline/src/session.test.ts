@@ -35,7 +35,7 @@ describe("Session-Webservice (haben-at#17)", () => {
 
   it("SOAP-Fault, HTTP-Fehler und Netzwerkfehler sind technisch", async () => {
     const { verbindung: v } = verbindung({ antworten: { login: [{ fault: "NullPointerException" }, { http: 503, body: "<html/>" }, { abbruch: true }] } });
-    expect(await login(v, zugang())).toEqual({ art: "technisch", text: "FinanzOnline meldet einen technischen Fehler: NullPointerException" });
+    expect(await login(v, zugang())).toEqual({ art: "technisch", text: "FinanzOnline meldet beim Login einen technischen Fehler (SOAP-Fault)." });
     expect(await login(v, zugang())).toEqual({ art: "technisch", text: "FinanzOnline antwortet mit HTTP 503." });
     expect(await login(v, zugang())).toEqual({ art: "technisch", text: "FinanzOnline ist nicht erreichbar." });
   });

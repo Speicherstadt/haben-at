@@ -1,4 +1,4 @@
-import { XMLParser } from "fast-xml-parser";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
 
 /**
  * SOAP-1.1-Nachrichten der FinanzOnline-Webservices des BMF. Endpunkte, Namensräume und SOAPAction stehen in den WSDL,
@@ -83,7 +83,12 @@ const parser = new XMLParser({
   isArray: (_name, jpath) => String(jpath) === "Envelope.Body.getDataboxResponse.result",
 });
 
+/** Zeichen, die XML 1.0 nicht erlaubt (W3C XML 1.0, Abschnitt 2.2, Char); auch in CDATA nicht */
+export const KEIN_XML_ZEICHEN = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
+
+/** Nur wohlgeformtes XML: Der Parser allein nähme auch eine Antwort, die nach `<rc>0</rc>` abbricht */
 export function leseXml(xml: string): Knoten | undefined {
+  if (XMLValidator.validate(xml) !== true) return undefined;
   try {
     return knoten(parser.parse(xml));
   } catch {

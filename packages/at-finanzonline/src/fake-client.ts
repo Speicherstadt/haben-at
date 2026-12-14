@@ -5,13 +5,14 @@
  */
 import { type FinanzOnline, finanzOnline } from "./client.ts";
 import { zeitpunkt } from "./databox.ts";
-import { FON_AKTIONEN, FON_DIENSTE, type FonAktion, knoten, leseXml, text, xmlText } from "./soap.ts";
+import { FON_AKTIONEN, FON_DIENSTE, type FonAktion, knoten, leseXml, umschlag as requestXml, text, xmlText } from "./soap.ts";
 
 export type FakeAntwort =
   /** Antwort mit Returncode; beim Login mit rc 0 kommt eine Session-ID dazu */
   | { rc: number; msg?: string }
   /** SOAP-Fault mit HTTP 500, wie bei einem technischen Fehler */
   | { fault: string }
+  /** Beliebige Antwort: HTTP-Status und Body unverändert, etwa ein Proxy-Fehler oder eine abgeschnittene Antwort */
   | { http: number; body?: string }
   /** Verbindung bricht ab, fetch wirft */
   | { abbruch: true };
@@ -25,7 +26,7 @@ export interface FakeSzenario {
 export interface FakeAufruf {
   aktion: FonAktion;
   soapAction: string;
-  /** Request mit `***` statt der PIN */
+  /** Request; beim Login aus den gelesenen Feldern neu aufgebaut, mit `***` statt der PIN */
   body: string;
 }
 
@@ -36,8 +37,14 @@ interface Zustellung {
 }
 
 const TAG_MS = 86_400_000;
-// Element pin mit oder ohne Präfix, mit Attributen oder Leerzeichen vor `>`
-const ohnePin = (body: string) => body.replace(/(<(?:[\w.-]+:)?pin\b[^>]*>)[\s\S]*?(<\/(?:[\w.-]+:)?pin\s*>)/g, "$1***$2");
+/** Nie den rohen Login festhalten: die Felder der XSD in ihrer Reihenfolge, die PIN als `***` */
+const loginOhnePin = (f: Record<string, string>) =>
+  requestXml("login", [
+    ["tid", f.tid ?? ""],
+    ["benid", f.benid ?? ""],
+    ["pin", "***"],
+    ["herstellerid", f.herstellerid ?? ""],
+  ]);
 
 function umschlag(aktion: FonAktion, inhalt: string): string {
   const { dienst, response } = FON_AKTIONEN[aktion];
@@ -177,7 +184,7 @@ export function fakeFinanzOnlineServer({ antworten = {}, jetzt = () => new Date(
     const soapAction = new Headers(init?.headers).get("SOAPAction") ?? "";
     const request = leseRequest(String(url), soapAction, body);
     if (typeof request === "string") return new Response(fault(request), { status: 500 });
-    aufrufe.push({ aktion: request.aktion, soapAction, body: ohnePin(body) });
+    aufrufe.push({ aktion: request.aktion, soapAction, body: request.aktion === "login" ? loginOhnePin(request.felder) : body });
     return antwortAuf(request.aktion, request.felder);
   };
 

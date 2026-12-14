@@ -1,5 +1,5 @@
 import { nachRc, rufe, type Verbindung } from "./aufruf.ts";
-import { type FonErgebnis, technisch } from "./ergebnis.ts";
+import { type FonErgebnis, nichtGesendet } from "./ergebnis.ts";
 import { type Feldwert, type Knoten, knoten, text } from "./soap.ts";
 import { type FonZugang, pinVon } from "./zugang.ts";
 
@@ -52,8 +52,9 @@ export interface DataboxFilter {
 const TAG_MS = 86_400_000;
 export const DATABOX_TAGE_ZURUECK = 31;
 /**
- * FinanzOnline prüft die 31 Tage mit seiner eigenen Uhr, wenn der Request ankommt, und womöglich auf der Uhr statt in
- * Stunden: Über eine Zeitumstellung sind das 31 Tage plus oder minus 1 Stunde. Gesendet wird ohne Millisekunden.
+ * Puffer an der 31-Tage-Grenze: 5 Minuten, weil FinanzOnline mit seiner eigenen Uhr prüft, wenn der Request ankommt,
+ * und ohne Millisekunden gesendet wird; dazu 1 Stunde, falls es 31 Tage auf der Uhr statt in Stunden rechnet und eine
+ * Zeitumstellung dazwischen liegt.
  */
 const PUFFER_MS = 65 * 60_000;
 export const DATABOX_TAGE_JE_AUFRUF = 7;
@@ -69,6 +70,7 @@ const VORHER_GEPRUEFT = "(vor dem Aufruf geprüft, nichts gesendet)";
  */
 export function zeitfenster({ von, bis }: Pick<DataboxFilter, "von" | "bis">, jetzt: Date): Zeitfenster {
   if (!von && !bis) return { art: "ungelesen" };
+  if (Number.isNaN(jetzt.getTime())) return { art: "fehler", text: `Die Uhr liefert keinen gültigen Zeitpunkt ${VORHER_GEPRUEFT}.` };
   if (!von || !bis) return { art: "fehler", text: `Für einen Zeitraum braucht es Beginn und Ende ${VORHER_GEPRUEFT}.` };
   const ende = new Date(Math.min(bis.getTime(), jetzt.getTime()));
   if (Number.isNaN(von.getTime()) || Number.isNaN(bis.getTime()) || von > ende) {
@@ -105,14 +107,26 @@ export function zeitpunkt(datum: Date): string {
   return `${teil.year}-${teil.month}-${teil.day}T${teil.hour}:${teil.minute}:${teil.second}`;
 }
 
+const STUNDE_MS = 3_600_000;
+/** Abstand der österreichischen Uhr zu UTC in Millisekunden */
+const versatz = (d: Date) => Date.parse(`${zeitpunkt(d)}Z`) - (d.getTime() - (d.getTime() % 1000));
+
 /**
- * Ein Abschnitt als Uhrzeit. Liegen Beginn und Ende in der Stunde, die es bei der Umstellung auf Winterzeit zweimal gibt,
- * stünde das Ende vor dem Beginn; dann wird die ganze Stunde abgefragt, mit beiden Vorkommen (mehr Treffer, keiner fehlt).
+ * Ein Abschnitt als Uhrzeit. Bei der Umstellung auf Winterzeit gibt es eine Stunde zweimal (in Österreich 02:00 bis
+ * 02:59). Liegt sie im Abschnitt, wird sie ganz abgefragt: Sonst fehlte eine Zustellung im zweiten Durchlauf vor der
+ * Uhrzeit des Beginns, oder das Ende läge vor dem Beginn. Es kommen dann auch Zustellungen aus dem anderen Durchlauf
+ * derselben Stunde, keine fehlt.
  */
 export function aufDerUhr({ von, bis }: { von: Date; bis: Date }): { von: string; bis: string } {
   const beginn = zeitpunkt(von);
   const ende = zeitpunkt(bis);
-  return ende < beginn ? { von: `${ende.slice(0, 13)}:00:00`, bis: `${ende.slice(0, 13)}:59:59` } : { von: beginn, bis: ende };
+  if (versatz(von) <= versatz(bis)) return { von: beginn, bis: ende };
+  // Die Umstellung liegt auf einer vollen Stunde UTC; der Abschnitt hat höchstens 7 Tage, also höchstens 169 Stunden
+  const ersteStunde = Math.ceil(von.getTime() / STUNDE_MS) * STUNDE_MS;
+  const stunden = Array.from({ length: Math.ceil((bis.getTime() - ersteStunde) / STUNDE_MS) + 1 }, (_, i) => new Date(ersteStunde + i * STUNDE_MS));
+  const umstellung = stunden.find((s) => versatz(s) !== versatz(von)) ?? bis;
+  const doppelt = zeitpunkt(umstellung).slice(0, 13);
+  return { von: beginn < `${doppelt}:00:00` ? beginn : `${doppelt}:00:00`, bis: ende > `${doppelt}:59:59` ? ende : `${doppelt}:59:59` };
 }
 
 function eintrag(k: Knoten): DataboxEintrag | null {
@@ -175,7 +189,7 @@ export async function databox(
   jetzt: Date,
 ): Promise<FonErgebnis<DataboxEintrag[]>> {
   const fenster = zeitfenster(filter, jetzt);
-  if (fenster.art === "fehler") return technisch(fenster.text);
+  if (fenster.art === "fehler") return nichtGesendet(fenster.text);
   const abschnitte = fenster.art === "ungelesen" ? [undefined] : fenster.abschnitte;
   const gesammelt: DataboxEintrag[] = [];
   for (const abschnitt of abschnitte) {

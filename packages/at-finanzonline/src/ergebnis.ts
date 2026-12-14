@@ -12,8 +12,12 @@ export type FonFehler =
   | { art: "zugang"; msg: string }
   /** rc -2: Wartungsarbeiten. Das Paket meldet es nur, einen neuen Versuch startet die Person oder die App */
   | { art: "wartung"; msg: string }
-  /** rc -3, SOAP-Fault, HTTP-Fehler, keine Verbindung, unlesbare Antwort oder ein Wert, den das Paket vorher ablehnt */
-  | { art: "technisch"; text: string };
+  /**
+   * rc -3, SOAP-Fault, HTTP-Fehler, keine Verbindung, unlesbare Antwort oder ein Wert, den das Paket vorher ablehnt.
+   * `zustellung`: `nicht_gesendet` bei einer Ablehnung vor dem Aufruf; `unklar` beim Upload, wenn offen ist, ob
+   * FinanzOnline die Daten angenommen hat. Dann nicht einfach neu senden.
+   */
+  | { art: "technisch"; text: string; zustellung?: "nicht_gesendet" | "unklar" };
 
 export const RC_OK = 0;
 export const RC_WARTUNG = -2;
@@ -23,3 +27,4 @@ export const RC_TECHNISCH = -3;
 export const RC_ZUGANG = -4;
 
 export const technisch = (text: string): FonFehler => ({ art: "technisch", text });
+export const nichtGesendet = (text: string): FonFehler => ({ art: "technisch", text, zustellung: "nicht_gesendet" });
