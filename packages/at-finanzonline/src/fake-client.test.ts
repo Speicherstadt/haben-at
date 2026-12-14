@@ -102,11 +102,11 @@ describe("Fake-FinanzOnline (NICHT ECHT)", () => {
   });
 
   it("Vorgaben gelten der Reihe nach, die letzte bleibt", async () => {
-    const client = fakeFinanzOnline({ jetzt: () => JETZT, antworten: { getDatabox: [{ rc: -2 }, { rc: -3, msg: "technisch" }] } });
+    const client = fakeFinanzOnline({ jetzt: () => JETZT, antworten: { getDatabox: [{ rc: -2 }, { rc: -1, msg: "abgelaufen" }] } });
     const ergebnisse = await client.mitSession(zugang(), async (s) => ({
       art: "ok" as const,
       daten: [await s.databox(), await s.databox(), await s.databox()].map((e) => e.art + (e.art === "fachlich" ? e.rc : "")),
     }));
-    expect(ergebnisse).toEqual({ art: "ok", daten: ["wartung", "fachlich-3", "fachlich-3"] });
+    expect(ergebnisse).toEqual({ art: "ok", daten: ["wartung", "fachlich-1", "fachlich-1"] });
   });
 });

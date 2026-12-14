@@ -36,7 +36,8 @@ interface Zustellung {
 }
 
 const TAG_MS = 86_400_000;
-const ohnePin = (body: string) => body.replace(/(<(?:[\w.-]+:)?pin>)[\s\S]*?(<\/(?:[\w.-]+:)?pin>)/g, "$1***$2");
+// Element pin mit oder ohne Präfix, mit Attributen oder Leerzeichen vor `>`
+const ohnePin = (body: string) => body.replace(/(<(?:[\w.-]+:)?pin\b[^>]*>)[\s\S]*?(<\/(?:[\w.-]+:)?pin\s*>)/g, "$1***$2");
 
 function umschlag(aktion: FonAktion, inhalt: string): string {
   const { dienst, response } = FON_AKTIONEN[aktion];

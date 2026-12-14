@@ -1,7 +1,7 @@
 import { nachRc, rufe, type Verbindung } from "./aufruf.ts";
 import { type FonErgebnis, technisch } from "./ergebnis.ts";
 import { type Feldwert, type Knoten, knoten, text } from "./soap.ts";
-import type { FonZugang } from "./zugang.ts";
+import { type FonZugang, pinVon } from "./zugang.ts";
 
 /**
  * DataBox-Download-Webservice (BMF, „DataBox-Download-Webservice“, Stand 29.10.2026, und databox.xsd).
@@ -51,8 +51,11 @@ export interface DataboxFilter {
 
 const TAG_MS = 86_400_000;
 export const DATABOX_TAGE_ZURUECK = 31;
-/** FinanzOnline prüft die 31 Tage mit seiner eigenen Uhr, wenn der Request ankommt; gesendet wird ohne Millisekunden */
-const PUFFER_MS = 5 * 60_000;
+/**
+ * FinanzOnline prüft die 31 Tage mit seiner eigenen Uhr, wenn der Request ankommt, und womöglich auf der Uhr statt in
+ * Stunden: Über eine Zeitumstellung sind das 31 Tage plus oder minus 1 Stunde. Gesendet wird ohne Millisekunden.
+ */
+const PUFFER_MS = 65 * 60_000;
 export const DATABOX_TAGE_JE_AUFRUF = 7;
 
 export type Zeitfenster = { art: "ungelesen" } | { art: "abschnitte"; abschnitte: { von: Date; bis: Date }[] } | { art: "fehler"; text: string };
@@ -60,15 +63,16 @@ export type Zeitfenster = { art: "ungelesen" } | { art: "abschnitte"; abschnitte
 const VORHER_GEPRUEFT = "(vor dem Aufruf geprüft, nichts gesendet)";
 
 /**
- * Zerlegt einen Zeitraum in Abschnitte von knapp 7 Tagen. Ein Zeitraum, der weiter als 31 Tage (weniger 5 Minuten
- * Puffer) zurückreicht, wird abgelehnt statt still gekürzt: Wer das Protokoll einer älteren Übermittlung sucht, soll es
- * merken.
+ * Zerlegt einen Zeitraum in Abschnitte von knapp 7 Tagen. Ein Zeitraum, der weiter als 31 Tage (weniger 1 Stunde
+ * und 5 Minuten Puffer) zurückreicht, wird abgelehnt statt still gekürzt: Wer das Protokoll einer älteren Übermittlung
+ * sucht, soll es merken. Ein Ende in der Zukunft gilt als jetzt, später zugestellt ist noch nichts.
  */
 export function zeitfenster({ von, bis }: Pick<DataboxFilter, "von" | "bis">, jetzt: Date): Zeitfenster {
   if (!von && !bis) return { art: "ungelesen" };
   if (!von || !bis) return { art: "fehler", text: `Für einen Zeitraum braucht es Beginn und Ende ${VORHER_GEPRUEFT}.` };
-  if (Number.isNaN(von.getTime()) || Number.isNaN(bis.getTime()) || von > bis) {
-    return { art: "fehler", text: `Der Beginn des Zeitraums muss ein Zeitpunkt vor dem Ende sein ${VORHER_GEPRUEFT}.` };
+  const ende = new Date(Math.min(bis.getTime(), jetzt.getTime()));
+  if (Number.isNaN(von.getTime()) || Number.isNaN(bis.getTime()) || von > ende) {
+    return { art: "fehler", text: `Der Beginn des Zeitraums muss ein Zeitpunkt vor dem Ende und nicht in der Zukunft sein ${VORHER_GEPRUEFT}.` };
   }
   if (von.getTime() < jetzt.getTime() - DATABOX_TAGE_ZURUECK * TAG_MS + PUFFER_MS) {
     return { art: "fehler", text: `Der Zeitraum darf höchstens ${DATABOX_TAGE_ZURUECK} Tage zurückreichen ${VORHER_GEPRUEFT}.` };
@@ -76,10 +80,10 @@ export function zeitfenster({ von, bis }: Pick<DataboxFilter, "von" | "bis">, je
   // Die Zeitpunkte gehen ohne Zone als österreichische Zeit hinaus. Über die Umstellung auf Sommerzeit wären 7 Tage
   // gemessen 7 Tage und 1 Stunde auf der Uhr; mit einer Stunde weniger bleibt jeder Abschnitt in beiden Lesarten bei höchstens 7 Tagen
   const schritt = DATABOX_TAGE_JE_AUFRUF * TAG_MS - 3_600_000;
-  const anzahl = Math.max(1, Math.ceil((bis.getTime() - von.getTime()) / schritt));
+  const anzahl = Math.max(1, Math.ceil((ende.getTime() - von.getTime()) / schritt));
   const abschnitte = Array.from({ length: anzahl }, (_, i) => ({
     von: new Date(von.getTime() + i * schritt),
-    bis: new Date(Math.min(von.getTime() + (i + 1) * schritt, bis.getTime())),
+    bis: new Date(Math.min(von.getTime() + (i + 1) * schritt, ende.getTime())),
   }));
   return { art: "abschnitte", abschnitte };
 }
@@ -99,6 +103,16 @@ const WIEN = new Intl.DateTimeFormat("en-CA", {
 export function zeitpunkt(datum: Date): string {
   const teil = Object.fromEntries(WIEN.formatToParts(datum).map((t) => [t.type, t.value]));
   return `${teil.year}-${teil.month}-${teil.day}T${teil.hour}:${teil.minute}:${teil.second}`;
+}
+
+/**
+ * Ein Abschnitt als Uhrzeit. Liegen Beginn und Ende in der Stunde, die es bei der Umstellung auf Winterzeit zweimal gibt,
+ * stünde das Ende vor dem Beginn; dann wird die ganze Stunde abgefragt, mit beiden Vorkommen (mehr Treffer, keiner fehlt).
+ */
+export function aufDerUhr({ von, bis }: { von: Date; bis: Date }): { von: string; bis: string } {
+  const beginn = zeitpunkt(von);
+  const ende = zeitpunkt(bis);
+  return ende < beginn ? { von: `${ende.slice(0, 13)}:00:00`, bis: `${ende.slice(0, 13)}:59:59` } : { von: beginn, bis: ende };
 }
 
 function eintrag(k: Knoten): DataboxEintrag | null {
@@ -144,12 +158,12 @@ async function holeListe(
     ["erltyp", erltyp ?? ""],
     ...(abschnitt
       ? ([
-          ["ts_zust_von", zeitpunkt(abschnitt.von)],
-          ["ts_zust_bis", zeitpunkt(abschnitt.bis)],
+          ["ts_zust_von", aufDerUhr(abschnitt).von],
+          ["ts_zust_bis", aufDerUhr(abschnitt).bis],
         ] as [string, Feldwert][])
       : []),
   ];
-  return nachRc(await rufe(verbindung, "getDatabox", felder, { geheim: zugang.pin }), liste);
+  return nachRc(await rufe(verbindung, "getDatabox", felder, { geheim: pinVon(zugang) }), liste);
 }
 
 /** Liste der DataBox; ein langer Zeitraum geht in Abschnitten, ein Eintrag an der Grenze zweier Abschnitte kommt einmal */
@@ -191,7 +205,8 @@ export async function databoxEintrag(verbindung: Verbindung, zugang: FonZugang, 
       ["id", id],
       ["applkey", applkey],
     ],
-    { geheim: zugang.pin },
+    { geheim: pinVon(zugang) },
   );
-  return nachRc(antwort, (inhalt) => ("result" in inhalt ? base64(text(inhalt.result)) : null));
+  // Genau ein Ergebnis mit Text; leer, doppelt oder verschachtelt ist keine lesbare Antwort
+  return nachRc(antwort, (inhalt) => (typeof inhalt.result === "string" && inhalt.result.trim() ? base64(inhalt.result) : null));
 }

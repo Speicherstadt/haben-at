@@ -50,7 +50,7 @@ describe("mitSession (haben-at#17)", () => {
   it.each([
     ["Wartung", { rc: -2 }, "wartung"],
     ["Session-Fehler", { rc: -1 }, "fachlich"],
-    ["technischem Fehler", { rc: -3 }, "fachlich"],
+    ["technischem Fehler (rc -3)", { rc: -3 }, "technisch"],
     ["SOAP-Fault", { fault: "x" }, "technisch"],
     ["Netzwerkfehler", { abbruch: true }, "technisch"],
   ] as const)("nach %s beim Login keine Arbeit und kein Logout", async (_fall, antwort, art) => {

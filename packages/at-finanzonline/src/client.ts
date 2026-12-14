@@ -1,6 +1,6 @@
 import type { Verbindung } from "./aufruf.ts";
 import { type DataboxEintrag, type DataboxFilter, databox, databoxEintrag } from "./databox.ts";
-import type { FonErgebnis } from "./ergebnis.ts";
+import type { FonErgebnis, FonFehler } from "./ergebnis.ts";
 import { type FonArt, type Uebermittlung, upload } from "./fileupload.ts";
 import { login, logout } from "./session.ts";
 import type { FonZugang } from "./zugang.ts";
@@ -18,13 +18,17 @@ export interface FonSession {
   databoxEintrag(applkey: string): Promise<FonErgebnis<Uint8Array>>;
 }
 
+/** Ergebnis der Arbeit; `abmeldung` nur, wenn der Logout danach nicht geklappt hat */
+export type MitSessionErgebnis<T> = FonErgebnis<T> & { abmeldung?: FonFehler };
+
 export interface FinanzOnline {
   /**
-   * Meldet an, ruft `arbeit` mit der Session auf und meldet danach immer ab, auch wenn `arbeit` einen Fehler liefert
-   * oder wirft (die Ausnahme geht nach dem Logout weiter). Scheitert der Login, läuft `arbeit` nicht. Ein Fehler beim
-   * Logout ändert das Ergebnis nicht: Die Arbeit ist getan, und die Session läuft bei FinanzOnline ohnehin ab.
+   * Meldet an, ruft `arbeit` mit der Session auf und versucht danach genau einmal abzumelden, mit der Session-ID und den
+   * Zugangsdaten des Logins, auch wenn `arbeit` einen Fehler liefert oder wirft (die Ausnahme geht nach dem Logout
+   * weiter). Scheitert der Login, läuft `arbeit` nicht. Ein Fehler beim Logout ändert das Ergebnis der Arbeit nicht
+   * und steht in `abmeldung`. Was `arbeit` zurückgibt oder wirft, reicht das Paket unverändert weiter.
    */
-  mitSession<T>(zugang: FonZugang, arbeit: (session: FonSession) => Promise<FonErgebnis<T>>): Promise<FonErgebnis<T>>;
+  mitSession<T>(zugang: FonZugang, arbeit: (session: FonSession) => Promise<FonErgebnis<T>>): Promise<MitSessionErgebnis<T>>;
 }
 
 export interface FinanzOnlineOptionen {
@@ -42,15 +46,19 @@ export function finanzOnline({ fetch = globalThis.fetch, timeoutMs = 60_000, jet
       const angemeldet = await login(verbindung, zugang);
       if (angemeldet.art !== "ok") return angemeldet;
       const id = angemeldet.daten;
-      try {
-        return await arbeit({
-          upload: (art, uebermittlung, data) => upload(verbindung, zugang, id, art, uebermittlung, data),
-          databox: (filter = {}) => databox(verbindung, zugang, id, filter, jetzt()),
-          databoxEintrag: (applkey) => databoxEintrag(verbindung, zugang, id, applkey),
+      const session: FonSession = {
+        upload: (art, uebermittlung, data) => upload(verbindung, zugang, id, art, uebermittlung, data),
+        databox: (filter = {}) => databox(verbindung, zugang, id, filter, jetzt()),
+        databoxEintrag: (applkey) => databoxEintrag(verbindung, zugang, id, applkey),
+      };
+      const ergebnis = await Promise.resolve()
+        .then(() => arbeit(session))
+        .catch(async (fehler: unknown) => {
+          await logout(verbindung, zugang, id);
+          throw fehler;
         });
-      } finally {
-        await logout(verbindung, zugang, id);
-      }
+      const abgemeldet = await logout(verbindung, zugang, id);
+      return abgemeldet.art === "ok" ? ergebnis : { ...ergebnis, abmeldung: abgemeldet };
     },
   };
 }

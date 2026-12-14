@@ -77,6 +77,8 @@ const parser = new XMLParser({
   ignoreAttributes: true,
   // rc, Steuernummern und Schlüssel bleiben Text; Leerzeichen am Rand gehören nicht zum Wert
   parseTagValue: false,
+  // Auch numerische Zeichenreferenzen wie &#252; dekodieren: Meldungen lesbar, und eine so geschriebene PIN wird geschwärzt
+  htmlEntities: true,
   // Die Liste der DataBox kommt auch mit einem Eintrag als Liste (databox.xsd: result maxOccurs="unbounded")
   isArray: (_name, jpath) => String(jpath) === "Envelope.Body.getDataboxResponse.result",
 });

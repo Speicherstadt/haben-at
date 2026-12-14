@@ -4,7 +4,7 @@ import { finanzOnline } from "./client.ts";
 import { type FakeAntwort, fakeFinanzOnline, fakeFinanzOnlineServer } from "./fake-client.ts";
 import { xmlText } from "./soap.ts";
 import { JETZT, PIN, zugang } from "./test-fon.ts";
-import { fonZugang, zugangFehler } from "./zugang.ts";
+import { fonZugang, pinVon, zugangFehler } from "./zugang.ts";
 
 const KONSOLE = ["log", "info", "warn", "error", "debug", "trace"] as const;
 
@@ -16,7 +16,7 @@ describe("PIN (haben-at#17: nie loggen, auch nicht im Request-Dump)", () => {
 
   it("steht nicht in JSON, String, inspect, Spread oder den Schlüsseln des Zugangs, ist aber lesbar", () => {
     const z = zugang();
-    expect(z.pin).toBe(PIN);
+    expect(pinVon(z)).toBe(PIN);
     for (const ausgabe of [
       JSON.stringify(z),
       String(z),

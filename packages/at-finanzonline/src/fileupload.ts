@@ -1,6 +1,6 @@
 import { nachRc, rufe, type Verbindung } from "./aufruf.ts";
-import type { FonErgebnis } from "./ergebnis.ts";
-import type { FonZugang } from "./zugang.ts";
+import { type FonErgebnis, technisch } from "./ergebnis.ts";
+import { type FonZugang, pinVon } from "./zugang.ts";
 
 /**
  * File-Upload-Webservice (BMF, „File-Upload-Webservice“, Stand 04.03.2026): `upload(tid, benid, id, art,
@@ -61,9 +61,15 @@ export type FonArt = (typeof FON_ARTEN)[number];
 export type Uebermittlung = "T" | "P";
 
 export const UPLOAD_ABGEBROCHEN =
-  "Die Verbindung zu FinanzOnline ist abgebrochen. Ob die Daten angekommen sind, ist unklar: vor einem neuen Versand das Postausgangsbuch oder das Protokoll in der DataBox prüfen.";
+  "Keine verlässliche Antwort von FinanzOnline. Ob die Daten angekommen sind, ist unklar: vor einem neuen Versand das Postausgangsbuch oder das Protokoll in der DataBox prüfen.";
 
-/** Ein Upload, ohne Wiederholung: Nach einem Abbruch kann die Übermittlung trotzdem angekommen sein */
+/** Zeichen, die XML 1.0 nicht erlaubt (W3C XML 1.0, Abschnitt 2.2, Char); auch in CDATA nicht */
+const KEIN_XML_ZEICHEN = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
+
+/**
+ * Ein Upload, ohne Wiederholung: Ohne verlässliche Antwort (Abbruch, HTTP-Fehler, unlesbar) kann die Übermittlung
+ * trotzdem angekommen sein. Zeilenenden CR und CRLF im CDATA liest FinanzOnline wie jeder XML-Parser als LF.
+ */
 export async function upload(
   verbindung: Verbindung,
   zugang: FonZugang,
@@ -72,6 +78,7 @@ export async function upload(
   uebermittlung: Uebermittlung,
   data: string,
 ): Promise<FonErgebnis<{ msg: string }>> {
+  if (KEIN_XML_ZEICHEN.test(data)) return technisch("Die Daten enthalten ein Zeichen, das XML 1.0 nicht erlaubt (vor dem Aufruf geprüft, nichts gesendet).");
   const antwort = await rufe(
     verbindung,
     "upload",
@@ -84,7 +91,7 @@ export async function upload(
       // „Zu übermittelnde Daten (XML-File lt. BMF-Homepage), eingebettet in einem CDATA-Abschnitt“
       ["data", { cdata: data }],
     ],
-    { geheim: zugang.pin, beiAbbruch: UPLOAD_ABGEBROCHEN },
+    { geheim: pinVon(zugang), unklar: UPLOAD_ABGEBROCHEN },
   );
   return nachRc(antwort, (_inhalt, msg) => ({ msg }));
 }

@@ -1,7 +1,7 @@
 import { nachRc, rufe, type Verbindung } from "./aufruf.ts";
 import { type FonErgebnis, RC_ZUGANG, technisch } from "./ergebnis.ts";
 import { text } from "./soap.ts";
-import { type FonZugang, zugangFehler } from "./zugang.ts";
+import { type FonZugang, pinVon, zugangFehler } from "./zugang.ts";
 
 /**
  * Session-Webservice (BMF, „Session-Webservice“, Stand 06.11.2019): `login(tid, benid, pin, herstellerid)` liefert
@@ -22,16 +22,17 @@ export async function login(verbindung: Verbindung, zugang: FonZugang): Promise<
     [
       ["tid", zugang.tid],
       ["benid", zugang.benid],
-      ["pin", zugang.pin],
+      ["pin", pinVon(zugang) ?? ""],
       ["herstellerid", zugang.herstellerid],
     ],
-    { geheim: zugang.pin },
+    { geheim: pinVon(zugang) },
   );
   if (antwort.art === "antwort" && antwort.rc === RC_ZUGANG) return { art: "zugang", msg: antwort.msg };
-  return nachRc(antwort, (inhalt) => {
-    const id = text(inhalt.id).trim();
-    return SESSION_ID.test(id) ? id : null;
-  });
+  const id = antwort.art === "antwort" ? text(antwort.inhalt.id).trim() : "";
+  const ergebnis = nachRc(antwort, () => (SESSION_ID.test(id) ? id : null));
+  // rc 0 mit einer ID außerhalb der XSD: Die Session ist womöglich offen, also ein Logout-Versuch mit dieser ID
+  if (ergebnis.art === "technisch" && antwort.art === "antwort" && antwort.rc === 0 && id) await logout(verbindung, zugang, id);
+  return ergebnis;
 }
 
 export async function logout(verbindung: Verbindung, zugang: FonZugang, id: string): Promise<FonErgebnis<undefined>> {
@@ -43,7 +44,7 @@ export async function logout(verbindung: Verbindung, zugang: FonZugang, id: stri
       ["benid", zugang.benid],
       ["id", id],
     ],
-    { geheim: zugang.pin },
+    { geheim: pinVon(zugang) },
   );
   return nachRc(antwort, () => undefined);
 }
