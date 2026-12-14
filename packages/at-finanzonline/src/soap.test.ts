@@ -45,4 +45,9 @@ describe("SOAP-Nachrichten (haben-at#17)", () => {
     // Antwort einer anderen Operation
     expect(leseAntwort(antwort, "login")).toEqual({ art: "unlesbar" });
   });
+
+  it("dekodiert numerische Zeichenreferenzen in Meldungen", () => {
+    const antwort = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:fileuploadResponse xmlns:ns2="https://finanzonline.bmf.gv.at/fon/ws/fileupload"><ns2:rc>-4</ns2:rc><ns2:msg>Gr&#252;&#xDF;e</ns2:msg></ns2:fileuploadResponse></S:Body></S:Envelope>`;
+    expect(leseAntwort(antwort, "upload")).toMatchObject({ msg: "Grüße" });
+  });
 });

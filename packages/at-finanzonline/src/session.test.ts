@@ -19,7 +19,7 @@ describe("Session-Webservice (haben-at#17)", () => {
   it.each([
     [-1, { art: "fachlich", rc: -1, msg: "Session" }],
     [-2, { art: "wartung", msg: "Session" }],
-    [-3, { art: "fachlich", rc: -3, msg: "Session" }],
+    [-3, { art: "technisch", text: "FinanzOnline meldet einen technischen Fehler (rc -3): Session" }],
     [-4, { art: "zugang", msg: "Session" }],
   ])("Login mit rc %i", async (rc, erwartet) => {
     const { verbindung: v, server } = verbindung({ antworten: { login: { rc, msg: "Session" } } });
@@ -72,9 +72,24 @@ describe("Session-Webservice (haben-at#17)", () => {
   it.each([
     [-1, "fachlich"],
     [-2, "wartung"],
-    [-3, "fachlich"],
+    [-3, "technisch"],
   ])("Logout mit rc %i", async (rc, art) => {
     const { verbindung: v } = verbindung({ antworten: { logout: { rc, msg: "x" } } });
     expect(await logout(v, zugang(), "FAKE000000000001")).toMatchObject({ art });
+  });
+
+  it("ein kopierter Zugang ohne PIN ist technisch, ohne Request", async () => {
+    const { verbindung: v, server } = verbindung();
+    const kopie = { ...zugang(), benid: "ANDERE01" };
+    expect(await login(v, kopie)).toMatchObject({ art: "technisch", text: expect.stringContaining("keine Anmeldung") });
+    expect(server.aufrufe).toHaveLength(0);
+  });
+
+  it("rc 0 mit ungültiger Session-ID: ein Logout-Versuch mit der gelieferten ID, dann technisch", async () => {
+    const antwort = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:loginResponse xmlns:ns2="https://finanzonline.bmf.gv.at/fon/ws/session"><ns2:id>kurz&amp;x</ns2:id><ns2:rc>0</ns2:rc></ns2:loginResponse></S:Body></S:Envelope>`;
+    const { verbindung: v, server } = verbindung({ antworten: { login: { http: 200, body: antwort } } });
+    expect(await login(v, zugang())).toMatchObject({ art: "technisch" });
+    expect(server.aufrufe.map((a) => a.aktion)).toEqual(["login", "logout"]);
+    expect(server.aufrufe[1]?.body).toContain("<fon:id>kurz&amp;x</fon:id>");
   });
 });

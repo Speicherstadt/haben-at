@@ -67,9 +67,13 @@ describe("mitSession (haben-at#17)", () => {
     expect(aktionen(client)).toEqual(["login", "upload", "logout"]);
   });
 
-  it("ein Fehler beim Logout ändert das Ergebnis der Arbeit nicht", async () => {
+  it("ein Fehler beim Logout ändert das Ergebnis der Arbeit nicht, wird aber getrennt gemeldet", async () => {
     const client = fon({ antworten: { logout: { abbruch: true } } });
-    expect(await client.mitSession(zugang(), (s) => s.upload("U30", "T", UVA))).toMatchObject({ art: "ok" });
+    expect(await client.mitSession(zugang(), (s) => s.upload("U30", "T", UVA))).toMatchObject({
+      art: "ok",
+      abmeldung: { art: "technisch", text: "FinanzOnline ist nicht erreichbar." },
+    });
+    expect(await fon().mitSession(zugang(), (s) => s.upload("U30", "T", UVA))).not.toHaveProperty("abmeldung");
     expect(aktionen(client)).toEqual(["login", "upload", "logout"]);
   });
 
@@ -93,5 +97,33 @@ describe("mitSession (haben-at#17)", () => {
       "https://finanzonline.bmf.gv.at/fon/ws/databox",
       "https://finanzonline.bmf.gv.at:443/fonws/ws/session",
     ]);
+  });
+
+  it("meldet mit den Zugangsdaten des Logins ab, auch wenn der Zugang danach verändert wird", async () => {
+    const client = fon();
+    const z = zugang();
+    await client.mitSession(z, async () => {
+      try {
+        Object.assign(z, { tid: "ANDERE000001", benid: "ANDERE01" });
+      } catch {
+        // ein eingefrorener Zugang wirft hier; beides ist recht
+      }
+      return { art: "ok", daten: null };
+    });
+    expect(client.aufrufe[1]?.body).toContain("<fon:tid>T00000000001</fon:tid><fon:benid>WEBSERV01</fon:benid>");
+  });
+
+  it("folgt keiner Umleitung: der Request mit der PIN geht nur an die Adresse aus der WSDL", async () => {
+    const server = fakeFinanzOnlineServer({ jetzt: () => JETZT });
+    const umleitungen: (RequestRedirect | undefined)[] = [];
+    const client = finanzOnline({
+      jetzt: () => JETZT,
+      fetch: (url, init) => {
+        umleitungen.push(init?.redirect);
+        return server.fetch(url, init);
+      },
+    });
+    await client.mitSession(zugang(), (s) => s.databox());
+    expect(umleitungen).toEqual(["error", "error", "error"]);
   });
 });

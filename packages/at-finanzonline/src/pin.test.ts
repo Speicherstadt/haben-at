@@ -23,6 +23,7 @@ describe("PIN (haben-at#17: nie loggen, auch nicht im Request-Dump)", () => {
       `${z}`,
       inspect(z),
       inspect(z, { showHidden: true }),
+      inspect(z, { showHidden: true, customInspect: false }),
       JSON.stringify({ ...z }),
       Object.keys(z).join(),
     ]) {
@@ -82,5 +83,21 @@ describe("PIN (haben-at#17: nie loggen, auch nicht im Request-Dump)", () => {
     });
     await client.mitSession(zugang(), async (s) => s.databox());
     expect(bodies.map(enthaeltPin)).toEqual([true, false, false]);
+  });
+
+  it("steht nicht im Fault, auch wenn FinanzOnline sie als numerische Zeichenreferenzen zurückgibt", async () => {
+    const referenzen = [...PIN].map((z) => `&#${z.codePointAt(0)};`).join("");
+    const body = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault><faultcode>S:Server</faultcode><faultstring>pin=${referenzen}</faultstring></S:Fault></S:Body></S:Envelope>`;
+    const client = fakeFinanzOnline({ jetzt: () => JETZT, antworten: { login: { http: 500, body } } });
+    const ergebnis = await client.mitSession(zugang(), async () => ({ art: "ok", daten: null }));
+    expect(ergebnis).toEqual({ art: "technisch", text: "FinanzOnline meldet einen technischen Fehler: pin=***" });
+  });
+
+  it("der Fake hält die PIN auch bei anderer gültiger Schreibweise des Elements nicht fest", async () => {
+    const server = fakeFinanzOnlineServer({ jetzt: () => JETZT });
+    const body = `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><f:loginRequest xmlns:f="https://finanzonline.bmf.gv.at/fon/ws/session"><f:tid>T00000000001</f:tid><f:benid>WEBSERV01</f:benid><f:pin >${xmlText(PIN)}</f:pin ><pin xmlns="https://finanzonline.bmf.gv.at/fon/ws/session">${xmlText(PIN)}</pin></f:loginRequest></s:Body></s:Envelope>`;
+    await server.fetch("https://finanzonline.bmf.gv.at:443/fonws/ws/session", { method: "POST", headers: { SOAPAction: '"login"' }, body });
+    expect(server.aufrufe).toHaveLength(1);
+    expect(enthaeltPin(JSON.stringify(server.aufrufe))).toBe(false);
   });
 });

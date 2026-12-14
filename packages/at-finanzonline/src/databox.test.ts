@@ -26,19 +26,20 @@ describe("Zeitfenster der DataBox (haben-at#17)", () => {
   });
 
   it("höchstens 31 Tage zurück, sonst Fehler statt still gekürzt", () => {
-    const PUFFER = 5 * 60_000;
+    const PUFFER = 65 * 60_000;
     expect(zeitfenster({ von: new Date(tageZurueck(31).getTime() + PUFFER), bis: tageZurueck(30) }, JETZT)).toMatchObject({ art: "abschnitte" });
     expect(zeitfenster({ von: new Date(tageZurueck(31).getTime() - 1000), bis: JETZT }, JETZT)).toMatchObject({ art: "fehler" });
   });
 
-  it("lässt an der 31-Tage-Grenze 5 Minuten Puffer: FinanzOnline prüft mit seiner eigenen, späteren Uhr", () => {
+  it("lässt an der 31-Tage-Grenze 1 Stunde und 5 Minuten Puffer: Uhr von FinanzOnline, 31 Tage auf der Uhr über die Zeitumstellung", () => {
     // Gesendet wird ohne Millisekunden, und bis der Request ankommt, ist die Uhr des Servers weiter
     expect(zeitfenster({ von: tageZurueck(31), bis: tageZurueck(30) }, JETZT)).toMatchObject({ art: "fehler" });
     expect(zeitfenster({ von: new Date(tageZurueck(31).getTime() + 4 * 60_000), bis: tageZurueck(30) }, JETZT)).toMatchObject({ art: "fehler" });
+    expect(zeitfenster({ von: new Date(tageZurueck(31).getTime() + 30 * 60_000), bis: tageZurueck(30) }, JETZT)).toMatchObject({ art: "fehler" });
   });
 
   it("teilt 31 Tage in lückenlose Abschnitte unter 7 Tagen", () => {
-    const von = new Date(tageZurueck(31).getTime() + 5 * 60_000);
+    const von = new Date(tageZurueck(31).getTime() + 65 * 60_000);
     const fenster = zeitfenster({ von, bis: JETZT }, JETZT);
     const abschnitte = fenster.art === "abschnitte" ? fenster.abschnitte : [];
     expect(abschnitte).toHaveLength(5);
@@ -143,13 +144,13 @@ describe("DataBox-Download-Webservice (haben-at#17)", () => {
   it.each([
     [-1, "fachlich"],
     [-2, "wartung"],
-    [-3, "fachlich"],
+    [-3, "technisch"],
     [-4, "fachlich"],
     [-5, "fachlich"],
     [-6, "fachlich"],
   ])("Liste mit rc %i", async (rc, art) => {
     const { verbindung: v } = verbindung({ antworten: { getDatabox: { rc, msg: "m" } } });
-    expect(await databox(v, zugang(), ID, {}, JETZT)).toEqual(art === "wartung" ? { art, msg: "m" } : { art, rc, msg: "m" });
+    expect(await databox(v, zugang(), ID, {}, JETZT)).toMatchObject({ art });
   });
 
   it("holt ein Dokument mit applkey und dekodiert Base64", async () => {
@@ -160,26 +161,43 @@ describe("DataBox-Download-Webservice (haben-at#17)", () => {
     expect(feldnamen(server.aufrufe[0]?.body ?? "")).toEqual(["tid", "benid", "id", "applkey"]);
   });
 
-  it("ungültiges Base64 oder fehlendes Ergebnis ist technisch", async () => {
+  it("ungültiges Base64, fehlendes, leeres, doppeltes oder verschachteltes Ergebnis ist technisch", async () => {
     const ohne = eintragAntwort("").replace("<ns2:result></ns2:result>", "");
     const { verbindung: v } = verbindung({
       antworten: {
         getDataboxEntry: [
           { http: 200, body: eintragAntwort("%%%") },
           { http: 200, body: ohne },
+          { http: 200, body: eintragAntwort("") },
+          { http: 200, body: eintragAntwort(`${btoa("a")}</ns2:result><ns2:result>${btoa("b")}`) },
+          { http: 200, body: eintragAntwort(`<ns2:teil>${btoa("a")}</ns2:teil>`) },
         ],
       },
     });
-    expect(await databoxEintrag(v, zugang(), ID, "K1")).toMatchObject({ art: "technisch" });
-    expect(await databoxEintrag(v, zugang(), ID, "K1")).toMatchObject({ art: "technisch" });
+    for (const _ of [1, 2, 3, 4, 5]) expect(await databoxEintrag(v, zugang(), ID, "K1")).toMatchObject({ art: "technisch" });
   });
 
   it.each([
     [-1, "fachlich"],
     [-2, "wartung"],
-    [-3, "fachlich"],
+    [-3, "technisch"],
   ])("Dokument mit rc %i", async (rc, art) => {
     const { verbindung: v } = verbindung({ antworten: { getDataboxEntry: { rc, msg: "m" } } });
     expect(await databoxEintrag(v, zugang(), ID, "K1")).toMatchObject({ art });
+  });
+
+  it("Herbst: eine Stunde, die es zweimal gibt, wird als ganze Stunde abgefragt statt umgedreht", async () => {
+    // 25.10.2026: 03:00 Sommerzeit wird 02:00 Winterzeit; 00:50Z ist 02:50 (erstes Mal), 01:10Z ist 02:10 (zweites Mal)
+    const jetzt = new Date("2026-10-26T12:00:00Z");
+    const { verbindung: v, server } = verbindung({ jetzt: () => jetzt, antworten: { getDatabox: { http: 200, body: listeXml() } } });
+    await databox(v, zugang(), ID, { von: new Date("2026-10-25T00:50:00Z"), bis: new Date("2026-10-25T01:10:00Z") }, jetzt);
+    expect(requestFelder(server.aufrufe[0]?.body ?? "")).toMatchObject({ ts_zust_von: "2026-10-25T02:00:00", ts_zust_bis: "2026-10-25T02:59:59" });
+  });
+
+  it("ein Ende in der Zukunft gilt als jetzt, statt tausende Abschnitte abzufragen", async () => {
+    const { verbindung: v, server } = verbindung({ antworten: { getDatabox: { http: 200, body: listeXml() } } });
+    await databox(v, zugang(), ID, { von: tageZurueck(2), bis: new Date(JETZT.getTime() + 10_000 * TAG) }, JETZT);
+    expect(server.aufrufe).toHaveLength(1);
+    expect(requestFelder(server.aufrufe[0]?.body ?? "").ts_zust_bis).toBe("2026-12-14T12:00:00");
   });
 });
