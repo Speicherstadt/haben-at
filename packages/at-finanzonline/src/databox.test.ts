@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { databox, databoxEintrag, zeitfenster, zeitpunkt } from "./databox.ts";
+import { fakeFinanzOnline } from "./fake-client.ts";
 import { feldnamen, JETZT, requestFelder, verbindung, zugang } from "./test-fon.ts";
 
 const ID = "FAKE000000000001";
@@ -199,5 +200,24 @@ describe("DataBox-Download-Webservice (haben-at#17)", () => {
     await databox(v, zugang(), ID, { von: tageZurueck(2), bis: new Date(JETZT.getTime() + 10_000 * TAG) }, JETZT);
     expect(server.aufrufe).toHaveLength(1);
     expect(requestFelder(server.aufrufe[0]?.body ?? "").ts_zust_bis).toBe("2026-12-14T12:00:00");
+  });
+
+  it("Herbst: findet eine Zustellung im zweiten Durchlauf der doppelten Stunde, auch wenn der Zeitraum davor beginnt", async () => {
+    // 00:05Z ist 02:05 im ersten, 01:05Z 02:05 im zweiten Durchlauf; gesucht wird 00:10Z bis 01:50Z (02:10 bis 02:50)
+    let uhr = new Date("2026-10-25T00:05:00Z");
+    const client = fakeFinanzOnline({ jetzt: () => uhr });
+    const uva = "<ERKLAERUNGS_UEBERMITTLUNG/>";
+    await client.mitSession(zugang(), (s) => s.upload("U30", "T", uva));
+    uhr = new Date("2026-10-25T01:05:00Z");
+    await client.mitSession(zugang(), (s) => s.upload("U30", "T", uva));
+    uhr = new Date("2026-10-26T12:00:00Z");
+    const ergebnis = await client.mitSession(zugang(), (s) => s.databox({ von: new Date("2026-10-25T00:10:00Z"), bis: new Date("2026-10-25T01:50:00Z") }));
+    expect(ergebnis.art === "ok" && ergebnis.daten.map((e) => e.applkey)).toContain("fake00000002");
+  });
+
+  it("eine ungültige Uhr ist ein technischer Fehler statt einer leeren Liste", async () => {
+    const { verbindung: v, server } = verbindung();
+    expect(await databox(v, zugang(), ID, { von: tageZurueck(2), bis: tageZurueck(1) }, new Date("x"))).toMatchObject({ art: "technisch" });
+    expect(server.aufrufe).toHaveLength(0);
   });
 });

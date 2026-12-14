@@ -1,9 +1,10 @@
 import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { finanzOnline } from "./client.ts";
+import { login } from "./session.ts";
 import { type FakeAntwort, fakeFinanzOnline, fakeFinanzOnlineServer } from "./fake-client.ts";
 import { xmlText } from "./soap.ts";
-import { JETZT, PIN, zugang } from "./test-fon.ts";
+import { JETZT, PIN, verbindung, zugang } from "./test-fon.ts";
 import { fonZugang, pinVon, zugangFehler } from "./zugang.ts";
 
 const KONSOLE = ["log", "info", "warn", "error", "debug", "trace"] as const;
@@ -96,6 +97,48 @@ describe("PIN (haben-at#17: nie loggen, auch nicht im Request-Dump)", () => {
   it("der Fake hält die PIN auch bei anderer gültiger Schreibweise des Elements nicht fest", async () => {
     const server = fakeFinanzOnlineServer({ jetzt: () => JETZT });
     const body = `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><f:loginRequest xmlns:f="https://finanzonline.bmf.gv.at/fon/ws/session"><f:tid>T00000000001</f:tid><f:benid>WEBSERV01</f:benid><f:pin >${xmlText(PIN)}</f:pin ><pin xmlns="https://finanzonline.bmf.gv.at/fon/ws/session">${xmlText(PIN)}</pin></f:loginRequest></s:Body></s:Envelope>`;
+    await server.fetch("https://finanzonline.bmf.gv.at:443/fonws/ws/session", { method: "POST", headers: { SOAPAction: '"login"' }, body });
+    expect(server.aufrufe).toHaveLength(1);
+    expect(enthaeltPin(JSON.stringify(server.aufrufe))).toBe(false);
+  });
+
+  it("steht nicht im Ergebnis, wenn FinanzOnline nicht in UTF-8 antwortet und eine PIN mit Umlaut zurückgibt", async () => {
+    const pin = "Grüße4711geheim";
+    const z = fonZugang({ tid: "T00000000001", benid: "WEBSERV01", pin, herstellerid: "ATU00000000" });
+    const fault = `<?xml version="1.0" encoding="ISO-8859-1"?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault><faultcode>S:Server</faultcode><faultstring>Login ${pin}</faultstring></S:Fault></S:Body></S:Envelope>`;
+    const latin1 = Uint8Array.from(fault, (c) => c.charCodeAt(0));
+    const ergebnis = await login({ fetch: async () => new Response(latin1, { status: 500 }), timeoutMs: 1_000 }, z);
+    expect(JSON.stringify(ergebnis)).not.toContain("4711geheim");
+  });
+
+  it("eine PIN mit Leerzeichen am Rand, Zeilenumbruch, Tabulator, NUL oder einzelnem Surrogat geht nicht hinaus", async () => {
+    const { verbindung: v, server } = verbindung();
+    for (const pin of [" geheim4711", "geheim4711 ", "abc\r\ndef", "abc\ndef", "abc\tdef", "abc\u0000def", "abc\uD800def"]) {
+      const z = fonZugang({ tid: "T00000000001", benid: "WEBSERV01", pin, herstellerid: "ATU00000000" });
+      expect(await login(v, z)).toMatchObject({ art: "technisch", zustellung: "nicht_gesendet" });
+    }
+    expect(server.aufrufe).toHaveLength(0);
+  });
+
+  it("ein Fault beim Login mit zurückgespiegeltem Request erscheint nur als fester Text", async () => {
+    const referenzen = [...PIN].map((z) => `&#${z.codePointAt(0)};`).join("");
+    const body = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault><faultcode>S:Server</faultcode><faultstring><![CDATA[<pin>${referenzen}</pin>]]></faultstring></S:Fault></S:Body></S:Envelope>`;
+    const { verbindung: v } = verbindung({ antworten: { login: { http: 500, body } } });
+    const ergebnis = await login(v, zugang());
+    expect(ergebnis).toEqual({ art: "technisch", text: "FinanzOnline meldet beim Login einen technischen Fehler (SOAP-Fault)." });
+  });
+
+  it("eine Session-ID, die die PIN enthält, wird verworfen und nirgends mehr gesendet", async () => {
+    const z = fonZugang({ tid: "T00000000001", benid: "WEBSERV01", pin: "GEHEIM4711AB", herstellerid: "ATU00000000" });
+    const antwort = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:loginResponse xmlns:ns2="https://finanzonline.bmf.gv.at/fon/ws/session"><ns2:id>GEHEIM4711AB</ns2:id><ns2:rc>0</ns2:rc></ns2:loginResponse></S:Body></S:Envelope>`;
+    const client = fakeFinanzOnline({ jetzt: () => JETZT, antworten: { login: { http: 200, body: antwort } } });
+    expect(await client.mitSession(z, async () => ({ art: "ok", daten: null }))).toMatchObject({ art: "technisch" });
+    expect(client.aufrufe.map((a) => a.aktion)).toEqual(["login"]);
+  });
+
+  it("der Fake lässt sich nicht mit einem XML-Kommentar im PIN-Element täuschen", async () => {
+    const server = fakeFinanzOnlineServer({ jetzt: () => JETZT });
+    const body = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><f:loginRequest xmlns:f="https://finanzonline.bmf.gv.at/fon/ws/session"><f:tid>T00000000001</f:tid><f:benid>WEBSERV01</f:benid><f:pin>a<!--</f:pin>-->${xmlText(PIN)}</f:pin><f:herstellerid>ATU00000000</f:herstellerid></f:loginRequest></s:Body></s:Envelope>`;
     await server.fetch("https://finanzonline.bmf.gv.at:443/fonws/ws/session", { method: "POST", headers: { SOAPAction: '"login"' }, body });
     expect(server.aufrufe).toHaveLength(1);
     expect(enthaeltPin(JSON.stringify(server.aufrufe))).toBe(false);

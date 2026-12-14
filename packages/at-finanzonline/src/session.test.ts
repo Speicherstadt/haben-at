@@ -92,4 +92,10 @@ describe("Session-Webservice (haben-at#17)", () => {
     expect(server.aufrufe.map((a) => a.aktion)).toEqual(["login", "logout"]);
     expect(server.aufrufe[1]?.body).toContain("<fon:id>kurz&amp;x</fon:id>");
   });
+
+  it("rc -4 beim Login gilt auch mit HTTP 500 als Zugangsfehler, damit niemand wiederholt", async () => {
+    const antwort = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:loginResponse xmlns:ns2="https://finanzonline.bmf.gv.at/fon/ws/session"><ns2:id></ns2:id><ns2:rc>-4</ns2:rc><ns2:msg>ungültig</ns2:msg></ns2:loginResponse></S:Body></S:Envelope>`;
+    const { verbindung: v } = verbindung({ antworten: { login: { http: 500, body: antwort } } });
+    expect(await login(v, zugang())).toEqual({ art: "zugang", msg: "ungültig" });
+  });
 });

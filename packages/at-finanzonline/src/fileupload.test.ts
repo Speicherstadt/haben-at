@@ -74,4 +74,18 @@ describe("File-Upload-Webservice (haben-at#17)", () => {
     expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toEqual({ art: "technisch", text: UPLOAD_ABGEBROCHEN });
     expect(server.aufrufe).toHaveLength(1);
   });
+
+  it("sagt maschinenlesbar, ob gesendet wurde: nicht gesendet, oder unklar nach Abbruch, Fault mit HTTP-Fehler und rc -3", async () => {
+    const fault = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault><faultcode>S:Server</faultcode><faultstring>x</faultstring></S:Fault></S:Body></S:Envelope>`;
+    const { verbindung: v } = verbindung({ antworten: { upload: [{ abbruch: true }, { http: 500, body: fault }, { rc: -3, msg: "m" }] } });
+    expect(await upload(v, zugang(), ID, "U30", "P", "\u0001")).toMatchObject({ art: "technisch", zustellung: "nicht_gesendet" });
+    for (const _ of [1, 2, 3]) expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toMatchObject({ art: "technisch", zustellung: "unklar" });
+    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).not.toHaveProperty("zustellung", "nicht_gesendet");
+  });
+
+  it("eine Antwort, die nach rc 0 abbricht, ist keine Bestätigung", async () => {
+    const abgebrochen = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:fileuploadResponse xmlns:ns2="https://finanzonline.bmf.gv.at/fon/ws/fileupload"><ns2:rc>0</ns2:rc>`;
+    const { verbindung: v } = verbindung({ antworten: { upload: { http: 200, body: abgebrochen } } });
+    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toMatchObject({ art: "technisch", zustellung: "unklar" });
+  });
 });
