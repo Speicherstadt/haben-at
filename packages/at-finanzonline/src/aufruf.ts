@@ -1,0 +1,66 @@
+import { type FonErgebnis, type FonFehler, RC_OK, RC_WARTUNG, technisch } from "./ergebnis.ts";
+import { FON_AKTIONEN, FON_DIENSTE, type FonAktion, type Feldwert, type Knoten, leseAntwort, umschlag, xmlText } from "./soap.ts";
+
+export interface Verbindung {
+  fetch: typeof globalThis.fetch;
+  timeoutMs: number;
+}
+
+export type Antwort = { art: "antwort"; rc: number; msg: string; inhalt: Knoten };
+
+export const NICHT_ERREICHBAR = "FinanzOnline ist nicht erreichbar.";
+
+/** Ersetzt ein Geheimnis (die PIN), falls FinanzOnline den Request in einer Meldung wiedergibt */
+export function schwaerze(wert: string, geheim: string | undefined): string {
+  if (!geheim) return wert;
+  return wert.replaceAll(geheim, "***").replaceAll(xmlText(geheim), "***");
+}
+
+async function sende(verbindung: Verbindung, aktion: FonAktion, body: string): Promise<{ status: number; text: string } | null> {
+  try {
+    const antwort = await verbindung.fetch(FON_DIENSTE[FON_AKTIONEN[aktion].dienst].url, {
+      method: "POST",
+      // SOAP 1.1: SOAPAction aus der WSDL (soap:operation), in Anführungszeichen wie im Beispiel des File-Upload-Webservice
+      headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: `"${aktion}"` },
+      body,
+      signal: AbortSignal.timeout(verbindung.timeoutMs),
+    });
+    // Auch das Lesen kann an der Zeitgrenze oder einem Abbruch der Verbindung scheitern
+    return { status: antwort.status, text: await antwort.text() };
+  } catch {
+    // Die Meldung von fetch wird nicht weitergegeben: Sie könnte Teile des Requests enthalten, beim Login die PIN
+    return null;
+  }
+}
+
+/**
+ * Ein Aufruf ohne Wiederholung. Eine Antwort mit Returncode kommt zurück, wie sie ist; was die Codes bedeuten,
+ * entscheidet der Dienst. `geheim` (die PIN) wird aus Fault und Meldung entfernt, bei jedem Dienst, nicht nur beim
+ * Login; `beiAbbruch` ersetzt den Text, wenn keine Antwort kommt.
+ */
+export async function rufe(
+  verbindung: Verbindung,
+  aktion: FonAktion,
+  felder: [string, Feldwert][],
+  { geheim, beiAbbruch = NICHT_ERREICHBAR }: { geheim?: string; beiAbbruch?: string } = {},
+): Promise<Antwort | FonFehler> {
+  const empfangen = await sende(verbindung, aktion, umschlag(aktion, felder));
+  if (!empfangen) return technisch(beiAbbruch);
+  const gelesen = leseAntwort(empfangen.text, aktion);
+  if (gelesen.art === "fault") return technisch(`FinanzOnline meldet einen technischen Fehler: ${schwaerze(gelesen.text, geheim) || "ohne Text"}`);
+  if (gelesen.art === "unlesbar") {
+    const ok = empfangen.status >= 200 && empfangen.status < 300;
+    return technisch(ok ? "Die Antwort von FinanzOnline lässt sich nicht lesen." : `FinanzOnline antwortet mit HTTP ${empfangen.status}.`);
+  }
+  return { ...gelesen, msg: schwaerze(gelesen.msg, geheim) };
+}
+
+/** Returncodes, die bei Logout, File Upload und DataBox gleich gelten; `daten` liest das Ergebnis bei rc 0 */
+export function nachRc<T>(antwort: Antwort | FonFehler, daten: (inhalt: Knoten, msg: string) => T | null): FonErgebnis<T> {
+  if (antwort.art !== "antwort") return antwort;
+  const { rc, msg, inhalt } = antwort;
+  if (rc === RC_WARTUNG) return { art: "wartung", msg };
+  if (rc !== RC_OK) return { art: "fachlich", rc, msg };
+  const gelesen = daten(inhalt, msg);
+  return gelesen === null ? technisch("Die Antwort von FinanzOnline lässt sich nicht lesen.") : { art: "ok", daten: gelesen };
+}

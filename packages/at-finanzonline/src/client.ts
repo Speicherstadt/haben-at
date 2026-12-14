@@ -1,0 +1,56 @@
+import type { Verbindung } from "./aufruf.ts";
+import { type DataboxEintrag, type DataboxFilter, databox, databoxEintrag } from "./databox.ts";
+import type { FonErgebnis } from "./ergebnis.ts";
+import { type FonArt, type Uebermittlung, upload } from "./fileupload.ts";
+import { login, logout } from "./session.ts";
+import type { FonZugang } from "./zugang.ts";
+
+/**
+ * Client für die FinanzOnline-Webservices: anmelden, mit der Session arbeiten, abmelden. Es gibt keine Wiederholung:
+ * nicht nach rc -4 beim Login (Kontosperre, haben-at#17), nicht bei Wartung (rc -2) und nicht nach einem Abbruch beim
+ * Upload, nach dem die Daten trotzdem angekommen sein können. Ob und wann es neu versucht wird, entscheidet die App.
+ */
+
+/** Was in einer Session geht; jede Methode ist genau ein Request, außer `databox` mit einem Zeitraum über 7 Tage */
+export interface FonSession {
+  upload(art: FonArt, uebermittlung: Uebermittlung, data: string): Promise<FonErgebnis<{ msg: string }>>;
+  databox(filter?: DataboxFilter): Promise<FonErgebnis<DataboxEintrag[]>>;
+  databoxEintrag(applkey: string): Promise<FonErgebnis<Uint8Array>>;
+}
+
+export interface FinanzOnline {
+  /**
+   * Meldet an, ruft `arbeit` mit der Session auf und meldet danach immer ab, auch wenn `arbeit` einen Fehler liefert
+   * oder wirft (die Ausnahme geht nach dem Logout weiter). Scheitert der Login, läuft `arbeit` nicht. Ein Fehler beim
+   * Logout ändert das Ergebnis nicht: Die Arbeit ist getan, und die Session läuft bei FinanzOnline ohnehin ab.
+   */
+  mitSession<T>(zugang: FonZugang, arbeit: (session: FonSession) => Promise<FonErgebnis<T>>): Promise<FonErgebnis<T>>;
+}
+
+export interface FinanzOnlineOptionen {
+  fetch?: typeof globalThis.fetch;
+  /** Zeitgrenze je Request, Standard 60 s */
+  timeoutMs?: number;
+  /** Uhr für die Zeitfenster der DataBox (Tests) */
+  jetzt?: () => Date;
+}
+
+export function finanzOnline({ fetch = globalThis.fetch, timeoutMs = 60_000, jetzt = () => new Date() }: FinanzOnlineOptionen = {}): FinanzOnline {
+  const verbindung: Verbindung = { fetch, timeoutMs };
+  return {
+    async mitSession(zugang, arbeit) {
+      const angemeldet = await login(verbindung, zugang);
+      if (angemeldet.art !== "ok") return angemeldet;
+      const id = angemeldet.daten;
+      try {
+        return await arbeit({
+          upload: (art, uebermittlung, data) => upload(verbindung, zugang, id, art, uebermittlung, data),
+          databox: (filter = {}) => databox(verbindung, zugang, id, filter, jetzt()),
+          databoxEintrag: (applkey) => databoxEintrag(verbindung, zugang, id, applkey),
+        });
+      } finally {
+        await logout(verbindung, zugang, id);
+      }
+    },
+  };
+}

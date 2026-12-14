@@ -1,0 +1,193 @@
+import { nachRc, rufe, type Verbindung } from "./aufruf.ts";
+import type { FonErgebnis } from "./ergebnis.ts";
+import { type Feldwert, type Knoten, knoten, text } from "./soap.ts";
+import type { FonZugang } from "./zugang.ts";
+
+/**
+ * DataBox-Download-Webservice (BMF, „DataBox-Download-Webservice“, Stand 29.10.2026, und databox.xsd).
+ *
+ * - `getDatabox(tid, benid, id, erltyp, ts_zust_von?, ts_zust_bis?)`: ohne Zeitraum alle ungelesenen Inhalte; mit
+ *   Zeitraum gelesene und ungelesene, höchstens 31 Tage zurück und höchstens 7 Tage je Aufruf. `erltyp` ist in der XSD
+ *   Pflicht, darf aber leer sein (minLength 0): dann alle Arten.
+ * - `getDataboxEntry(tid, benid, id, applkey)`: das Dokument Base64-codiert. „Ab diesem Zeitpunkt gilt der
+ *   DataBoxEintrag als gelesen“, auch für andere Programme und das Portal.
+ *
+ * Returncodes: 0 ok, -1 Session ungültig oder abgelaufen, -2 Wartung, -3 technischer Fehler, -4 ts_zust_von und
+ * ts_zust_bis müssen angegeben werden, -5 ts_zust_von liegt mehr als 31 Tage zurück, -6 ts_zust_bis liegt mehr als
+ * 7 Tage nach ts_zust_von. Was davon schon vorher feststeht, prüft das Paket selbst und schickt keinen Request.
+ */
+
+/** Arten des DataBox-Inhalts (PDF, Abschnitt 3.2 und 6), etwa `P` Protokolle, `B` Bescheide, `M` Mitteilungen */
+export type Erltyp = "AE" | "AF" | "AK" | "AZ" | "B" | "DL" | "E" | "EU" | "FB" | "GM" | "I" | "KG" | "M" | "P" | "QL" | "SS";
+
+/** Ein Eintrag der Liste; die Namen wie im Typ databoxListEntry der XSD */
+export interface DataboxEintrag {
+  stnr: string;
+  name: string;
+  anbringen: string;
+  zrvon: string;
+  zrbis: string;
+  datbesch: string;
+  erltyp: string;
+  fileart: string;
+  /** Zeitpunkt der Zustellung */
+  ts_zust: string;
+  /** Dokumentschlüssel für `getDataboxEntry` */
+  applkey: string;
+  filebez: string;
+  /** leer = ungelesen, `1` = gelesen */
+  status: string;
+  /** Langtext, wenn `anbringen` gefüllt ist */
+  betreff: string | null;
+}
+
+export interface DataboxFilter {
+  erltyp?: Erltyp;
+  /** Beginn des Zeitraums der Zustellung; ohne `von` und `bis` kommen nur ungelesene Inhalte */
+  von?: Date;
+  bis?: Date;
+}
+
+const TAG_MS = 86_400_000;
+export const DATABOX_TAGE_ZURUECK = 31;
+export const DATABOX_TAGE_JE_AUFRUF = 7;
+
+export type Zeitfenster = { art: "ungelesen" } | { art: "abschnitte"; abschnitte: { von: Date; bis: Date }[] } | { art: "fehler"; rc: number; msg: string };
+
+const VORHER_GEPRUEFT = "(vor dem Aufruf geprüft, nichts gesendet)";
+
+/**
+ * Zerlegt einen Zeitraum in Abschnitte von knapp 7 Tagen. Ein Zeitraum, der weiter als 31 Tage zurückreicht,
+ * wird abgelehnt statt still gekürzt: Wer das Protokoll einer älteren Übermittlung sucht, soll es merken.
+ */
+export function zeitfenster({ von, bis }: Pick<DataboxFilter, "von" | "bis">, jetzt: Date): Zeitfenster {
+  if (!von && !bis) return { art: "ungelesen" };
+  if (!von || !bis) return { art: "fehler", rc: -4, msg: `ts_zust_von und ts_zust_bis müssen angegeben werden ${VORHER_GEPRUEFT}.` };
+  if (Number.isNaN(von.getTime()) || Number.isNaN(bis.getTime()) || von > bis) {
+    return { art: "fehler", rc: -4, msg: `ts_zust_von muss ein Zeitpunkt vor ts_zust_bis sein ${VORHER_GEPRUEFT}.` };
+  }
+  if (von.getTime() < jetzt.getTime() - DATABOX_TAGE_ZURUECK * TAG_MS) {
+    return { art: "fehler", rc: -5, msg: `ts_zust_von darf höchstens ${DATABOX_TAGE_ZURUECK} Tage zurückliegen ${VORHER_GEPRUEFT}.` };
+  }
+  // Die Zeitpunkte gehen ohne Zone als österreichische Zeit hinaus. Über die Umstellung auf Sommerzeit wären 7 Tage
+  // gemessen 7 Tage und 1 Stunde auf der Uhr; mit einer Stunde weniger bleibt jeder Abschnitt in beiden Lesarten bei höchstens 7 Tagen
+  const schritt = DATABOX_TAGE_JE_AUFRUF * TAG_MS - 3_600_000;
+  const anzahl = Math.max(1, Math.ceil((bis.getTime() - von.getTime()) / schritt));
+  const abschnitte = Array.from({ length: anzahl }, (_, i) => ({
+    von: new Date(von.getTime() + i * schritt),
+    bis: new Date(Math.min(von.getTime() + (i + 1) * schritt, bis.getTime())),
+  }));
+  return { art: "abschnitte", abschnitte };
+}
+
+const WIEN = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Vienna",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+/** „Zeitpunkt in der Form YYYY-MM-DDThh:mm:ss“ (PDF, Abschnitt 3.2), ohne Zone; angenommen wird österreichische Zeit */
+export function zeitpunkt(datum: Date): string {
+  const teil = Object.fromEntries(WIEN.formatToParts(datum).map((t) => [t.type, t.value]));
+  return `${teil.year}-${teil.month}-${teil.day}T${teil.hour}:${teil.minute}:${teil.second}`;
+}
+
+function eintrag(k: Knoten): DataboxEintrag | null {
+  const applkey = text(k.applkey).trim();
+  if (!applkey) return null;
+  return {
+    stnr: text(k.stnr),
+    name: text(k.name),
+    anbringen: text(k.anbringen),
+    zrvon: text(k.zrvon),
+    zrbis: text(k.zrbis),
+    datbesch: text(k.datbesch),
+    erltyp: text(k.erltyp),
+    fileart: text(k.fileart),
+    ts_zust: text(k.ts_zust),
+    applkey,
+    filebez: text(k.filebez),
+    status: text(k.status),
+    betreff: "betreff" in k ? text(k.betreff) : null,
+  };
+}
+
+function liste(inhalt: Knoten): DataboxEintrag[] | null {
+  const roh = Array.isArray(inhalt.result) ? inhalt.result : [];
+  const eintraege = roh.map((r) => {
+    const k = knoten(r);
+    return k ? eintrag(k) : null;
+  });
+  return eintraege.every((e) => e !== null) ? eintraege : null;
+}
+
+async function holeListe(
+  verbindung: Verbindung,
+  zugang: FonZugang,
+  id: string,
+  erltyp: Erltyp | undefined,
+  abschnitt: { von: Date; bis: Date } | undefined,
+): Promise<FonErgebnis<DataboxEintrag[]>> {
+  const felder: [string, Feldwert][] = [
+    ["tid", zugang.tid],
+    ["benid", zugang.benid],
+    ["id", id],
+    ["erltyp", erltyp ?? ""],
+    ...(abschnitt
+      ? ([
+          ["ts_zust_von", zeitpunkt(abschnitt.von)],
+          ["ts_zust_bis", zeitpunkt(abschnitt.bis)],
+        ] as [string, Feldwert][])
+      : []),
+  ];
+  return nachRc(await rufe(verbindung, "getDatabox", felder, { geheim: zugang.pin }), liste);
+}
+
+/** Liste der DataBox; ein langer Zeitraum geht in Abschnitten, ein Eintrag an der Grenze zweier Abschnitte kommt einmal */
+export async function databox(
+  verbindung: Verbindung,
+  zugang: FonZugang,
+  id: string,
+  filter: DataboxFilter,
+  jetzt: Date,
+): Promise<FonErgebnis<DataboxEintrag[]>> {
+  const fenster = zeitfenster(filter, jetzt);
+  if (fenster.art === "fehler") return { art: "fachlich", rc: fenster.rc, msg: fenster.msg };
+  const abschnitte = fenster.art === "ungelesen" ? [undefined] : fenster.abschnitte;
+  const gesammelt: DataboxEintrag[] = [];
+  for (const abschnitt of abschnitte) {
+    const ergebnis = await holeListe(verbindung, zugang, id, filter.erltyp, abschnitt);
+    if (ergebnis.art !== "ok") return ergebnis;
+    gesammelt.push(...ergebnis.daten);
+  }
+  return { art: "ok", daten: [...new Map(gesammelt.map((e) => [e.applkey, e])).values()] };
+}
+
+function base64(wert: string): Uint8Array | null {
+  try {
+    return Uint8Array.from(atob(wert), (zeichen) => zeichen.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+/** Holt ein Dokument; FinanzOnline markiert es damit als gelesen */
+export async function databoxEintrag(verbindung: Verbindung, zugang: FonZugang, id: string, applkey: string): Promise<FonErgebnis<Uint8Array>> {
+  const antwort = await rufe(
+    verbindung,
+    "getDataboxEntry",
+    [
+      ["tid", zugang.tid],
+      ["benid", zugang.benid],
+      ["id", id],
+      ["applkey", applkey],
+    ],
+    { geheim: zugang.pin },
+  );
+  return nachRc(antwort, (inhalt) => ("result" in inhalt ? base64(text(inhalt.result)) : null));
+}
