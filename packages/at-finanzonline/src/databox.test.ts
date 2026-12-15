@@ -220,4 +220,13 @@ describe("DataBox-Download-Webservice (haben-at#17)", () => {
     expect(await databox(v, zugang(), ID, { von: tageZurueck(2), bis: tageZurueck(1) }, new Date("x"))).toMatchObject({ art: "technisch" });
     expect(server.aufrufe).toHaveLength(0);
   });
+
+  it("Grenze des Puffers: 64 Minuten nach der 31-Tage-Grenze nicht gesendet, 66 Minuten abgefragt", async () => {
+    const { verbindung: v, server } = verbindung({ antworten: { getDatabox: { http: 200, body: listeXml() } } });
+    const minuten = (m: number) => new Date(tageZurueck(31).getTime() + m * 60_000);
+    expect(await databox(v, zugang(), ID, { von: minuten(64), bis: tageZurueck(30) }, JETZT)).toMatchObject({ art: "technisch", zustellung: "nicht_gesendet" });
+    expect(server.aufrufe).toHaveLength(0);
+    expect(await databox(v, zugang(), ID, { von: minuten(66), bis: tageZurueck(30) }, JETZT)).toEqual({ art: "ok", daten: [] });
+    expect(server.aufrufe).toHaveLength(1);
+  });
 });

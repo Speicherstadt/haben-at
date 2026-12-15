@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FonSession } from "./client.ts";
-import { fakeFinanzOnline, fakeFinanzOnlineServer } from "./fake-client.ts";
+import { fakeFinanzOnline, fakeFinanzOnlineServer, fakeSessionId } from "./fake-client.ts";
 import { FON_DIENSTE, umschlag } from "./soap.ts";
 import { JETZT, zugang } from "./test-fon.ts";
 import { fonZugang } from "./zugang.ts";
@@ -115,5 +115,13 @@ describe("Fake-FinanzOnline (NICHT ECHT)", () => {
     const client = fakeFinanzOnline({ jetzt: () => JETZT });
     const z = fonZugang({ tid: "T00000000001", benid: "WEBSERV01", pin: "00000", herstellerid: "ATU00000000" });
     expect(await client.mitSession(z, (s) => s.upload("U30", "T", UVA))).toMatchObject({ art: "ok" });
+  });
+
+  it("findet eine Session-ID ohne PIN, auch wenn die Ziffernformen sie alle enthalten", () => {
+    // PIN 12345 bei der 12345. Session: FAKE000000012345, FAKESESSION12345 und MUSTERSITZUNG12345 enthalten sie
+    const id = fakeSessionId(12345, "12345");
+    expect(id).not.toContain("12345");
+    expect(id).toMatch(/^[0-9A-Za-z]{10,24}$/);
+    expect(fakeSessionId(1, "")).toBe("FAKE000000000001");
   });
 });
