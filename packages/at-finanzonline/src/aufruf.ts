@@ -17,7 +17,18 @@ export function schwaerze(wert: string, geheim: string | undefined): string {
   return wert.replaceAll(geheim, "***").replaceAll(xmlText(geheim), "***");
 }
 
-async function sende(verbindung: Verbindung, aktion: FonAktion, body: string): Promise<{ status: number; text: string } | null> {
+// FinanzOnline antwortet in UTF-8 (File-Upload-Webservice, Abschnitt 2); den Zeichensatz aus `Content-Type` liest der
+// Client bewusst nicht aus. Ein Dekodierfehler heißt: anders kodiert. Dann gilt die Antwort als unlesbar statt sie
+// halb richtig weiterzugeben, denn eine so zurückgegebene PIN mit Umlaut fände das Schwärzen nicht.
+function utf8(bytes: ArrayBuffer): string | null {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+async function sende(verbindung: Verbindung, aktion: FonAktion, body: string): Promise<{ status: number; text: string | null } | null> {
   try {
     const antwort = await verbindung.fetch(FON_DIENSTE[FON_AKTIONEN[aktion].dienst].url, {
       method: "POST",
@@ -29,7 +40,7 @@ async function sende(verbindung: Verbindung, aktion: FonAktion, body: string): P
       signal: AbortSignal.timeout(verbindung.timeoutMs),
     });
     // Auch das Lesen kann an der Zeitgrenze oder einem Abbruch der Verbindung scheitern
-    return { status: antwort.status, text: await antwort.text() };
+    return { status: antwort.status, text: utf8(await antwort.arrayBuffer()) };
   } catch {
     // Die Meldung von fetch wird nicht weitergegeben: Sie könnte Teile des Requests enthalten, beim Login die PIN
     return null;
@@ -51,9 +62,7 @@ export async function rufe(
 ): Promise<Antwort | FonFehler> {
   const empfangen = await sende(verbindung, aktion, umschlag(aktion, felder));
   if (!empfangen) return technisch(unklar ?? NICHT_ERREICHBAR);
-  // FinanzOnline antwortet in UTF-8 (File-Upload-Webservice, Abschnitt 2). Ein Ersatzzeichen heißt: anders kodiert, und
-  // eine so zurückgegebene PIN mit Umlaut fände das Schwärzen nicht
-  if (empfangen.text.includes("\uFFFD")) return technisch(unklar ?? UNLESBAR);
+  if (empfangen.text === null) return technisch(unklar ?? UNLESBAR);
   const gelesen = leseAntwort(empfangen.text, aktion);
   if (gelesen.art === "fault") return technisch(faultText ?? `FinanzOnline meldet einen technischen Fehler: ${schwaerze(gelesen.text, geheim) || "ohne Text"}`);
   const ok = empfangen.status >= 200 && empfangen.status < 300;

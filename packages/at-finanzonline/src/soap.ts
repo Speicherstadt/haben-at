@@ -73,6 +73,10 @@ export const knoten = (wert: unknown): Knoten | undefined => (wert && typeof wer
 export const text = (wert: unknown): string => (typeof wert === "string" ? wert : "");
 
 const parser = new XMLParser({
+  // Bewusst ohne Prüfung der Namensräume in der Antwort: Sie kommt nur von der festen Adresse aus der WSDL, über TLS und
+  // ohne Umleitung (aufruf.ts, `redirect: "error"`). Wer die Antwort fälschen kann, setzt auch den richtigen Namensraum;
+  // die Prüfung brächte keinen Schutz, nur Fehlschläge bei harmlosen Änderungen des BMF. Requests gehen qualifiziert
+  // (`elementFormDefault="qualified"`, oben), ihre Namensräume prüfen die Tests gegen eigene Werte aus der WSDL.
   removeNSPrefix: true,
   ignoreAttributes: true,
   // rc, Steuernummern und Schlüssel bleiben Text; Leerzeichen am Rand gehören nicht zum Wert

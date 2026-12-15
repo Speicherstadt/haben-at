@@ -149,6 +149,10 @@ function eintrag(k: Knoten): DataboxEintrag | null {
   };
 }
 
+// Bewusst nicht nach der PIN durchsucht: Bei rc 0 sind Liste und Dokumente Nutzdaten des BMF (Bescheide, Protokolle).
+// Eine Suche nach der PIN schlüge bei einer Ziffern-PIN auf echte Felder wie `stnr` oder `applkey` an und würde richtige
+// Daten verwerfen oder verfälschen; Dokumente als Base64 ließen sich gar nicht sinnvoll schwärzen. Empfänger der PIN ist
+// FinanzOnline selbst. Geschwärzt werden nur Meldungen und Faults (aufruf.ts, `schwaerze`).
 function liste(inhalt: Knoten): DataboxEintrag[] | null {
   const roh = Array.isArray(inhalt.result) ? inhalt.result : [];
   const eintraege = roh.map((r) => {

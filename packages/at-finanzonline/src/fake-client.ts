@@ -83,16 +83,19 @@ interface Zustand {
 
 type Antwortdaten = { rc: number; msg?: string; mehr?: string };
 
-function anmelden(zustand: Zustand): string {
+/** Session-ID; eine Form, in der die PIN steckt, wird übersprungen, sonst verwürfe der Client die ID */
+function anmelden(zustand: Zustand, pin: string): string {
   zustand.zaehler.session += 1;
-  const id = `FAKE${String(zustand.zaehler.session).padStart(12, "0")}`;
+  const n = zustand.zaehler.session;
+  const formen = [`FAKE${String(n).padStart(12, "0")}`, `FAKESESSION${n}`, `MUSTERSITZUNG${n}`];
+  const id = formen.find((f) => !pin || !f.includes(pin)) ?? formen[0]!;
   zustand.sessions.add(id);
   return id;
 }
 
 /** Verhalten wie in den PDF des BMF beschrieben, soweit es sich ohne echte Daten nachbauen lässt */
 function nachBmf(zustand: Zustand, aktion: FonAktion, f: Record<string, string>): Antwortdaten {
-  if (aktion === "login") return { rc: 0, mehr: anmelden(zustand) };
+  if (aktion === "login") return { rc: 0, mehr: anmelden(zustand, f.pin ?? "") };
   if (!zustand.sessions.has(f.id ?? "")) return { rc: -1, msg: "Die Session ID ist ungültig oder abgelaufen." };
   if (aktion === "logout") {
     zustand.sessions.delete(f.id ?? "");
@@ -174,9 +177,9 @@ export function fakeFinanzOnlineServer({ antworten = {}, jetzt = () => new Date(
     if (!vorgabe) return antwortXml(aktion, nachBmf(zustand, aktion, felder));
     if ("abbruch" in vorgabe) throw new TypeError("fetch failed");
     if ("fault" in vorgabe) return new Response(fault(vorgabe.fault), { status: 500 });
-    if ("http" in vorgabe) return new Response(vorgabe.body ?? "", { status: vorgabe.http });
+    if ("http" in vorgabe) return new Response(vorgabe.body ?? null, { status: vorgabe.http });
     // Ein vorgegebener erfolgreicher Login bekommt eine echte Session des Fakes
-    return antwortXml(aktion, aktion === "login" && vorgabe.rc === 0 ? { ...vorgabe, mehr: anmelden(zustand) } : vorgabe);
+    return antwortXml(aktion, aktion === "login" && vorgabe.rc === 0 ? { ...vorgabe, mehr: anmelden(zustand, felder.pin ?? "") } : vorgabe);
   }
 
   const fetch = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
