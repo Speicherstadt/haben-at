@@ -72,6 +72,10 @@ export function zeitfenster({ von, bis }: Pick<DataboxFilter, "von" | "bis">, je
   if (!von && !bis) return { art: "ungelesen" };
   if (Number.isNaN(jetzt.getTime())) return { art: "fehler", text: `Die Uhr liefert keinen gültigen Zeitpunkt ${VORHER_GEPRUEFT}.` };
   if (!von || !bis) return { art: "fehler", text: `Für einen Zeitraum braucht es Beginn und Ende ${VORHER_GEPRUEFT}.` };
+  // Bewusst gekürzt statt abgelehnt: Ein Ende in der Zukunft gilt als jetzt. Zustellungen aus der Zukunft gibt es nicht,
+  // die Abfrage liefert also dasselbe Ergebnis; ohne Kürzung entstünden aber für jeden Tag bis zum Ende unnötige
+  // Abschnitte (ein Ende im Jahr 2100 wären Tausende Aufrufe). Ein Fehler würde nur Aufrufer bestrafen, die „bis heute“
+  // großzügig angeben.
   const ende = new Date(Math.min(bis.getTime(), jetzt.getTime()));
   if (Number.isNaN(von.getTime()) || Number.isNaN(bis.getTime()) || von > ende) {
     return { art: "fehler", text: `Der Beginn des Zeitraums muss ein Zeitpunkt vor dem Ende und nicht in der Zukunft sein ${VORHER_GEPRUEFT}.` };

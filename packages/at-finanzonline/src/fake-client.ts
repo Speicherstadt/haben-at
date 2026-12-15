@@ -83,12 +83,22 @@ interface Zustand {
 
 type Antwortdaten = { rc: number; msg?: string; mehr?: string };
 
-/** Session-ID; eine Form, in der die PIN steckt, wird übersprungen, sonst verwürfe der Client die ID */
+/**
+ * Session-ID der n-ten Session; eine Form, in der die PIN steckt, wird übersprungen, sonst verwürfe der Client die ID.
+ * Die letzte Form schreibt die Nummer in Buchstaben: Mit der ersten (Ziffern) hat sie kein gemeinsames Stück aus fünf
+ * Zeichen, und kürzer ist keine PIN (session.xsd). Eine der beiden enthält die PIN also nie.
+ */
+export function fakeSessionId(n: number, pin: string): string {
+  const buchstaben = [...String(n)].map((z) => "ABCDEFGHIJ"[Number(z)]).join("");
+  const formen = [`FAKE${String(n).padStart(12, "0")}`, `FAKESESSION${n}`, `MUSTERSITZUNG${n}`, `FAKESITZUNG${buchstaben}`];
+  const id = formen.find((f) => !pin || !f.includes(pin));
+  if (!id) throw new Error("Fake: keine Session-ID ohne die PIN");
+  return id;
+}
+
 function anmelden(zustand: Zustand, pin: string): string {
   zustand.zaehler.session += 1;
-  const n = zustand.zaehler.session;
-  const formen = [`FAKE${String(n).padStart(12, "0")}`, `FAKESESSION${n}`, `MUSTERSITZUNG${n}`];
-  const id = formen.find((f) => !pin || !f.includes(pin)) ?? formen[0]!;
+  const id = fakeSessionId(zustand.zaehler.session, pin);
   zustand.sessions.add(id);
   return id;
 }
