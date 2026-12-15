@@ -3,6 +3,7 @@ import type { FonSession } from "./client.ts";
 import { fakeFinanzOnline, fakeFinanzOnlineServer } from "./fake-client.ts";
 import { FON_DIENSTE, umschlag } from "./soap.ts";
 import { JETZT, zugang } from "./test-fon.ts";
+import { fonZugang } from "./zugang.ts";
 
 const UVA = `<?xml version="1.0" encoding="UTF-8"?><ERKLAERUNGS_UEBERMITTLUNG><KUNDENINFO>UVA-2026-11</KUNDENINFO></ERKLAERUNGS_UEBERMITTLUNG>`;
 const TAG = 86_400_000;
@@ -108,5 +109,11 @@ describe("Fake-FinanzOnline (NICHT ECHT)", () => {
       daten: [await s.databox(), await s.databox(), await s.databox()].map((e) => e.art + (e.art === "fachlich" ? e.rc : "")),
     }));
     expect(ergebnisse).toEqual({ art: "ok", daten: ["wartung", "fachlich-1", "fachlich-1"] });
+  });
+
+  it("vergibt keine Session-ID, in der die PIN steckt", async () => {
+    const client = fakeFinanzOnline({ jetzt: () => JETZT });
+    const z = fonZugang({ tid: "T00000000001", benid: "WEBSERV01", pin: "00000", herstellerid: "ATU00000000" });
+    expect(await client.mitSession(z, (s) => s.upload("U30", "T", UVA))).toMatchObject({ art: "ok" });
   });
 });

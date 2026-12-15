@@ -85,15 +85,27 @@ describe("File-Upload-Webservice (haben-at#17)", () => {
 
   it("sagt maschinenlesbar, ob gesendet wurde: nicht gesendet, oder unklar nach Abbruch, Fault mit HTTP-Fehler und rc -3", async () => {
     const fault = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault><faultcode>S:Server</faultcode><faultstring>x</faultstring></S:Fault></S:Body></S:Envelope>`;
-    const { verbindung: v } = verbindung({ antworten: { upload: [{ abbruch: true }, { http: 500, body: fault }, { rc: -3, msg: "m" }] } });
+    const { verbindung: v } = verbindung({
+      antworten: { upload: [{ abbruch: true }, { http: 500, body: fault }, { rc: -3, msg: "m" }, { rc: 0, msg: "angenommen" }] },
+    });
     expect(await upload(v, zugang(), ID, "U30", "P", "\u0001")).toMatchObject({ art: "technisch", zustellung: "nicht_gesendet" });
     for (const _ of [1, 2, 3]) expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toMatchObject({ art: "technisch", zustellung: "unklar" });
-    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).not.toHaveProperty("zustellung", "nicht_gesendet");
+    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toEqual({ art: "ok", daten: { msg: "angenommen" } });
   });
 
   it("eine Antwort, die nach rc 0 abbricht, ist keine Bestätigung", async () => {
     const abgebrochen = `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:fileuploadResponse xmlns:ns2="https://finanzonline.bmf.gv.at/fon/ws/fileupload"><ns2:rc>0</ns2:rc>`;
     const { verbindung: v } = verbindung({ antworten: { upload: { http: 200, body: abgebrochen } } });
     expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toMatchObject({ art: "technisch", zustellung: "unklar" });
+  });
+
+  it("ein Ersatzzeichen U+FFFD, das wörtlich in einer UTF-8-Antwort steht, macht sie nicht unlesbar", async () => {
+    const { verbindung: v } = verbindung({ antworten: { upload: { rc: 0, msg: "angenommen \uFFFD" } } });
+    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toEqual({ art: "ok", daten: { msg: "angenommen \uFFFD" } });
+  });
+
+  it.each([204, 205, 304])("HTTP %i ohne Body: Annahme unklar, der Fake wirft nicht", async (http) => {
+    const { verbindung: v } = verbindung({ antworten: { upload: { http } } });
+    expect(await upload(v, zugang(), ID, "U30", "P", UVA)).toEqual({ art: "technisch", text: UPLOAD_ABGEBROCHEN, zustellung: "unklar" });
   });
 });
