@@ -12,6 +12,7 @@ export {
   pruefeKleinunternehmerAT,
 } from "./kleinunternehmer.ts";
 export { LANDESVORGABEN_AT } from "./laendervorgaben.ts";
+export { LAND_AT } from "./land.ts";
 export {
   type FahrzeugeinordnungAT,
   type FehlendeAngabeAT,
