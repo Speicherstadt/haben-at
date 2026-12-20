@@ -99,6 +99,7 @@ export {
 export { gemeldeterZeitraum, leistungsmonatHinweis, zeitraumLabel } from "./leistungsmonat.ts";
 export { leistungsmonatHinweisFuer } from "./leistungsmonat-hinweis.ts";
 export { lockInvoice, lockInvoices, withAdvanceVatChange } from "./advance-vat.ts";
+export { advancePayments } from "./advance-payments.ts";
 export { advanceVatPlans } from "./advance-vat-plan.ts";
 export { anzahlungenBisZurRueckzahlung, nachLeistungBisZurRueckzahlung } from "./rueckzahlung-nach-leistung.ts";
 export { invoicePaymentGroup, invoicePaymentGroups, paperCancellationIds } from "./advance-payment-group.ts";
@@ -118,7 +119,7 @@ export { InvoiceError } from "./invoice-error.ts";
 export { UmsatzgrenzeError, type UmsatzStand } from "./umsatzgrenze.ts";
 export { abschlagLinks, anzahlungsAbzuege, openAbschlaege } from "./advance-deductions.ts";
 export { applyPublishedRatesToDrafts } from "./draft-rate.ts";
-export { correctionSelectionSchema, draftSchema, type CorrectionSelection, type DraftInput } from "./draft-schema.ts";
+export { correctionSelectionSchema, draftSchema, paidIssues, type CorrectionSelection, type DraftInput } from "./draft-schema.ts";
 export { correctionDetails } from "./correction-remainder.ts";
 export { cancelInvoice, createCorrection } from "./invoice-cancellation.ts";
 export { bezahltMelden } from "./webhook-bezahlt.ts";
