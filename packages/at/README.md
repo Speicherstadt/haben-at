@@ -4,7 +4,13 @@
 
 ## Österreich einschalten
 
-`LAND_AT` (`src/land.ts`) ist das Land Österreich für die Nahtstelle `Land` von Haben: Inland, PLZ und eigene UID aus den Ländervorgaben, das Kilometergeld aus `kilometergeldAT`. Eingeschaltet wird es mit `VITE_HABEN_LAND=AT` beim Build und im Dev-Server, etwa `VITE_HABEN_LAND=AT bun run build`; `apps/web/src/lib/land.ts` wählt dann `LAND_AT` im Server und im Browser. Das `Containerfile` reicht die Variable noch nicht durch. Ohne sie gilt `LAND_DE`; die CI setzt sie nicht, die Tests von Haben laufen also deutsch. Vitest und die Bun-CLIs (`db:umstellung`, `dev:daten`) lesen sie zur Laufzeit aus der Umgebung und aus `.env`, nicht aus dem Build. Ein neues Feld, das Haben in `Land` einführt, bleibt deutsch, bis es hier ersetzt oder in `land.test.ts` bewusst als deutsch eingetragen ist; bis dahin schlägt der Test fehl. [haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46)
+`LAND_AT` (`src/land.ts`) ist das Land Österreich für die Nahtstelle `Land` von Haben: Inland, PLZ und eigene UID aus den Ländervorgaben, das Kilometergeld aus `kilometergeldAT`. `apps/web/src/lib/land.ts` wählt es bei `VITE_HABEN_LAND=AT`, sonst gilt `LAND_DE` ([haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46)).
+
+- **Build und Dev-Server:** `VITE_HABEN_LAND=AT bun run build` oder der Eintrag in `apps/web/.env`; Vite setzt den Wert in Server und Browser fest ein.
+- **Bun-CLIs** (`db:umstellung`, `dev:daten`): lesen ihn zur Laufzeit aus der Umgebung oder aus `apps/web/.env`.
+- **Vitest:** liest ihn aus der Umgebung oder der `.env` im Hauptordner, nicht aus `apps/web/.env`. Mit `AT` werden Tests von Haben rot, die deutsche Werte erwarten.
+- **Container und CI:** Das `Containerfile` reicht die Variable noch nicht durch, die CI setzt sie nicht; beide bleiben deutsch.
+- **Neue Felder:** Ein Feld, das Haben in `Land` neu einführt, übernimmt `LAND_AT` aus `LAND_DE`. `src/land.test.ts` schlägt fehl, bis es hier ersetzt oder in `BEWUSST_DEUTSCH` eingetragen ist.
 
 Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verwaltungspraxis, in der Findok. Für einen Zeitraum ohne Rechtsstand rechnet das Paket nicht, statt einen anderen Satz zu nehmen.
 
