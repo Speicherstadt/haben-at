@@ -994,20 +994,25 @@ textarea.autogrow { field-sizing: content; min-height: 8lh; max-height: 70vh; }
 .form-row.cols-server { grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr); }
 /* Positionen des Dauerbelegs (#2816, #355): wie am Eingangsbeleg je Position eine Linie (.line-header), darunter die Felder
    mit ihrem Namen darüber. Wie sie stehen, entscheidet die Breite der Liste (data-breite, positionenStep): breit Kategorie,
-   Satz und Beträge in einer Reihe, schmal die Kategorie über Satz und Beträgen, je zwei nebeneinander. Die Fläche steht als
-   Unterzeile unter ihrer Position (#2812) */
+   Satz und Beträge in einer Reihe (mit Beschreibung in einer eigenen Spalte), schmal Kategorie und Beschreibung über Satz
+   und Beträgen, je zwei nebeneinander. Die Fläche steht als Unterzeile unter ihrer Position (#2812) */
 .dauerbeleg-felder { display: grid; gap: 12px 8px; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.dauerbeleg-felder > .dauerbeleg-kategorie { grid-column: 1 / -1; }
+.dauerbeleg-felder > .dauerbeleg-kategorie,
+.dauerbeleg-felder > .placeholder-events > .dauerbeleg-beschreibung { grid-column: 1 / -1; }
 /* Breit ein festes Raster je Position (--betraege: 1 oder 3 Beträge), das die Zeile nach Fläche teilt: Ihre Entnahme steht
-   so unter dem ersten Betrag */
+   so unter dem ersten Betrag; die Felder tragen zusätzlich die Spalte der Beschreibung */
 .dauerbeleg-positionen[data-breite="breit"] :is(.dauerbeleg-felder, .dauerbeleg-flaeche) { grid-template-columns: minmax(0, 1fr) 96px repeat(var(--betraege, 1), 120px); }
-.dauerbeleg-positionen[data-breite="breit"] .dauerbeleg-felder > .dauerbeleg-kategorie { grid-column: auto; }
+.dauerbeleg-positionen[data-breite="breit"] .dauerbeleg-felder { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px repeat(var(--betraege, 1), 120px); }
+.dauerbeleg-positionen[data-breite="breit"] .dauerbeleg-felder > .dauerbeleg-kategorie,
+.dauerbeleg-positionen[data-breite="breit"] .dauerbeleg-felder > .placeholder-events > .dauerbeleg-beschreibung { grid-column: auto; }
 .dauerbeleg-felder .field { min-width: 0; }
 /* Vor der ersten Messung nach dem Fenster wie beim Kopfraster: Die Liste ist mit Seitenleiste 354 px schmaler als das Fenster,
    neben der Seitenspalte (ab 1600 px) noch breiter als 720 px */
 @media (min-width: 1074px) {
   .dauerbeleg-positionen:not([data-breite]) :is(.dauerbeleg-felder, .dauerbeleg-flaeche) { grid-template-columns: minmax(0, 1fr) 96px repeat(var(--betraege, 1), 120px); }
-  .dauerbeleg-positionen:not([data-breite]) .dauerbeleg-felder > .dauerbeleg-kategorie { grid-column: auto; }
+  .dauerbeleg-positionen:not([data-breite]) .dauerbeleg-felder { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px repeat(var(--betraege, 1), 120px); }
+  .dauerbeleg-positionen:not([data-breite]) .dauerbeleg-felder > .dauerbeleg-kategorie,
+  .dauerbeleg-positionen:not([data-breite]) .dauerbeleg-felder > .placeholder-events > .dauerbeleg-beschreibung { grid-column: auto; }
   .dauerbeleg-positionen:not([data-breite]) .dauerbeleg-flaeche > .dauerbeleg-flaeche-rahmen { grid-column: 1 / 3; }
   .dauerbeleg-positionen:not([data-breite]) .dauerbeleg-flaeche > .flaeche-entnahme { grid-column: 3; margin-top: calc(var(--flaeche-kopf) - 24px); }
 }
@@ -1395,6 +1400,17 @@ a.table-row:hover { background: var(--ground); color: var(--ink); }
 }
 /* Die Tabelle in einer ScrollBox rollt mit: Sie erbt die Werte des Rahmens nicht, sonst stünde der Schatten doppelt */
 .table-scroll > * { --rand-start: 0; --rand-ende: 0; }
+.belegtext-eintrag { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 8px 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.belegtext-kopf { grid-column: 1 / -1; min-width: 0; }
+.belegtext-kopf h3 { margin: 0; }
+.belegtext-platzhalterhinweis { display: grid; gap: 4px; }
+.belegtext-platzhalterhinweis > p { margin: 0; }
+.belegtext-sprache-editor + .belegtext-sprache-editor { padding-top: 16px; border-top: 1px solid var(--line); }
+.belegtext-slug { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.belegtext-sprachen { display: grid; gap: 8px; min-width: 0; }
+.belegtext-sprache { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: baseline; gap: 12px; min-width: 0; }
+.belegtext-vorschau { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.belegtext-bearbeiten { grid-column: 2; grid-row: 2; align-self: center; white-space: nowrap; }
 .plan-cols { grid-template-columns: 60px repeat(5, minmax(100px, 1fr)) 80px; }
 .dunning-cols { grid-template-columns: 100px minmax(0, 1.4fr) 110px 120px minmax(0, 1.4fr) 170px; }
 /* Am Laptop sagt der Kopf der Spalte „Überfällig“ */
@@ -1647,16 +1663,18 @@ html:has(.preview-dialog) body { padding-right: var(--page-scrollbar, 0px); }
 .split-btn > .more-actions-menu > .split-menu { left: 0; right: 0; width: auto; min-width: 0; }
 /* So breit wie der längste Punkt; erst an der Grenze von max-width bricht ein Punkt um, statt aus dem Menü zu laufen */
 .split-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; width: max-content; min-width: 280px; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--control-radius); background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
-.split-menu [role="menuitem"] { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--control-h); padding: 8px 12px; border: 0; border-radius: var(--item-radius); background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
-.split-menu [role="menuitem"]:hover, .split-menu [role="menuitem"]:focus-visible { background: var(--accent-soft); }
-.split-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* Schwebend ist es höchstens so hoch wie das Fenster und rollt in sich (`schwebend` an MoreActionsMenu) */
+.split-menu-schwebend { max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; }
+.split-menu [role^="menuitem"] { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--control-h); padding: 8px 12px; border: 0; border-radius: var(--item-radius); background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.split-menu [role^="menuitem"]:hover, .split-menu [role^="menuitem"]:focus-visible { background: var(--accent-soft); }
+.split-menu [role^="menuitem"]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .split-menu a[role="menuitem"] { box-sizing: border-box; text-decoration: none; }
-.split-menu [role="menuitem"] > svg { flex-shrink: 0; color: var(--muted); }
-.split-menu [role="menuitem"].danger { color: var(--danger-ink); }
-.split-menu [role="menuitem"].danger > svg { color: inherit; }
+.split-menu [role^="menuitem"] > svg { flex-shrink: 0; color: var(--muted); }
+.split-menu [role^="menuitem"].danger { color: var(--danger-ink); }
+.split-menu [role^="menuitem"].danger > svg { color: inherit; }
 .split-menu-text { display: flex; flex-direction: column; gap: 2px; }
-.split-menu [role="menuitem"]:disabled { color: var(--muted); cursor: default; }
-.split-menu [role="menuitem"]:disabled:hover { background: none; }
+.split-menu [role^="menuitem"]:disabled { color: var(--muted); cursor: default; }
+.split-menu [role^="menuitem"]:disabled:hover { background: none; }
 .split-menu-trenner { margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 /* Position: Art.-Nr. und Bezeichnung, darunter der Text, dann die Zahlen in festen Spalten unter der Kopfzeile.
    Die Spalte der Knöpfe hat eine feste Breite, damit Kopfzeile (ohne Knöpfe) und Positionen dieselben Spalten haben. */
@@ -2200,6 +2218,7 @@ button.position-knopf > [data-icon] { flex: none; color: var(--muted); }
 /* Belegdaten (#1975, EditorHeaderGrid): Lieferant und Nummer, Belegdatum und Leistung, Fälligkeit und Bezahlung, darunter die
    Umsatzsteuer; schmal (Beleg daneben, Handy) untereinander. Breite per ResizeObserver (data-breite) wie beim Kopfraster (#3008) */
 .belegdaten-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
+.beleg-bezahlung { display: flex; flex-direction: column; gap: 8px; }
 .belegdaten-grid > * { grid-column: 1 / -1; min-width: 0; }
 .belegdaten-grid[data-breite="breit"] > :is(.bd-lieferant, .beleg-leistung, .beleg-bezahlung) { grid-column: span 4; }
 .belegdaten-grid[data-breite="breit"] > .bd-nummer { grid-column: span 2; }
@@ -2428,7 +2447,7 @@ fieldset.beleg-weitere-felder { border: 0; padding: 0; margin: 0; min-width: 0; 
 .search-box { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--control-border); border-radius: var(--control-radius); font-size: 13px; color: var(--muted); min-width: 200px; }
 .search-box:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .search-box input { border: 0; outline: none; font: inherit; font-size: 13px; color: var(--ink); background: transparent; width: 100%; }
-.tx-cols { grid-template-columns: 84px minmax(0, 1fr) 120px 170px; padding: 0 var(--card-pad); min-height: 60px; }
+.tx-cols { padding: 0 var(--card-pad); min-height: 60px; }
 /* Spaltenkopf als Schaltfläche: sortiert die Liste, der zweite Klick dreht die Richtung (#681) */
 .sort-head { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 4px; }
 .sort-head.num { justify-content: flex-end; }
@@ -2452,15 +2471,8 @@ fieldset.beleg-weitere-felder { border: 0; padding: 0; margin: 0; min-width: 0; 
 /* 4px nach der Spalte: Der Text der Zeilen beginnt wie „alle markieren“ darüber 28px hinter der Kante des Kästchens (18 + 10) */
 .card:has(.tx-check) .tx-wrap .tx-cols { padding-left: 4px; }
 .card:has(.tx-check) .table-row.head.tx-cols { padding-left: calc(var(--card-pad) + var(--check-spalte) + 4px); }
-@media (min-width: 761px) {
-  .card:has(.tx-check) .tx-cols { grid-template-columns: 84px minmax(0, 1fr) 112px 112px; }
-}
-/* Das Kästchen „alle markieren“ ohne den Rand des Browsers: an der Innenkante wie die Kästchen der Zeilen darunter */
-.tx-confirm-bar > .checkbox input { margin-inline: 0; }
 .tx-confirm-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 4px var(--card-pad) 8px; }
 .tx-fortschritt { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0; padding: 4px var(--card-pad) 8px; }
-/* Im Filter „Offen“ steht „Nächsten offenen“ allein, weiter rechts */
-.tx-fortschritt > .btn { margin-left: auto; }
 /* Die gewählte Zeile (Detailansicht rechts) ist getönt und trägt eine Kontur rundum in der Akzentfarbe, nach innen versetzt: Kein
    Balken an einer Seite, und die Tönung allein wäre mit etwa 1,1 : 1 kein Merkmal (WCAG 1.4.11); die Kontur erreicht 3 : 1
    (theme-kontrast.test.ts). 1 px statt der 2 px des Fokusrings, damit eine Zeile mit Tastaturfokus woanders nicht gleich aussieht;
@@ -2471,10 +2483,6 @@ fieldset.beleg-weitere-felder { border: 0; padding: 0; margin: 0; min-width: 0; 
 .match-card { border: 1px solid var(--accent); background: var(--accent-tint); border-radius: calc(var(--card-radius) * 5 / 6); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 .reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--accent-ink); }
 .reasons li { display: flex; align-items: center; gap: 8px; }
-@media (max-width: 760px) {
-  .tx-cols { grid-template-columns: minmax(0, 1fr) 110px; }
-  .tx-cols > :nth-child(1), .tx-cols > :nth-child(4) { display: none; }
-}
 
 /* Speichern der Zeilenwerte aus dem Übermittlungsprotokoll, der Stand daneben */
 .zeilenwerte-aktion { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }

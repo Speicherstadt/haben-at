@@ -6,6 +6,9 @@ import { applyPublishedRates, wartendeKurse } from "../modules/belege/index.ts";
 import { applyPublishedRatesToDrafts, saveNumberFormats } from "../modules/rechnungen/index.ts";
 import {
   companySchema,
+  belegtextSchema,
+  resetBelegtext,
+  saveBelegtext as saveBelegtextValue,
   missingAnnualFields,
   missingCompanyFields,
   deleteExchangeRate,
@@ -56,6 +59,22 @@ export const saveCompany = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const saveBelegtext = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(belegtextSchema)
+  .handler(async ({ data, context }) => {
+    await saveBelegtextValue(context.user.id, data);
+    return { ok: true };
+  });
+
+export const resetBelegtextSetting = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ slug: belegtextSchema.shape.slug, sprache: belegtextSchema.shape.sprache }))
+  .handler(async ({ data, context }) => {
+    await resetBelegtext(context.user.id, data.slug, data.sprache);
+    return { ok: true };
+  });
+
 /** Tageskurs statt der USt-Umrechnungskurse des BMF (§ 16 Abs. 6 UStG), Einstellungen › Fremdwährung; nicht Teil der Firmendaten (#2459) */
 export const saveTageskurs = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -83,7 +102,7 @@ export const saveNavMarkSetting = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Nummernformate für Rechnungen, Angebote und Lieferscheine; die Regeln prüft saveNumberFormats */
+/** Nummernformate für Rechnungen, Angebote, Auftragsbestätigungen und Lieferscheine; die Regeln prüft saveNumberFormats */
 export const saveNumberFormatSettings = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(
@@ -95,6 +114,9 @@ export const saveNumberFormatSettings = createServerFn({ method: "POST" })
       invoicePerCustomer: z.boolean().optional(),
       quotePerCustomer: z.boolean().optional(),
       deliveryNote: z.string().max(100).optional(),
+      deliveryNoteRunning: z.boolean().optional(),
+      orderConfirmation: z.string().max(100).optional(),
+      orderConfirmationRunning: z.boolean().optional(),
     }),
   )
   .handler(async ({ data, context }) => {

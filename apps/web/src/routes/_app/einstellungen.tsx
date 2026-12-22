@@ -67,6 +67,7 @@ import { getZugaenge } from "../../server/functions/zugang.ts";
 import { getExtractionSettings } from "../../server/functions/documents.ts";
 import { getVatPeriod } from "../../server/functions/vat.ts";
 import { CompanyForm } from "../../components/firma/FirmaForm.tsx";
+import { BelegtexteCard } from "../../components/BelegtexteCard.tsx";
 import { NavMarkCard } from "../../components/NavMarkCard.tsx";
 import { getOwnAccounts } from "../../server/functions/eigene-konten.ts";
 import { getBetriebe, getCostCenters } from "../../server/functions/kostenstellen.ts";
@@ -291,24 +292,17 @@ function SettingsPage() {
           )}
           {bereich === "rechnungen" && (
             <>
-              <NumberingCard numbering={numbering.invoice} />
-              <NumberingCard numbering={numbering.quote} />
-              <NumberFormatCard
-                invoice={company.invoiceNumberFormat}
-                quote={company.quoteNumberFormat}
-                invoiceRunning={company.invoiceCounterRunning}
-                quoteRunning={company.quoteCounterRunning}
-                invoicePerCustomer={company.invoiceCounterPerCustomer}
-                quotePerCustomer={company.quoteCounterPerCustomer}
-                deliveryNote={company.deliveryNoteNumberFormat}
-                date={numbering.invoice.date}
-              />
+              {([numbering.invoice, numbering.quote, numbering.orderConfirmation, numbering.deliveryNote] as const).map((kreis) => (
+                <NumberingCard key={kreis.kind} numbering={kreis} />
+              ))}
+              <NumberFormatCard company={company} date={numbering.invoice.date} />
               <UnitsCard units={units} />
               <PlanTemplatesCard templates={company.paymentPlanTemplates} />
               <InvoiceAttachments kind="standard" attachments={quoteDefaultAttachments} editable />
               <CustomerNumberCard format={company.customerNumberFormat} next={company.customerNumberNext} date={numbering.invoice.date} />
             </>
           )}
+          {bereich === "belegtexte" && <BelegtexteCard texte={company.belegtexte} />}
           {bereich === "gestaltung" && (
             <>
               <LetterheadOptionsCard design={design} logo={logo?.sha256 ?? null} hints={layoutHints} />

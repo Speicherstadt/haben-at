@@ -1,4 +1,5 @@
 export * from "./beleg-positionssteuer.ts";
+export * from "./alte-belegentwuerfe.ts";
 export * from "./money.ts";
 export * from "./abrechnung-privatanteil.ts";
 export * from "./beleg-anteile.ts";
@@ -62,6 +63,7 @@ export * from "./datev-eroeffnung.ts";
 export * from "./hinterlegung.ts";
 export * from "./bilanzvermerke.ts";
 export * from "./ebilanz.ts";
+export * from "./gewerbesteuer.ts";
 export * from "./koerperschaft.ts";
 export * from "./ausschuettung.ts";
 export * from "./matching.ts";
@@ -77,6 +79,8 @@ export * from "./ust-verprobung.ts";
 export * from "./ust-verrechnung.ts";
 export * from "./journal-euer.ts";
 export * from "./euer-kostenanteile.ts";
+export * from "./euer-beitragsteile.ts";
+export * from "./euer-betriebe.ts";
 export * from "./steuer-kost1.ts";
 export * from "./ust-zahlung-betriebe.ts";
 export * from "./steuerkonten.ts";
@@ -172,6 +176,7 @@ export * from "./konto-angebot.ts";
 export * from "./bareinnahme.ts";
 export * from "./cash-book.ts";
 export * from "./kleinunternehmer-stand.ts";
+export * from "./kleinbetragsrechnung.ts";
 export * from "./kleinunternehmer-umsatz.ts";
 export * from "./leistung.ts";
 export {
@@ -202,3 +207,4 @@ export * from "./gewinnermittlungswechsel.ts";
 
 export * from "./ertragsteuer-konten.ts";
 export { einzelKapitalZuordnung } from "./ebilanz-privatkapital.ts";
+export * from "./textzeilen.ts";

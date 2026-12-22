@@ -31,8 +31,12 @@ import {
  *
  * Das Blatt hat drei Teile (#3538): Seite 1 mit Kopf, betriebenem Anteil, Abzugsmethode, Jahresübersicht nach Kostenart,
  * Belegverzeichnis und Umfang; danach je ein Halbjahr (Januar bis Juni, Juli bis Dezember) mit Monatssummen. Die Spalten je
- * Zeile sind Betr. netto, USt betr., Betr. brutto, Privat brutto und Gesamt; `betrieblich` bleibt der Betrag, mit dem die
- * Zeile in der Anlage EÜR (E6003101) steht, und wird nicht gedruckt. Bezugsbasis der Zeilen ist das wirksame Zahlungsdatum
+ * Zeile sind Betr. netto, USt betr., Betr. brutto, Privat brutto und Gesamt; `betrieblich` bleibt der Betrag der Zeile,
+ * dessen Summe die tatsächlichen Aufwendungen ergibt und ohne EÜR-Figur den Wert von `e6003101` bildet. `e6003101`
+ * trägt die Zeile E6003101 der Anlage EÜR (ohne Jahrespauschale) für die Zeile unter der Jahresübersicht: ab 2024 die
+ * tatsächlichen Aufwendungen, für 2023 samt der verbleibenden Tagespauschale, die dort mitgezählt wird; bei einer
+ * Ratenzahlung über die Jahresgrenze kann sie um einen Cent von der Summe `betrieblich` abweichen (#3624). Bezugsbasis
+ * der Zeilen ist das wirksame Zahlungsdatum
  * (§ 11 Abs. 2 EStG); Belege ohne Zahlung stehen ohne Datum im Block „Ohne Zahlung“ und zählen in keine Summe.
  */
 
@@ -117,7 +121,36 @@ function flaechenAus(zeilen: readonly AufstellungKostenzeile[]): { flaeche: Aufs
   return [...jeFlaeche.entries()].sort(([ka, a], [kb, b]) => a.von - b.von || a.bis - b.bis || ka.localeCompare(kb)).map(([, wert]) => wert);
 }
 
-/** Jahresübersicht nach Kostenart: Gruppierung nach Bezeichnung, Reihenfolge des ersten Vorkommens */
+/**
+ * Sachliche Rangfolge der Kostenarten in der Jahresübersicht (#3622): Miete, Betriebskosten/Heizung, Gutschrift
+ * Betriebskosten und Heizung (dann Nachzahlung Betriebskosten und Heizung; alte Bezeichnungen mit „Nebenkosten“ fallen
+ * in denselben Rang), Strom (Abschlag, Nachzahlung, Gutschrift), Wasser (Frischwasser, Gutschrift Frischwasser, Abwasser,
+ * Gutschrift Abwasser), danach die übrigen alphabetisch. Innerhalb eines Rangs sortiert die Bezeichnung.
+ */
+function rangDerKostenart(buchung: string): number {
+  const text = buchung.toLowerCase();
+  const gutschrift = text.includes("gutschrift");
+  const nachzahlung = text.includes("nachzahlung");
+  if (text.includes("strom")) {
+    if (gutschrift) return 43;
+    if (nachzahlung) return 42;
+    return text.includes("abschlag") ? 40 : 41;
+  }
+  if (text.includes("wasser")) {
+    const abwasser = text.includes("abwasser");
+    if (gutschrift) return abwasser ? 53 : 51;
+    return abwasser ? 52 : 50;
+  }
+  if (text.includes("miete")) return 10;
+  if (text.includes("betriebskosten") || text.includes("heizung") || text.includes("nebenkosten")) {
+    if (gutschrift) return 30;
+    if (nachzahlung) return 31;
+    return 20;
+  }
+  return 90;
+}
+
+/** Jahresübersicht nach Kostenart: Gruppierung nach Bezeichnung, sachlich sortiert (#3622) */
 function uebersichtAus(zeilen: readonly AufstellungKostenzeile[]): { buchung: string; summe: AufstellungSummen }[] {
   const uebersicht = new Map<string, AufstellungKostenzeile[]>();
   for (const z of zeilen) {
@@ -125,7 +158,9 @@ function uebersichtAus(zeilen: readonly AufstellungKostenzeile[]): { buchung: st
     liste.push(z);
     uebersicht.set(z.bezeichnung, liste);
   }
-  return [...uebersicht.entries()].map(([buchung, desBelegs]) => ({ buchung, summe: summenVon(desBelegs) }));
+  return [...uebersicht.entries()]
+    .map(([buchung, desBelegs]) => ({ buchung, summe: summenVon(desBelegs) }))
+    .sort((a, b) => rangDerKostenart(a.buchung) - rangDerKostenart(b.buchung) || a.buchung.localeCompare(b.buchung, "de"));
 }
 
 /**
@@ -252,6 +287,10 @@ export function arbeitszimmerAufstellung(eingabe: AufstellungEingabe): Arbeitszi
   const flaechen = flaechenAus(imJahrSortiert);
   const zeilenOhneFlaeche = imJahrSortiert.filter((z) => z.flaeche === null).length;
   const jahresuebersicht = uebersichtAus(imJahrSortiert);
+  // #3624: Die Zeile unter der Jahresübersicht nennt die Zeile E6003101 der Anlage EÜR (ohne Jahrespauschale; der Server
+  // reicht `euerFigurenFuerXml` durch, für 2023 samt verbleibender Tagespauschale); ohne EÜR-Figur die Summe `betrieblich`
+  const tatsaechlichSumme = imJahrSortiert.reduce((summe, z) => summe + z.betrieblich, 0);
+  const e6003101 = eingabe.euerArbeitszimmer === undefined ? tatsaechlichSumme : eingabe.euerArbeitszimmer - (eingabe.euerJahrespauschale ?? 0);
   const gebuchtePauschale = pauschale && pauschale.betrag > 0 ? pauschale : null;
   const hatKosten = imJahr.length + ohneZahlung.length > 0;
   const hinweise = hinweiseSammeln(jahr, pauschale, gebuchtePauschale, hatKosten, ohneZahlung, ausserhalb, eingabe.geschaeftsraummiete === true);
@@ -280,6 +319,7 @@ export function arbeitszimmerAufstellung(eingabe: AufstellungEingabe): Arbeitszi
     ohneZahlung,
     jahresuebersicht,
     belege,
+    e6003101,
     pauschale: gebuchtePauschale ? { ...gebuchtePauschale, satz: PAUSCHALE_SATZ } : null,
     hinweise,
   };
