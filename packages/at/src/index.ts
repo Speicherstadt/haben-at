@@ -1,4 +1,10 @@
 export { type LineareAfaAnlage, type LineareJahresAfa, lineareJahresAfa } from "./afa.ts";
+export {
+  type BasispauschalierungUmsatzgrenzeAT,
+  type BasispauschalierungVorjahrAT,
+  pruefeBasispauschalierungUmsatzgrenzeAT,
+} from "./basispauschalierung.ts";
+export { BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT, type BasispauschalierungRechtsstandAT } from "./basispauschalierung-saetze.ts";
 export { type GwgAnlage, type GwgErgebnis, type GwgZahlung, gwgSofortabschreibung } from "./gwg.ts";
 export { type Kilometersatz, istFahrzeugAT, istKalenderdatum, kilometergeld, kilometersatz } from "./kilometergeld.ts";
 export { kilometergeldAT } from "./kilometergeld-anbieter.ts";

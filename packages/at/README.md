@@ -16,6 +16,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
 | Nutzungsdauer beweglicher Anlagegüter für die lineare AfA prüfen, Mindestnutzungsdauer bei Pkw und Kombi | `src/nutzungsdauer.ts` | [haben-at#34](https://github.com/Speicherstadt/haben-at/issues/34) |
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
+| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr | `src/basispauschalierung.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
 | Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
 | Gesetzliche Rechnungsmerkmale gewöhnlicher Inlandsrechnungen, Kleinbetrags- und Kleinunternehmerrechnung, Empfänger-UID (ab 2025) | `src/rechnungsmerkmale.ts`, `src/empfaenger-uid.ts` | [haben-at#39](https://github.com/Speicherstadt/haben-at/issues/39) |
 
@@ -125,6 +126,21 @@ Nach UStR 2000 Rz 996, Beispiel 2, erhält der gesamte Umsatz, der bei bestätig
 | Weitere Jahre | Für eigenständige Auswertungen von 2024 und bislang nicht geprüften Jahren ab 2028 liefert die Funktion `rechtsstand-nicht-unterstuetzt`. |
 
 [Fachliche Ausarbeitung und Testfälle zu #31](https://github.com/Speicherstadt/haben-at/issues/31#issuecomment-7748039232)
+
+## Basispauschalierung
+
+`pruefeBasispauschalierungUmsatzgrenzeAT({ jahr, vorjahr })` vergleicht den Umsatz des vorangegangenen Wirtschaftsjahres mit der Grenze des Veranlagungsjahres. Ein Umsatz genau in Höhe der Grenze hält sie ein. [§ 17 Abs. 2 Z 2 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889)
+
+`eingehalten` heißt nicht, dass die Pauschalierung zulässig ist. Buchführung, Sperrfrist und die Einordnung der Tätigkeit prüft das Paket noch nicht ([haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40)).
+
+Der Aufrufer bestimmt den Umsatz je Betrieb nach [§ 125 BAO](https://www.ris.bka.gv.at/eli/bgbl/1961/194/P125/NOR40225602) und gibt mit `vorjahr.art` an, woher er kommt. [EStR 2000 Rz 4102 und 4103](https://findok.bmf.gv.at/findok/iwg/84/84275/84275.1.pdf#page=31)
+
+- `bestaetigt`: Umsatz des Vorjahres, auch wenn der Betrieb nur einen Teil des Jahres lief. Er wird nicht hochgerechnet.
+- `neueroeffnung`, `einzelrechtsnachfolge` (etwa Kauf): Es gibt keinen Vorjahresumsatz, die Grenze gilt nicht.
+- `gesamtrechtsnachfolge` (etwa Erbschaft): Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers.
+- `unbekannt`: Das Ergebnis ist `klaerungsbedarf`. Fehlende Daten sind weder 0 € noch eine Neueröffnung.
+
+Ein neues Veranlagungsjahr: § 17 Abs. 1 und 2 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
 
 ## Österreichische Rechnungsmerkmale
 
