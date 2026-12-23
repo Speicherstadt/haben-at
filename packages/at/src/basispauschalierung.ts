@@ -14,7 +14,7 @@ export type BasispauschalierungVorjahrAT =
   | { art: "einzelrechtsnachfolge" }
   /** Im Veranlagungsjahr etwa durch Erbschaft übernommen: Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers. */
   | { art: "gesamtrechtsnachfolge"; umsatz: Cents }
-  /** Auch bei Gesamtrechtsnachfolge erst im Vorjahr: Rz 4103 sagt nicht, wessen Umsatz dann zählt. */
+  /** Auch bei Gesamtrechtsnachfolge schon im Vorjahr: Rz 4103 sagt nicht, wessen Umsatz dann zählt. */
   | { art: "unbekannt" };
 
 export type BasispauschalierungUmsatzgrenzePruefungAT =
