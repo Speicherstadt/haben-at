@@ -442,6 +442,36 @@ test("DATEV-Personenkonten: Schalter mit Bestätigung, fehlender Debitor wird ve
   await expect(page.getByRole("alert")).toContainText("Debitor 10000 steht schon in einem DATEV-Export und bleibt fest.");
 });
 
+test("DATEV-Export: Sammelkreditor für Belege ohne Lieferant nur aus dem Kreditorenbereich, danach an keinem Kontakt (#1439)", async () => {
+  await go("/einstellungen?bereich=export");
+  const card = page.getByRole("form", { name: "DATEV-Export" });
+  const sammelkreditor = card.getByLabel("Sammelkreditor für Belege ohne Lieferant");
+  // Leer wie bisher: Der Export lehnt einen Beleg ohne Lieferanten ab
+  await expect(sammelkreditor).toHaveValue("");
+  await sammelkreditor.fill("12345");
+  await card.getByRole("button", { name: "Speichern" }).click();
+  await expect(sammelkreditor).toBeFocused();
+  await expect(sammelkreditor).toHaveAttribute("aria-invalid", "true");
+  await expect(sammelkreditor).toHaveAccessibleDescription(/^Kreditor: 70000 bis 99999/);
+  await sammelkreditor.fill("99990");
+  await card.getByRole("button", { name: "Speichern" }).click();
+  await expect(card.getByRole("status")).toHaveText("Gespeichert.");
+  await page.reload();
+  await expect(sammelkreditor).toHaveValue("99990");
+
+  // Haben hält die Nummer frei: Kein Kontakt bekommt sie
+  await go("/kontakte");
+  await go((await page.getByRole("link", { name: "Nordwerk Software GmbH" }).first().getAttribute("href"))!);
+  // Den Kreditor gibt es nur beim Lieferanten
+  await page.getByLabel("Lieferant", { exact: true }).check();
+  await weitereAngabenOeffnen(page);
+  const kreditor = page.getByLabel("DATEV-Kreditor", { exact: true });
+  await kreditor.fill("99990");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(kreditor).toBeFocused();
+  await expect(kreditor).toHaveAccessibleDescription(/^Kreditor 99990 ist freigehalten: Sie ist oder war der Sammelkreditor des DATEV-Exports\./);
+});
+
 test("DATEV-Personenkonten: die Steuerberatung liest auf ihrer Startseite, warum ein neuer Debitor den Stapel ablehnt (#452)", async ({ browser }) => {
   const jahr = Number(INVOICES[1]!.date.slice(0, 4));
   await go("/kontakte");
@@ -658,14 +688,118 @@ test("Kontakt mit beiden Rollen trägt DATEV-Debitor und -Kreditor, eine vergebe
   await expect(page.getByText("Debitor: 10000 bis 69999 (fünfstellig, nach DATEV-Kontenrahmen)")).toBeVisible();
   await page.getByLabel("DATEV-Debitor").fill("10042");
   await page.getByRole("button", { name: "Kontakt anlegen" }).click();
-  await expect(page.getByText("Debitor 10042 hat schon „Musterpartner GmbH“.")).toBeVisible();
+  // Die Meldung steht am Feld, mit Link zum Kontakt, der die Nummer hat; der Fokus steht im Feld
+  const debitor = page.getByLabel("DATEV-Debitor", { exact: true });
+  await expect(debitor).toBeFocused();
+  await expect(debitor).toHaveAttribute("aria-invalid", "true");
+  await expect(debitor).toHaveAccessibleDescription(/^Debitor 10042 hat schon „Musterpartner GmbH“\./);
+  const link = page.getByRole("link", { name: "Kontakt öffnen" });
+  const andererTab = page.waitForEvent("popup");
+  await link.click();
+  const anderer = await andererTab;
+  await expect(anderer.getByRole("heading", { level: 1, name: "Musterpartner GmbH" })).toBeVisible();
+  await anderer.close();
+  // Tippen nimmt die Meldung weg
+  await debitor.fill("10043");
+  await expect(debitor).not.toHaveAttribute("aria-invalid", "true");
+  await expect(link).toHaveCount(0);
+});
+
+test("Kontakt: Personenkonten folgen der Rolle, „Nummer vergeben“ nimmt die nächste freie beim Speichern (#1439)", async () => {
+  await go("/kontakte/neu");
+  await page.getByLabel("Name oder Firma").fill("Vergabe Lieferant GmbH");
+  await weitereAngabenOeffnen(page);
+  const debitor = page.getByLabel("DATEV-Debitor", { exact: true });
+  const kreditor = page.getByLabel("DATEV-Kreditor", { exact: true });
+  const vergeben = page.getByRole("button", { name: "Nummer vergeben: Kreditor" });
+  await expect(debitor).toBeVisible();
+  await expect(kreditor).toBeHidden();
+  await page.getByLabel("Lieferant", { exact: true }).check();
+  await page.getByLabel("Kunde", { exact: true }).uncheck();
+  await expect(debitor).toBeHidden();
+  await expect(kreditor).toHaveAttribute("placeholder", /^nächste freie: 7\d{4}$/);
+  const vorschlag = (await kreditor.getAttribute("placeholder"))!.replace(/\D/g, "");
+
+  // Der Knopf trägt den Vorschlag ein und gibt den Fokus ans Feld; wer weitertippt, trägt selbst eine Nummer ein
+  await vergeben.click();
+  await expect(kreditor).toHaveValue(vorschlag);
+  await expect(kreditor).toBeFocused();
+  await expect(kreditor).toHaveAccessibleDescription(/Haben vergibt die Nummer beim Speichern\./);
+  await expect(vergeben).toHaveCount(0);
+  // Neben einer getippten Nummer fehlt er: Der Klick ersetzte sie
+  await kreditor.fill("71234");
+  await expect(vergeben).toHaveCount(0);
+  await kreditor.fill("");
+  await vergeben.click();
+
+  // Inzwischen nimmt ein anderer Kontakt die vorgeschlagene Nummer: Vergeben wird beim Speichern die nächste freie
+  const zweite = await page.context().newPage();
+  await gehe(zweite, "/kontakte/neu");
+  await zweite.getByLabel("Name oder Firma").fill("Schneller Lieferant GmbH");
+  await zweite.getByLabel("Lieferant", { exact: true }).check();
+  await weitereAngabenOeffnen(zweite);
+  await zweite.getByLabel("DATEV-Kreditor", { exact: true }).fill(vorschlag);
+  await zweite.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await expect(zweite.getByRole("heading", { name: "Versionen" })).toBeVisible();
+  // Archivieren wie oben; die Nummer behält auch ein archivierter Kontakt
+  await zweite.getByRole("button", { name: "Archivieren" }).click();
+  await expect(zweite.getByRole("button", { name: "Wiederherstellen" })).toBeVisible();
+  await zweite.close();
+  await page.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await expect(page.getByRole("heading", { name: "Versionen" })).toBeVisible();
+  await expect(page.locator("details.weitere-angaben > summary")).toContainText(`DATEV-Kreditor ${Number(vorschlag) + 1}`);
+
+  // Rolle gewechselt: Das Feld verschwindet, die Nummer bleibt am Kontakt
+  await page.getByLabel("Kunde", { exact: true }).check();
+  await page.getByLabel("Lieferant", { exact: true }).uncheck();
+  await weitereAngabenOeffnen(page);
+  await expect(kreditor).toBeHidden();
+  await expect(page.getByText(`DATEV-Kreditor ${Number(vorschlag) + 1} bleibt gespeichert;`)).toBeVisible();
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByText("Version 2", { exact: true })).toBeVisible();
+  await page.getByLabel("Lieferant", { exact: true }).check();
+  await weitereAngabenOeffnen(page);
+  await expect(kreditor).toHaveValue(String(Number(vorschlag) + 1));
+  // Scheitert das nächste Speichern an der Nummer, steht nur die Meldung am Feld da, nicht mehr „Gespeichert“
+  const gespeichert = page.getByText("Gespeichert. Die vorige Fassung bleibt als Version erhalten.");
+  await expect(gespeichert).toBeVisible();
+  await kreditor.fill(vorschlag);
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(kreditor).toHaveAccessibleDescription(new RegExp(`^Kreditor ${vorschlag} hat schon „Schneller Lieferant GmbH“`));
+  await expect(gespeichert).toHaveCount(0);
+  await page.getByLabel("Lieferant", { exact: true }).uncheck();
+  await page.getByRole("button", { name: "Archivieren" }).click();
+  await expect(page.getByRole("button", { name: "Wiederherstellen" })).toBeVisible();
+});
+
+test("Kontakt: Nach einem gescheiterten Speichern meldet das Korrigieren der Nummer nicht wieder „Gespeichert“ (#1439)", async () => {
+  await go("/kontakte/neu");
+  await page.getByLabel("Name oder Firma").fill("Korrektur Kunde GmbH");
+  await page.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await expect(page.getByRole("heading", { name: "Versionen" })).toBeVisible();
+  await page.getByRole("button", { name: "Speichern" }).click();
+  const gespeichert = page.getByText("Gespeichert. Die vorige Fassung bleibt als Version erhalten.");
+  await expect(gespeichert).toBeVisible();
+  await weitereAngabenOeffnen(page);
+  const debitor = page.getByLabel("DATEV-Debitor", { exact: true });
+  // 10042 trägt die Musterpartner GmbH
+  await debitor.fill("10042");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(debitor).toHaveAccessibleDescription(/^Debitor 10042 hat schon/);
+  await expect(gespeichert).toHaveCount(0);
+  await debitor.fill("10044");
+  await expect(debitor).not.toHaveAttribute("aria-invalid", "true");
+  // Die neue Nummer ist noch nicht gespeichert, der letzte Versuch ist gescheitert
+  await expect(gespeichert).toHaveCount(0);
+  await page.getByRole("button", { name: "Archivieren" }).click();
+  await expect(page.getByRole("button", { name: "Wiederherstellen" })).toBeVisible();
 });
 
 test("Kontakt: Weitere Angaben sind zu und zeigen Gesetztes, ein Fehler darin klappt sie auf, zugeklappt geht nichts verloren (#1253)", async () => {
   await go("/kontakte/neu");
   const bereich = page.locator("details.weitere-angaben");
   await expect(bereich).toHaveJSProperty("open", false);
-  await expect(bereich.locator("summary")).toContainText("DATEV-Konten, Skonto");
+  await expect(bereich.locator("summary")).toContainText("DATEV-Konten, Zahlungsziel, Skonto");
   await page.getByLabel("Name oder Firma").fill("Landesamt Nord");
   await weitereAngabenOeffnen(page);
   await page.getByLabel("Leitweg-ID").fill("991-01234-44");
@@ -1932,4 +2066,29 @@ test("Festgeschriebene Rechnung zeigt den gespeicherten abweichenden Zahlungsemp
   await expect(angaben.getByText("DE06 0000 0000 0000 9873 21", { exact: true })).toBeVisible();
   await expect(angaben.getByText("Muster Zahlstelle", { exact: true })).toBeVisible();
   await expect(angaben.getByText("Diese Forderung wurde abgetreten.", { exact: true })).toHaveCount(0);
+});
+
+test("Rechnungsliste findet eine Rechnung in Fremdwährung über beide Beträge (#2950)", async () => {
+  await go("/rechnungen/neu");
+  await kundeWaehlen(page);
+  await bezeichnungFeld(page, 1).fill("Beratung in Franken");
+  await page.getByLabel("Menge Position 1").fill("1");
+  await page.getByLabel(/Einzelpreis (?:netto |brutto )?Position 1/).fill("4800");
+  await editorAbschnittOeffnen(page, "Steuer und Währung");
+  await page.getByLabel("Währung", { exact: true }).fill("CHF");
+  await page.getByLabel(/^Kurs: 1 EUR =/).fill("1,25");
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(page).toHaveURL(/\/rechnungen\/[0-9a-f-]{36}$/);
+
+  // 4.800,00 CHF zuzüglich 19 % sind 5.712,00 CHF, beim Kurs 1,25 also 4.569,60 €
+  await go("/rechnungen");
+  const suche = page.getByRole("searchbox").first();
+  const zeilen = page.getByRole("region", { name: "Rechnungsliste" }).locator("a.table-row");
+  for (const betrag of ["5.712,00", "4.569,60"]) {
+    await suche.fill(betrag);
+    await expect(zeilen, betrag).toHaveCount(1);
+    await expect(zeilen, betrag).toContainText("4.569,60");
+  }
+  await suche.fill("5.712,01");
+  await expect(zeilen).toHaveCount(0);
 });

@@ -229,6 +229,12 @@ describe("OpenAPI-Beschreibung der REST-API", () => {
     expect(Object.keys(encoding).sort()).toEqual(["datei", "file"]);
     expect(upload.properties).toHaveProperty("externalSource");
     expect(upload.properties).not.toHaveProperty("supplierName");
+    // Die Kostenstelle als Kennung (#3501); die Position nennt sie wie die Anlage
+    expect(upload.properties.kost1!.description).toMatch(/Kennung/);
+    expect(upload.properties.kost2!.description).toMatch(/Kennung/);
+    expect((post.responses as Record<string, { description: string }>)["422"]!.description).toMatch(/Kostenstelle/);
+    const position = (doc.components.schemas.Document as { properties: { lines: { items: { properties: Record<string, unknown> } } } }).properties.lines.items;
+    expect(position.properties).toHaveProperty("costCenters");
     const get = (doc.paths["/belege/{id}"] as Record<string, { security: unknown }>).get!;
     expect(get.security).toEqual([{ token: ["belege:lesen"] }]);
     expect(post).toMatchObject({ security: [{ token: ["belege:anlegen"] }] });
@@ -345,5 +351,31 @@ describe("OpenAPI-Beschreibung der REST-API", () => {
     expect(contact.properties.isCustomer!.type).toBe("boolean");
     expect(contact.properties.isSupplier!.type).toBe("boolean");
     expect(contact.required).toEqual(expect.arrayContaining(["isCustomer", "isSupplier"]));
+  });
+
+  it("Belege ändern und buchen: je eigenes Recht, version im Body (#439)", () => {
+    const operation = (path: string, method: string) => (doc.paths[path] as Record<string, { security: unknown; responses: Record<string, unknown> }>)[method]!;
+    expect(operation("/belege/{id}", "patch").security).toEqual([{ token: ["belege:bearbeiten"] }]);
+    // Die Vorschau nennt Konten und mögliche Dubletten: nur für das Programm, das bucht, nicht für jedes Lese-Token
+    expect(operation("/belege/{id}/buchungsvorschau", "get").security).toEqual([{ token: ["belege:buchen"] }]);
+    expect(operation("/belege/{id}/buchen", "post").security).toEqual([{ token: ["belege:buchen"] }]);
+    expect(Object.keys(operation("/belege/{id}", "patch").responses)).toEqual(expect.arrayContaining(["200", "409", "422"]));
+    expect(Object.keys(operation("/belege/{id}/buchen", "post").responses)).toEqual(expect.arrayContaining(["200", "409", "422"]));
+
+    const schemas = doc.components.schemas as Record<string, { required?: string[]; additionalProperties?: unknown }>;
+    for (const name of ["DocumentPatch", "DocumentBook"]) {
+      expect(schemas[name]!.required, name).toEqual(["version"]);
+      expect(schemas[name]!.additionalProperties, name).toBe(false);
+    }
+  });
+
+  it("die neuen Rechte schließen nur belege:lesen ein, nicht Hochladen oder einander (#439)", async () => {
+    const { hasScope } = await import("../mcp/index.ts");
+    expect(hasScope(["belege:bearbeiten"], "belege:lesen")).toBe(true);
+    expect(hasScope(["belege:buchen"], "belege:lesen")).toBe(true);
+    expect(hasScope(["belege:buchen"], "belege:bearbeiten")).toBe(false);
+    expect(hasScope(["belege:bearbeiten"], "belege:buchen")).toBe(false);
+    expect(hasScope(["belege:buchen"], "belege:anlegen")).toBe(false);
+    expect(hasScope(["belege:anlegen"], "belege:buchen")).toBe(false);
   });
 });

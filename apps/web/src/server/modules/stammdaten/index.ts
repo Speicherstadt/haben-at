@@ -72,6 +72,7 @@ export {
   regelbesteuerungAngaben,
 } from "./kleinunternehmer-verlauf.ts";
 export { setContactIbanIfEmpty } from "./contact-iban.ts";
+export { kommunikationSchema } from "./kommunikation.ts";
 export { extractionLimitsSchema, saveExtractionLimits, setExtractionPaused, type ExtractionLimitsInput } from "./ki-grenzen.ts";
 export { activeUnitLabels, articleOptions, editorArticles, editorContext } from "./editor-context.ts";
 export {
@@ -179,7 +180,16 @@ export {
 } from "./layouts.ts";
 export { layoutOverview, layoutSource, listLayouts } from "./layout-liste.ts";
 export { CustomerNumberError, customerNumbering, saveCustomerNumbering } from "./customer-numbers.ts";
-export { personenkontoBelegtVon, personenkontoKey, personenkontoKontakt, vergibPersonenkonten } from "./personenkonten-vergabe.ts";
+export {
+  naechstePersonenkonten,
+  personenkontoBelegtVon,
+  personenkontoInhaber,
+  personenkontoKey,
+  personenkontoKontakt,
+  sammelkreditorFreihalten,
+  sammelkreditorVergeben,
+  vergibPersonenkonten,
+} from "./personenkonten-vergabe.ts";
 export { lockLedgerAccounts, reservedLedgerAccount, reserveLedgerAccounts } from "./reserved-ledger-accounts.ts";
 export { PlanTemplateError, planTemplatesProblem, savePlanTemplates } from "./plan-templates.ts";
 export {
