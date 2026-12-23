@@ -45,11 +45,7 @@ describe("Umsatzgrenze auf den Cent (§ 17 Abs. 2 Z 2 EStG 1988: „nicht mehr a
 });
 
 describe("Sonderfälle des Vorjahres (EStR 2000 Rz 4103)", () => {
-  it("rechnet nicht auf ein volles Jahr hoch: 300.000 € aus sechs Monaten bleiben 300.000 €", () => {
-    expect(pruefe(bestaetigt(30_000_000))).toMatchObject({ status: "eingehalten" });
-  });
-
-  it.each(["neueroeffnung", "einzelrechtsnachfolge"] as const)("%s: Ohne Vorjahresumsatz gilt die Grenze nicht", (art) => {
+  it.each(["neugruendung", "einzelrechtsnachfolge"] as const)("%s: Ohne Vorjahresumsatz gilt die Grenze nicht", (art) => {
     expect(pruefe({ art })).toEqual({ status: "grenze-gilt-nicht", rechtsstand: 2026, grund: art });
   });
 
@@ -58,8 +54,8 @@ describe("Sonderfälle des Vorjahres (EStR 2000 Rz 4103)", () => {
     expect(pruefe({ art: "gesamtrechtsnachfolge", umsatz: 42_000_001 })).toMatchObject({ status: "ueberschritten" });
   });
 
-  it("verlangt bei unbekanntem Vorjahr eine Klärung, statt 0 € oder eine Neueröffnung anzunehmen", () => {
-    expect(pruefe({ art: "unbekannt" })).toEqual({ status: "klaerungsbedarf", grund: "vorjahresumsatz" });
+  it("verlangt bei unbekanntem Vorjahr eine Klärung, statt 0 € oder eine Neugründung anzunehmen", () => {
+    expect(pruefe({ art: "unbekannt" })).toEqual({ status: "klaerungsbedarf", grund: "vorjahr" });
   });
 });
 

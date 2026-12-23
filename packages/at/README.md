@@ -133,12 +133,12 @@ Nach UStR 2000 Rz 996, Beispiel 2, erhält der gesamte Umsatz, der bei bestätig
 
 `eingehalten` heißt nicht, dass die Pauschalierung zulässig ist. Buchführung, Sperrfrist und die Einordnung der Tätigkeit prüft das Paket noch nicht ([haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40)).
 
-Der Aufrufer bestimmt den Umsatz je Betrieb nach [§ 125 BAO](https://www.ris.bka.gv.at/eli/bgbl/1961/194/P125/NOR40225602) und gibt mit `vorjahr.art` an, woher er kommt. [EStR 2000 Rz 4102 und 4103](https://findok.bmf.gv.at/findok/iwg/84/84275/84275.1.pdf#page=31)
+Der Aufrufer bestimmt den Umsatz je Betrieb ohne Umsatzsteuer nach [§ 125 BAO](https://www.ris.bka.gv.at/eli/bgbl/1961/194/P125/NOR40225602) und gibt mit `vorjahr.art` an, woher er kommt. [EStR 2000 Rz 4102 und 4103](https://findok.bmf.gv.at/findok/iwg/84/84275/84275.1.pdf#page=31)
 
 - `bestaetigt`: Umsatz des Vorjahres, auch wenn der Betrieb nur einen Teil des Jahres lief. Er wird nicht hochgerechnet.
-- `neueroeffnung`, `einzelrechtsnachfolge` (etwa Kauf): Es gibt keinen Vorjahresumsatz, die Grenze gilt nicht.
-- `gesamtrechtsnachfolge` (etwa Erbschaft): Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers.
-- `unbekannt`: Das Ergebnis ist `klaerungsbedarf`. Fehlende Daten sind weder 0 € noch eine Neueröffnung.
+- `neugruendung`, `einzelrechtsnachfolge` (etwa Kauf), jeweils im Veranlagungsjahr: Es gibt keinen Vorjahresumsatz, die Grenze gilt nicht.
+- `gesamtrechtsnachfolge` (etwa Erbschaft) im Veranlagungsjahr: Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers.
+- `unbekannt`: Das Ergebnis ist `klaerungsbedarf`. Fehlende Daten sind weder 0 € noch eine Neugründung. Dasselbe gilt für eine Gesamtrechtsnachfolge erst im Vorjahr, weil Rz 4103 nicht sagt, wessen Umsatz dann zählt.
 
 Ein neues Veranlagungsjahr: § 17 Abs. 1 und 2 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
 

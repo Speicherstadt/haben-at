@@ -2,24 +2,25 @@ import type { Cents } from "@haben/core";
 import { BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT } from "./basispauschalierung-saetze.ts";
 
 /**
- * Umsatz des vorangegangenen Wirtschaftsjahres für den einzelnen Betrieb, abgegrenzt nach § 125 BAO. Ein Vorjahr, in dem
- * die Tätigkeit nicht das ganze Jahr ausgeübt wurde, wird nicht hochgerechnet (EStR 2000 Rz 4102 und 4103).
+ * Umsatz des vorangegangenen Wirtschaftsjahres für den einzelnen Betrieb ohne Umsatzsteuer, abgegrenzt nach § 125 BAO. Ein
+ * Vorjahr, in dem die Tätigkeit nicht das ganze Jahr ausgeübt wurde, wird nicht hochgerechnet (EStR 2000 Rz 4102 und 4103).
  * https://findok.bmf.gv.at/findok/iwg/84/84275/84275.1.pdf#page=31
  */
 export type BasispauschalierungVorjahrAT =
   | { art: "bestaetigt"; umsatz: Cents }
   /** Im Veranlagungsjahr neu eröffnet, daher kein Vorjahresumsatz. */
-  | { art: "neueroeffnung" }
+  | { art: "neugruendung" }
   /** Im Veranlagungsjahr etwa durch Kauf übernommen, daher kein eigener Vorjahresumsatz. */
   | { art: "einzelrechtsnachfolge" }
-  /** Etwa durch Erbschaft übernommen: Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers. */
+  /** Im Veranlagungsjahr etwa durch Erbschaft übernommen: Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers. */
   | { art: "gesamtrechtsnachfolge"; umsatz: Cents }
+  /** Auch bei Gesamtrechtsnachfolge erst im Vorjahr: Rz 4103 sagt nicht, wessen Umsatz dann zählt. */
   | { art: "unbekannt" };
 
-export type BasispauschalierungUmsatzgrenzeAT =
+export type BasispauschalierungUmsatzgrenzePruefungAT =
   | { status: "eingehalten" | "ueberschritten"; rechtsstand: number; umsatzgrenze: Cents }
-  | { status: "grenze-gilt-nicht"; rechtsstand: number; grund: "neueroeffnung" | "einzelrechtsnachfolge" }
-  | { status: "klaerungsbedarf"; grund: "vorjahresumsatz" }
+  | { status: "grenze-gilt-nicht"; rechtsstand: number; grund: "neugruendung" | "einzelrechtsnachfolge" }
+  | { status: "klaerungsbedarf"; grund: "vorjahr" }
   | { status: "rechtsstand-nicht-unterstuetzt" }
   | { status: "ungueltige-eingabe"; feld: "jahr" | "vorjahr.art" | "vorjahr.umsatz" };
 
@@ -33,7 +34,7 @@ export function pruefeBasispauschalierungUmsatzgrenzeAT({
 }: {
   jahr: number;
   vorjahr: BasispauschalierungVorjahrAT;
-}): BasispauschalierungUmsatzgrenzeAT {
+}): BasispauschalierungUmsatzgrenzePruefungAT {
   if (!Number.isSafeInteger(jahr)) return { status: "ungueltige-eingabe", feld: "jahr" };
   const stand = BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT.find((rechtsstand) => rechtsstand.jahr === jahr);
   if (!stand) return { status: "rechtsstand-nicht-unterstuetzt" };
@@ -47,11 +48,11 @@ export function pruefeBasispauschalierungUmsatzgrenzeAT({
         rechtsstand: jahr,
         umsatzgrenze: stand.umsatzgrenze,
       };
-    case "neueroeffnung":
+    case "neugruendung":
     case "einzelrechtsnachfolge":
       return { status: "grenze-gilt-nicht", rechtsstand: jahr, grund: vorjahr.art };
     case "unbekannt":
-      return { status: "klaerungsbedarf", grund: "vorjahresumsatz" };
+      return { status: "klaerungsbedarf", grund: "vorjahr" };
     default:
       return { status: "ungueltige-eingabe", feld: "vorjahr.art" };
   }
