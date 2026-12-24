@@ -12,6 +12,15 @@
 - **Container und CI:** Das `Containerfile` reicht die Variable noch nicht durch, die CI setzt sie nicht; beide bleiben deutsch.
 - **Neue Felder:** Ein Feld, das Haben in `Land` neu einführt, übernimmt `LAND_AT` aus `LAND_DE`. `src/land.test.ts` schlägt fehl, bis es hier ersetzt oder in `BEWUSST_DEUTSCH` eingetragen ist.
 
+## Steuersätze am Eingangsbeleg
+
+Mit `LAND_AT` nimmt die Belegerfassung die Sätze aus `STEUERSAETZE_AT` nach dem Tag der Leistung ([haben-at#77](https://github.com/Speicherstadt/haben-at/issues/77)):
+
+- **Ausländische Sätze** wie 19 % sind keine Vorsteuer. Ohne Vorsteuerabzug lassen sie sich buchen, sonst gehört der Bruttobetrag zu 0 % in den Aufwand.
+- **Mehrere Sätze an einem Beleg** lassen sich erfassen und speichern, mit Vorsteuer aber noch nicht buchen: Im Journal tragen sie denselben Schlüssel, bis [haben-at#43](https://github.com/Speicherstadt/haben-at/issues/43) sie trennt. 0 % daneben geht.
+- **Leistungen vor 2025** sowie **Reverse Charge und innergemeinschaftlicher Erwerb** bucht Haben AT nicht.
+- **Dauerbelege** bieten weiter nur die deutschen Sätze an.
+
 Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verwaltungspraxis, in der Findok. Für einen Zeitraum ohne Rechtsstand rechnet das Paket nicht, statt einen anderen Satz zu nehmen.
 
 | Thema | Datei | Issue |
@@ -20,6 +29,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Amtliches Kilometergeld nach Fahrtdatum und Fahrzeugart (Pkw, Motorrad, Fahrrad) ab 2025; Strecke in Tausendsteln Kilometer | `src/kilometergeld.ts`, Sätze in `src/kilometergeld-saetze.ts` | [haben-at#14](https://github.com/Speicherstadt/haben-at/issues/14) |
 | Anbieter für die Nahtstelle Kilometergeld in Haben (`KilometergeldAnbieter`, [Speicherstadt/haben#2359](https://github.com/Speicherstadt/haben/issues/2359)), über `LAND_AT` eingebunden | `src/kilometergeld-anbieter.ts` | [haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46) |
 | Reguläre Steuersätze inländischer Eingangsbelege nach Leistungsdatum: 20, 10 und 13 % ab 2025, 4,9 % ab 1.7.2026, 0 % für Belege ohne Umsatzsteuer | `src/steuersaetze.ts` | [haben-at#36](https://github.com/Speicherstadt/haben-at/issues/36) |
+| Dieselben Sätze in der Belegerfassung von Haben, ohne Bestätigung nach dem deutschen § 24 UStG ([Umfang](#steuersätze-am-eingangsbeleg)) | `src/steuersatz-anbieter.ts` | [haben-at#77](https://github.com/Speicherstadt/haben-at/issues/77) |
 | Kleinunternehmergrenze je Kalenderjahr mit Vorjahresprüfung und Toleranz | `src/kleinunternehmer.ts`, Werte in `src/kleinunternehmer-saetze.ts` | [haben-at#31](https://github.com/Speicherstadt/haben-at/issues/31) |
 | Monat, in dem bei Sollbesteuerung die Umsatzsteuer gewöhnlicher inländischer Leistungen entsteht, mit Verschiebung bei später oder fehlender Rechnung (§ 19 Abs. 2 Z 1 lit. a UStG 1994) | `src/steuerentstehung.ts` | [haben-at#38](https://github.com/Speicherstadt/haben-at/issues/38) |
 | Zahlungsabhängiger Vorsteuerabzug bei Istbesteuerung ([§ 12 Abs. 1 Z 1 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=12)): ob die Zahlung Voraussetzung ist, mit Umsatzgrenze und Ausnahmen, und die Vorsteuer je Zahlungsmonat; die Einbindung folgt mit [haben-at#44](https://github.com/Speicherstadt/haben-at/issues/44) | `src/vorsteuer-zahlung.ts` | [haben-at#37](https://github.com/Speicherstadt/haben-at/issues/37) |

@@ -1,18 +1,16 @@
 import {
-  CUSTOM_RATE_LABEL,
   CUSTOM_RATE_MAX,
   formatTaxRate,
   germanDay,
   leistungsdatum,
-  isCustomRate,
   parsePercent,
   parseTaxRate,
-  taxRatesOn,
   type TaxRateKind,
   type TaxRatePeriod,
   type BasisPoints,
   kalenderjahr,
 } from "@haben/core";
+import { isCustomRate, steuersaetze, taxRatesOn } from "./steuersaetze.ts";
 
 /*
  * Logik des Steuersatz-Felds am Eingangsbeleg (#696), ohne React: welche Zeilen die Liste beim Tippen zeigt und was das
@@ -63,7 +61,7 @@ export function taxRatePresets(options: { date: string; withoutZero?: boolean; e
     .sort((a, b) => b - a);
   return [
     ...presets.map((entry) => ({ rate: entry.rate, meta: presetMeta(entry), isNew: false })),
-    ...extra.map((rate) => ({ rate, meta: CUSTOM_RATE_LABEL, isNew: false })),
+    ...extra.map((rate) => ({ rate, meta: steuersaetze.merkmal, isNew: false })),
   ];
 }
 

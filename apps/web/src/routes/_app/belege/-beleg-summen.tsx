@@ -4,7 +4,6 @@ import {
   formatDecimal,
   formatEuro,
   formatTaxRate,
-  isCustomRate,
   MAX_BELEG_POSITIONEN,
   steuerWeichtVomSatzAb,
   type BasisPoints,
@@ -14,6 +13,7 @@ import { flushSync } from "react-dom";
 import { FundMarke } from "../../../components/Fundstellen.tsx";
 import { Icon } from "../../../components/Icon.tsx";
 import { VorsteuerAnteil, zeilenAnteil } from "../../../components/VorsteuerAnteil.tsx";
+import { isCustomRate, steuersaetze } from "../../../lib/steuersaetze.ts";
 import { averageRateConfirmed, pendingRates, taxRateDate, taxRateFieldError } from "../../../lib/tax-rate-field.ts";
 import { gesamtLautBeleg, istAnteil, restFehlt } from "./-beleg-positionen.ts";
 import { saetzeOhnePosition } from "./-beleg-pruefung.ts";
@@ -345,6 +345,7 @@ const isConfirmed = (f: DocumentFormState) =>
  * bestätigt gebucht ist (das Kästchen steht dann gesperrt mit Haken), nicht an einem vor dem Update gebuchten (pendingRates)
  */
 const needsConfirmation = (f: DocumentFormState, rate: BasisPoints) =>
+  steuersaetze.bestaetigung &&
   isCustomRate(rate, taxRateDate(f)) &&
   !f.reverseCharge &&
   zeilenAnteil(f.vorsteuerBeleg, f.vorsteuerAnteile[rate] ?? "", rate) > 0 &&

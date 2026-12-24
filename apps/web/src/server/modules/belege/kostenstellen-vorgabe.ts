@@ -1,4 +1,5 @@
 import type { BasisPoints, Cents, Prozent } from "@haben/core";
+import { neuerSatz } from "../../../lib/steuersaetze.ts";
 import type { Tx } from "../../db/index.ts";
 import type { CostCenterAssignment } from "../kostenstellen/index.ts";
 import {
@@ -29,7 +30,7 @@ const ohneKostenstelle = (category: string | null) => category === "einfuhrumsat
 /** Die leere Position mit der Vorgabe; ohne Vorgabe keine. Bei Fremdwährung trägt jede Position ihr Netto laut Beleg */
 export function vorgabePosition({ kost1Id = null, kost2Id = null }: CostCenterAssignment, fremd = false): NeuePosition[] {
   if (!kost1Id && !kost2Id) return [];
-  return [{ category: null, ownAccountId: null, kost1Id, kost2Id, taxRate: 1900, net: 0, tax: 0, originalNet: fremd ? 0 : null, description: "" }];
+  return [{ category: null, ownAccountId: null, kost1Id, kost2Id, taxRate: neuerSatz, net: 0, tax: 0, originalNet: fremd ? 0 : null, description: "" }];
 }
 
 type Vergleichsposition = Pick<Belegposition, "category" | "ownAccountId" | "kost1Id" | "kost2Id" | "net" | "description"> & { originalNet?: Cents | null };

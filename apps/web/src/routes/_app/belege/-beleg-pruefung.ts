@@ -5,7 +5,6 @@ import {
   formatDecimal,
   formatEuro,
   germanDay,
-  isCustomRate,
   parseEuro,
   parseExchangeRate,
   PRIVATENTNAHME,
@@ -15,6 +14,7 @@ import {
 } from "@haben/core";
 import { parseVorsteuerAnteil, satzGesperrt } from "../../../components/VorsteuerAnteil.tsx";
 import { isEuVatId, leistungsendeFehler, teilleistungenWaehlbar } from "../../../components/WeitereAngaben.tsx";
+import { isCustomRate } from "../../../lib/steuersaetze.ts";
 import { averageRateConfirmed, taxRateDate, taxRateFieldError } from "../../../lib/tax-rate-field.ts";
 import { mitGeltenderSteuer } from "./-beleg-entnahme-steuer.ts";
 import type { DocumentFields, DocumentRows } from "./-beleg-felder.ts";
