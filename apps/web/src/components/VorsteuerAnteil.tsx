@@ -14,6 +14,7 @@ import {
   type SelfAssessedTax,
 } from "@haben/core";
 import { betrieblicherTeil } from "../lib/anteil.ts";
+import { steuersaetze } from "../lib/steuersaetze.ts";
 import { Field } from "./Field.tsx";
 
 /** Abziehbarer Anteil in Basispunkten über parsePercent, höchstens 100 %; null, wenn ungültig. Leer übernimmt die Vorgabe. */
@@ -246,8 +247,8 @@ export function VorsteuerAnteil(props: Props) {
       </p>
       {preview && totals.pendingTax !== 0 && (
         <p className="small" style={{ margin: 0 }}>
-          Noch nicht abziehbar: <span className="amount">{formatEuro(totals.pendingTax)}</span> zu {pending.map(formatTaxRate).join(" und ")}, erst mit
-          Bestätigung nach § 24 UStG.
+          {steuersaetze.bestaetigung ? "Noch nicht" : "Nicht"} abziehbar: <span className="amount">{formatEuro(totals.pendingTax)}</span> zu{" "}
+          {pending.map(formatTaxRate).join(" und ")}, {steuersaetze.nochNichtAbziehbar}.
         </p>
       )}
     </div>

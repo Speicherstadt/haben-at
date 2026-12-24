@@ -2,6 +2,7 @@ import { MAX_BELEG_POSITIONEN } from "@haben/core";
 import { flushSync } from "react-dom";
 import { LineActions } from "../../../components/LineHeader.tsx";
 import type { ActionMenuItem } from "../../../components/MoreActionsMenu.tsx";
+import { neuerSatz } from "../../../lib/steuersaetze.ts";
 import { abspaltenPunkt } from "./-beleg-davon-privat.tsx";
 import { flaechePunkt } from "./-beleg-flaeche-zeile.tsx";
 import { istHandy, type PositionBlattSteuerung, usePositionBlatt } from "./-beleg-positionen-handy.tsx";
@@ -14,7 +15,7 @@ import type { DocumentFormState } from "./-beleg-zustand.ts";
 
 /** Neue Zeile mit Kategorie, Konto, Satz und Privatanteil der vorigen; der Fokus springt in ihr Kategoriefeld, am Handy im Blatt */
 export function positionHinzufuegen(f: DocumentFormState, blatt: PositionBlattSteuerung) {
-  const zeilen = neuePositionenWieVorige(f.positionen, 1900);
+  const zeilen = neuePositionenWieVorige(f.positionen, neuerSatz);
   const neu = zeilen[0]!;
   flushSync(() => f.setPositionen((prev) => [...prev, ...zeilen]));
   f.setDirty(true);
@@ -27,7 +28,7 @@ function positionDarunter(f: DocumentFormState, blatt: PositionBlattSteuerung, k
   const index = f.positionen.findIndex((x) => x.key === key);
   let ende = index + 1;
   while (ende < f.positionen.length && istAnteil(f.positionen[ende]!)) ende++;
-  const zeilen = neuePositionenWieVorige(f.positionen.slice(0, ende), 1900);
+  const zeilen = neuePositionenWieVorige(f.positionen.slice(0, ende), neuerSatz);
   const neu = zeilen[0]!;
   flushSync(() => f.setPositionen((prev) => [...prev.slice(0, ende), ...zeilen, ...prev.slice(ende)]));
   f.setDirty(true);

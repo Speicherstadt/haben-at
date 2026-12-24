@@ -20,6 +20,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Amtliches Kilometergeld nach Fahrtdatum und Fahrzeugart (Pkw, Motorrad, Fahrrad) ab 2025; Strecke in Tausendsteln Kilometer | `src/kilometergeld.ts`, Sätze in `src/kilometergeld-saetze.ts` | [haben-at#14](https://github.com/Speicherstadt/haben-at/issues/14) |
 | Anbieter für die Nahtstelle Kilometergeld in Haben (`KilometergeldAnbieter`, [Speicherstadt/haben#2359](https://github.com/Speicherstadt/haben/issues/2359)), über `LAND_AT` eingebunden | `src/kilometergeld-anbieter.ts` | [haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46) |
 | Reguläre Steuersätze inländischer Eingangsbelege nach Leistungsdatum: 20, 10 und 13 % ab 2025, 4,9 % ab 1.7.2026, 0 % für Belege ohne Umsatzsteuer | `src/steuersaetze.ts` | [haben-at#36](https://github.com/Speicherstadt/haben-at/issues/36) |
+| Dieselben Sätze in der Belegerfassung von Haben, ohne Bestätigung nach dem deutschen § 24 UStG ([Umfang](#steuersätze-am-eingangsbeleg)) | `src/steuersatz-anbieter.ts` | [haben-at#77](https://github.com/Speicherstadt/haben-at/issues/77) |
 | Kleinunternehmergrenze je Kalenderjahr mit Vorjahresprüfung und Toleranz | `src/kleinunternehmer.ts`, Werte in `src/kleinunternehmer-saetze.ts` | [haben-at#31](https://github.com/Speicherstadt/haben-at/issues/31) |
 | Monat, in dem bei Sollbesteuerung die Umsatzsteuer gewöhnlicher inländischer Leistungen entsteht, mit Verschiebung bei später oder fehlender Rechnung (§ 19 Abs. 2 Z 1 lit. a UStG 1994) | `src/steuerentstehung.ts` | [haben-at#38](https://github.com/Speicherstadt/haben-at/issues/38) |
 | Zahlungsabhängiger Vorsteuerabzug bei Istbesteuerung ([§ 12 Abs. 1 Z 1 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=12)): ob die Zahlung Voraussetzung ist, mit Umsatzgrenze und Ausnahmen, und die Vorsteuer je Zahlungsmonat; die Einbindung folgt mit [haben-at#44](https://github.com/Speicherstadt/haben-at/issues/44) | `src/vorsteuer-zahlung.ts` | [haben-at#37](https://github.com/Speicherstadt/haben-at/issues/37) |
@@ -37,6 +38,16 @@ Ein neues Jahr beim Tagesgeld: § 26 Z 4 lit. b EStG 1988 in der dann geltenden 
 Ein geänderter oder neuer Steuersatz: § 10 UStG 1994 in der neuen Fassung lesen, beim alten Satz `to` auf den letzten Tag vor dem Stichtag setzen, eine Zeile in `STEUERSAETZE_AT` ergänzen und die Tests um den Stichtag erweitern.
 
 Eine Änderung von § 12 Abs. 1 Z 1 oder § 17 Abs. 1 UStG 1994: die neue Fassung lesen, `QUELLE_12` oder `QUELLE_17` in `src/vorsteuer-zahlung.ts` auf sie setzen und die Tests um den Stichtag erweitern. Eine neue Umsatzgrenze wird wie die Steuersätze eine Tabelle nach Rechtsstand mit `from` und `to`, statt `UMSATZGRENZE_VORSTEUER_AT` zu überschreiben.
+
+## Steuersätze am Eingangsbeleg
+
+Mit `LAND_AT` nimmt die Belegerfassung die Sätze aus `STEUERSAETZE_AT` nach dem Tag der Leistung ([haben-at#77](https://github.com/Speicherstadt/haben-at/issues/77)):
+
+- **Andere Sätze**, etwa ausländische, sind keine Vorsteuer: Buche den Bruttobetrag zu 0 % als Aufwand. Ohne Vorsteuerabzug lässt sich bei einem Beleg in Euro ein solcher Satz buchen.
+- **19 % für Jungholz und Mittelberg** (§ 10 Abs. 4 UStG 1994) fehlt noch. Solche Belege nicht zu 0 % buchen, sonst geht die Vorsteuer verloren.
+- **Mehrere Sätze an einem Beleg** lassen sich speichern, aber nicht buchen, sobald einer davon Vorsteuer trägt: Im Journal haben sie denselben Schlüssel, bis [haben-at#43](https://github.com/Speicherstadt/haben-at/issues/43) sie trennt. 0 % daneben geht.
+- **Leistungen vor 2025** sowie **Reverse Charge und innergemeinschaftlicher Erwerb** bucht Haben AT nicht.
+- **Dauerbelege** bieten weiter nur die deutschen Sätze an.
 
 ## Österreichische Ländervorgaben
 

@@ -12,6 +12,7 @@ import {
   teilleistungenProblem,
 } from "@haben/core";
 import { z } from "zod";
+import { steuersaetze } from "../../../lib/steuersaetze.ts";
 import { today } from "../../today.ts";
 import { MAX_POSITIONEN, positionInputSchema } from "./splits.ts";
 
@@ -115,8 +116,7 @@ const documentFields = z.object({
         originalTax: cents.nullable().default(null),
       }),
     )
-    // 19, 7, 0 % und höchstens ein eigener Satz (#696)
-    .max(4)
+    .max(steuersaetze.hoechstensSaetze)
     .refine((rows) => new Set(rows.map((r) => r.taxRate)).size === rows.length, "Jeder Steuersatz nur einmal"),
   /**
    * Positionen des Belegs (#1975): Kategorie, Beschreibung, Netto in Belegwährung, Satz und eigenes Konto. Die Beträge je

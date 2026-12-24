@@ -1,4 +1,5 @@
-import { isCustomRate, leistungsdatum, type BasisPoints } from "@haben/core";
+import { leistungsdatum, type BasisPoints } from "@haben/core";
+import { isCustomRate, steuersaetze } from "../../../lib/steuersaetze.ts";
 
 /*
  * Bestätigung § 24 am Beleg (#696): Die Spalte average_tax_rate_applies sagt nur ja oder nein, nicht für welchen Satz. Damit
@@ -22,7 +23,7 @@ const customRate = (state: ConfirmationState) => state.rates.find((rate) => isCu
  */
 export function confirmationAfterChange(previous: ConfirmationState, next: ConfirmationState & { forRate?: BasisPoints | null }): boolean {
   const rate = customRate(next);
-  if (!next.applies || rate === null) return false;
+  if (!steuersaetze.bestaetigung || !next.applies || rate === null) return false;
   if (next.forRate != null) return next.forRate === rate;
   return !previous.applies || customRate(previous) === rate;
 }

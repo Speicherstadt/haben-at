@@ -1,4 +1,5 @@
 import { formatDecimal, type BasisPoints, type Cents } from "@haben/core";
+import { neuerSatz } from "../../../lib/steuersaetze.ts";
 import { mitGeltenderSteuer } from "./-beleg-entnahme-steuer.ts";
 import {
   type Basis,
@@ -84,7 +85,7 @@ export function restErgaenzen(
   basis: Basis,
   reverseCharge: boolean,
 ): { neu: PositionState | null; steuer: SteuerLautBeleg; freigegeben: BasisPoints | null; neuGehalten: BasisPoints | null } {
-  const zielSatz = neuePosition(positionen, 1900).taxRate;
+  const zielSatz = neuePosition(positionen, neuerSatz).taxRate;
   const freigegeben = gehalten.has(zielSatz) ? zielSatz : null;
   const basisSteuer = freigegeben !== null ? ohneSaetze(steuerLautBeleg, [freigegeben]) : steuerLautBeleg;
   const fest = (taxRate: BasisPoints) => reverseCharge || Boolean(basisSteuer[taxRate]?.trim());
@@ -100,7 +101,7 @@ export function restErgaenzen(
       }
     }
   }
-  const neu = restPosition(positionen, 1900, effektiverRest, basis, fest);
+  const neu = restPosition(positionen, neuerSatz, effektiverRest, basis, fest);
   // Geht der Rest netto nicht auf den Cent auf, hält Haben die Steuer des Satzes so fest, dass er aufgeht
   const ausgleich = fest(neu.taxRate) ? 0 : restSteuerAusgleich(positionen, neu, effektiverRest, basisSteuer, basis);
   const satz = saetzeDerPositionen([...positionen, neu], basisSteuer, basis)?.find((s) => s.taxRate === neu.taxRate);

@@ -1,5 +1,6 @@
-import { CUSTOM_RATE_LABEL, isCustomRate, isTableRate, type BasisPoints } from "@haben/core";
+import type { BasisPoints } from "@haben/core";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { isCustomRate, steuersaetze } from "../lib/steuersaetze.ts";
 import { taxRateOnLeave, taxRateFieldError, type TaxRateRow, taxRateText, taxRatePresets, taxRateRows } from "../lib/tax-rate-field.ts";
 import { Combobox } from "./Combobox.tsx";
 import { Field } from "./Field.tsx";
@@ -88,7 +89,7 @@ export function TaxRateField({
   const isCustom = isCustomRate(value, date, withoutZero) && !typed && !invalid;
   // Ein Satz der Tabelle, der zum Tag der Leistung nicht galt (16 % nach 2020, 19 % im 2. Halbjahr 2020): Er bleibt stehen,
   // gilt als eigener Satz und sagt, warum
-  const outsidePeriod = isCustom && isTableRate(value);
+  const outsidePeriod = isCustom && steuersaetze.inTabelle(value);
   return (
     <Field
       label={label}
@@ -96,7 +97,7 @@ export function TaxRateField({
       hint={
         isCustom ? (
           <>
-            <Trait>{CUSTOM_RATE_LABEL}</Trait>
+            <Trait>{steuersaetze.merkmal}</Trait>
             {outsidePeriod && <span className="tax-rate-period"> Gilt nicht am Tag der Leistung.</span>}
           </>
         ) : undefined
