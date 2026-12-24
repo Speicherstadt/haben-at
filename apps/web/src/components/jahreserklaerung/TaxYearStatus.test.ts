@@ -39,6 +39,12 @@ describe("TaxYearStatus", () => {
     expect(html({ ust: gesendet, euer: vermerkt })).toContain("Alle abgegeben");
   });
 
+  it("verlangt mit Betrieben die Anlage EÜR jedes Betriebs (#484)", () => {
+    const euer = (betriebe: object[]) => ({ ...offen, betriebe });
+    expect(html({ ust: gesendet, euer: euer([gesendet, offen]) })).toBe("");
+    expect(html({ ust: gesendet, euer: euer([gesendet, vermerkt]) })).toContain("Alle abgegeben");
+  });
+
   // Kleinunternehmer ab 2024: nicht geschuldet (§ 18 Abs. 3 UStG), also nichts offen
   it("wartet nicht auf eine Umsatzsteuererklärung, die niemand schuldet", () => {
     expect(html({ ust: { ...offen, geschuldet: false }, euer: gesendet })).toContain("Alle abgegeben");
@@ -56,6 +62,19 @@ describe("TaxYearStatus", () => {
     expect(html({ ...fertig, gbr: { rows: [] }, est: null })).toContain("ohne Feststellung");
     expect(html({ ...fertig, gbr: null, est: { gewinn: 100 } })).toContain("ohne Einkommensteuer");
     expect(html({ ust: gesendet, gbr: null, est: null, kapg: { kst: gesendet, gewst: gesendet } })).not.toContain("ohne");
+  });
+
+  // Haben sendet und vermerkt sie im Einzelunternehmen nicht (#3638)
+  it("nimmt im Einzelunternehmen auch eine nötige Gewerbesteuererklärung aus", () => {
+    const fertig = { ust: gesendet, euer: vermerkt, gbr: null, est: { gewinn: 100 } };
+    const mit = (erklaerungsgruende: string[], gespeichert = true) => html({ ...fertig, einzelGewerbesteuer: { gespeichert, steuer: { erklaerungsgruende } } });
+    expect(mit(["gewerbeertrag"])).toContain("ohne Einkommen- und Gewerbesteuer");
+    expect(mit([])).toContain("ohne Einkommensteuer");
+    expect(html({ ...fertig, einzelGewerbesteuer: null })).toContain("ohne Einkommensteuer");
+    // Den Gewerbeverlust aus einem Vorschlag hat noch niemand mit dem Bescheid verglichen
+    expect(mit([], false)).toContain("ohne Einkommen- und Gewerbesteuer");
+    // Ohne Hebesatz oder mit mehreren Betrieben weiß Haben nicht, ob sie nötig ist
+    expect(html({ ...fertig, einzelGewerbesteuer: { steuer: null } })).toContain("ohne Einkommen- und Gewerbesteuer");
   });
 
   it("wartet auch in der GbR auf die Anlage EÜR (#639)", () => {
