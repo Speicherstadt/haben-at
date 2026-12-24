@@ -28,7 +28,10 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
 | Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr | `src/basispauschalierung.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
 | Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
+| Zuordnung der Ausgabenkategorien von Haben und der Erlöse nach österreichischem Steuersatz zum Kontenrahmen SAF-T des BMF (Weiterentwicklung des EKR), je Konto mit Seite im [Handbuch SAF-T AT](https://www.bmf.gv.at/dam/jcr:e72ff5be-25d5-432b-8102-e5a6775c9edd/Handbuch_SAF-T_AT.pdf), Anhang 5.2; ohne eindeutiges Konto offen mit Grund, Erlöse zu 13 und 4,9 % bis zur Bestätigung durch eine Steuerberatung | `src/ekr.ts` | [haben-at#95](https://github.com/Speicherstadt/haben-at/issues/95) |
 | Gesetzliche Rechnungsmerkmale gewöhnlicher Inlandsrechnungen, Kleinbetrags- und Kleinunternehmerrechnung, Empfänger-UID (ab 2025) | `src/rechnungsmerkmale.ts`, `src/empfaenger-uid.ts` | [haben-at#39](https://github.com/Speicherstadt/haben-at/issues/39) |
+
+Eine neue Ausgabenkategorie in Haben: `src/ekr.test.ts` schlägt fehl, bis sie in `EKR_KATEGORIEN` ein Konto mit Seite im Handbuch oder einen Grund unter `offen` hat. Die Bezeichnungen sind eigene Worte, nicht die des Handbuchs.
 
 Ein neues Jahr beim Kilometergeld: die dann geltende Fassung von § 10 RGV lesen, einen Stand in `KILOMETERGELD_STAENDE` ergänzen oder den letzten verlängern, und die Tests um das Jahr erweitern.
 
