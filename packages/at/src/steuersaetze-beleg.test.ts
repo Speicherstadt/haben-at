@@ -58,7 +58,7 @@ describe("Steuersätze am Eingangsbeleg in Haben AT", () => {
     const at = await app("AT");
     expect(at.eigenerSatzHinweis([2000, 490], "2026-07-01", "EUR")).toBeNull();
     const hinweis = at.eigenerSatzHinweis([1900], "2026-07-01", "EUR");
-    expect(hinweis).toContain("kein österreichischer Steuersatz");
+    expect(hinweis).toContain("kennt Haben AT am Tag der Leistung nicht");
     expect(hinweis).not.toMatch(/§\s24|aus Österreich/);
   });
 

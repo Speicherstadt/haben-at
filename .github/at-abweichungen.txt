@@ -13,7 +13,7 @@ apps/web/src/routes/_app/belege/-beleg-felder.ts Speicherstadt/haben#2804 Sätze
 apps/web/src/routes/_app/belege/-beleg-positionen-aktionen.tsx Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
 apps/web/src/routes/_app/belege/-beleg-positionen-tabelle.tsx Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
 apps/web/src/routes/_app/belege/-beleg-pruefung.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
-apps/web/src/routes/_app/belege/-beleg-satz-vom-beleg.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/routes/_app/belege/-beleg-satz-vom-beleg.ts Speicherstadt/haben#2804 naechsterSatz nimmt die Sätze als Parameter (haben-at#77)
 apps/web/src/routes/_app/belege/-beleg-satz-vom-beleg.tsx Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
 apps/web/src/routes/_app/belege/-beleg-steuer-gehalten.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
 apps/web/src/routes/_app/belege/-beleg-summen.tsx Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)

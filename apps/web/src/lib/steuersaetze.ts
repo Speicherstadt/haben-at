@@ -29,8 +29,8 @@ export interface SteuersatzAnbieter {
   /** Hinweis der Auslesung zu Sätzen ohne Vorgabe; null, wenn die Bestätigung gilt */
   fremdText(rates: readonly BasisPoints[], date: string): string | null;
   problem(doc: Parameters<typeof core.customRateProblem>[0]): string | null;
-  /** Was gegen mehrere Sätze mit Vorsteuer an einem Beleg spricht */
-  mehrereSaetze(rates: readonly BasisPoints[]): string | null;
+  /** Was gegen mehrere Sätze an einem Beleg spricht, der Vorsteuer trägt */
+  mehrereSaetze(rates: readonly BasisPoints[], mitVorsteuer: boolean): string | null;
 }
 
 const steuersatzAnbieterDE: SteuersatzAnbieter = {

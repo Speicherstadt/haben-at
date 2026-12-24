@@ -12,15 +12,6 @@
 - **Container und CI:** Das `Containerfile` reicht die Variable noch nicht durch, die CI setzt sie nicht; beide bleiben deutsch.
 - **Neue Felder:** Ein Feld, das Haben in `Land` neu einführt, übernimmt `LAND_AT` aus `LAND_DE`. `src/land.test.ts` schlägt fehl, bis es hier ersetzt oder in `BEWUSST_DEUTSCH` eingetragen ist.
 
-## Steuersätze am Eingangsbeleg
-
-Mit `LAND_AT` nimmt die Belegerfassung die Sätze aus `STEUERSAETZE_AT` nach dem Tag der Leistung ([haben-at#77](https://github.com/Speicherstadt/haben-at/issues/77)):
-
-- **Ausländische Sätze** wie 19 % sind keine Vorsteuer. Ohne Vorsteuerabzug lassen sie sich buchen, sonst gehört der Bruttobetrag zu 0 % in den Aufwand.
-- **Mehrere Sätze an einem Beleg** lassen sich erfassen und speichern, mit Vorsteuer aber noch nicht buchen: Im Journal tragen sie denselben Schlüssel, bis [haben-at#43](https://github.com/Speicherstadt/haben-at/issues/43) sie trennt. 0 % daneben geht.
-- **Leistungen vor 2025** sowie **Reverse Charge und innergemeinschaftlicher Erwerb** bucht Haben AT nicht.
-- **Dauerbelege** bieten weiter nur die deutschen Sätze an.
-
 Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verwaltungspraxis, in der Findok. Für einen Zeitraum ohne Rechtsstand rechnet das Paket nicht, statt einen anderen Satz zu nehmen.
 
 | Thema | Datei | Issue |
@@ -47,6 +38,16 @@ Ein neues Jahr beim Tagesgeld: § 26 Z 4 lit. b EStG 1988 in der dann geltenden 
 Ein geänderter oder neuer Steuersatz: § 10 UStG 1994 in der neuen Fassung lesen, beim alten Satz `to` auf den letzten Tag vor dem Stichtag setzen, eine Zeile in `STEUERSAETZE_AT` ergänzen und die Tests um den Stichtag erweitern.
 
 Eine Änderung von § 12 Abs. 1 Z 1 oder § 17 Abs. 1 UStG 1994: die neue Fassung lesen, `QUELLE_12` oder `QUELLE_17` in `src/vorsteuer-zahlung.ts` auf sie setzen und die Tests um den Stichtag erweitern. Eine neue Umsatzgrenze wird wie die Steuersätze eine Tabelle nach Rechtsstand mit `from` und `to`, statt `UMSATZGRENZE_VORSTEUER_AT` zu überschreiben.
+
+## Steuersätze am Eingangsbeleg
+
+Mit `LAND_AT` nimmt die Belegerfassung die Sätze aus `STEUERSAETZE_AT` nach dem Tag der Leistung ([haben-at#77](https://github.com/Speicherstadt/haben-at/issues/77)):
+
+- **Andere Sätze**, etwa ausländische, sind keine Vorsteuer: Buche den Bruttobetrag zu 0 % als Aufwand. Ohne Vorsteuerabzug lässt sich bei einem Beleg in Euro ein solcher Satz buchen.
+- **19 % für Jungholz und Mittelberg** (§ 10 Abs. 4 UStG 1994) fehlt noch. Solche Belege nicht zu 0 % buchen, sonst geht die Vorsteuer verloren.
+- **Mehrere Sätze an einem Beleg** lassen sich speichern, aber nicht buchen, sobald einer davon Vorsteuer trägt: Im Journal haben sie denselben Schlüssel, bis [haben-at#43](https://github.com/Speicherstadt/haben-at/issues/43) sie trennt. 0 % daneben geht.
+- **Leistungen vor 2025** sowie **Reverse Charge und innergemeinschaftlicher Erwerb** bucht Haben AT nicht.
+- **Dauerbelege** bieten weiter nur die deutschen Sätze an.
 
 ## Österreichische Ländervorgaben
 

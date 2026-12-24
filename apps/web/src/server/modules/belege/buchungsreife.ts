@@ -215,7 +215,10 @@ export function bookingIssueList(
   // Fremdwährung, zwei eigene Sätze) bleiben auch mit Haken und liegen am Satz der Positionen
   const onlyConfirmation = steuersaetze.problem({ ...rateCheck, averageTaxRateApplies: true }) === null;
   if (rateProblem) amFeld(onlyConfirmation ? "averageTaxRateApplies" : "positions", rateProblem.replace(/\.$/, ""));
-  const mehrereSaetze = steuersaetze.mehrereSaetze(amounts.map((a) => a.taxRate).filter((rate) => anteil(rate) > 0));
+  const mehrereSaetze = steuersaetze.mehrereSaetze(
+    amounts.map((a) => a.taxRate),
+    amounts.some((a) => a.taxRate > 0 && anteil(a.taxRate) > 0),
+  );
   if (mehrereSaetze) amFeld("positions", mehrereSaetze);
   if (!doc.supplierName) amFeld("supplierName", "Lieferant fehlt");
   if (!doc.documentDate) amFeld("documentDate", "Belegdatum fehlt");

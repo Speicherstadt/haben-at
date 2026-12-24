@@ -35,7 +35,7 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
               ${kleinunternehmer}, 14, 2026)`;
   }
 
-  async function entwurf(amounts: { taxRate: number; net: number; tax: number }[], abweichend = {}) {
+  async function entwurf(amounts: { taxRate: number; net: number; tax: number; vorsteuerAnteil?: number }[], abweichend = {}) {
     lauf++;
     const { id } = await documents.uploadDocument("at", { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 77, lauf]), filename: `beleg-${lauf}.jpg` });
     const felder = {
@@ -84,7 +84,32 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
     const id = await entwurf(zeilen);
     const [gespeichert] = await sql`select count(*)::int as anzahl from document_amounts where document_id = ${id}`;
     expect(gespeichert.anzahl).toBe(2);
-    await expect(documents.bookDocument("at", id)).rejects.toThrow(/mehrere Sätze/);
+    await expect(documents.bookDocument("at", id)).rejects.toThrow(/mehrere Sätze hat/);
+  });
+
+  for (const [kontenrahmen, versteuerung] of [
+    ["SKR03", "ist"],
+    ["SKR04", "soll"],
+  ] as const) {
+    it(`bucht 20 % mit und 10 % ohne Vorsteuer an einem Beleg nicht: VStAndere steht je Beleg für einen Satz (${kontenrahmen}, ${versteuerung})`, async () => {
+      // Sonst läse das Skonto für beide Sätze dieselbe Vorsteuerzeile (umsatzsteuer/vorsteuer-belege.ts) und minderte sie doppelt
+      await firma(kontenrahmen, versteuerung);
+      const id = await entwurf([
+        { taxRate: 2000, net: 10_000, tax: 2_000 },
+        { taxRate: 1000, net: 10_000, tax: 1_000, vorsteuerAnteil: 0 },
+      ]);
+      await expect(documents.bookDocument("at", id)).rejects.toThrow(/mehrere Sätze hat/);
+    });
+  }
+
+  it("eine Berichtigung nach dem 1.7.2026 behält die 10 % der Leistung vom 30.6.2026", async () => {
+    await firma("SKR04", "soll");
+    const leistung = { serviceFrom: "2026-06-30", serviceTo: "2026-06-30" };
+    const id = await entwurf([{ taxRate: 1000, net: 10_000, tax: 1_000 }], leistung);
+    await documents.bookDocument("at", id);
+    await entwurf([{ taxRate: 1000, net: -2_000, tax: -200 }], { ...leistung, documentDate: "2026-08-10" }).then((g) => documents.bookDocument("at", g));
+    const zeilen = await sql`select sum(l.debit - l.credit)::int as vorsteuer from journal_lines l where l.account = '1400' and l.tax_code = 'VStAndere'`;
+    expect(zeilen[0].vorsteuer).toBe(800);
   });
 
   it("bucht 20 und 10 % ohne Vorsteuerabzug: Die Steuer ist Aufwand", async () => {
@@ -101,7 +126,7 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
     await firma("SKR03", "ist");
     const leistung = { serviceFrom: "2026-06-30", serviceTo: "2026-06-30" };
     await expect(documents.bookDocument("at", await entwurf([{ taxRate: 490, net: 10_000, tax: 490 }], leistung))).rejects.toThrow(
-      /kein österreichischer Steuersatz/,
+      /kennt Haben AT am Tag der Leistung nicht/,
     );
     const id = await entwurf([{ taxRate: 1000, net: 10_000, tax: 1_000 }], leistung);
     await documents.bookDocument("at", id);

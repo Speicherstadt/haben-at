@@ -16,10 +16,18 @@ interface Satzpruefung {
 const vorgaben = (date: string): TaxRatePeriod[] => steuersaetzeAmAT(date) ?? [];
 const liste = (saetze: readonly BasisPoints[]) => saetze.map(formatTaxRate).join(" und ");
 
-/** Warum diese Sätze am Tag der Leistung keine österreichischen sind; ohne Rechtsstand rechnet Haben AT gar nicht */
+/** Alle Sätze der Tabelle, jeder einmal */
+const TABELLENSAETZE = [...new Set(STEUERSAETZE_AT.map((satz) => satz.rate))];
+
+/**
+ * Warum Haben AT diese Sätze nicht als Vorsteuer bucht; ohne Rechtsstand rechnet es gar nicht. Vorsteuer ist nur die Steuer
+ * für Leistungen im Inland (§ 12 Abs. 1 Z 1 lit. a UStG 1994, https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=12).
+ * 19 % kann aber auch der österreichische Satz für Jungholz und Mittelberg sein (§ 10 Abs. 4), den die Tabelle nicht führt.
+ */
 function fremdText(saetze: readonly BasisPoints[], date: string): string {
   if (vorgaben(date).length === 0) return "Für Leistungen vor 2025 kennt Haben AT keine Steuersätze";
-  return `${liste(saetze)}: Das ist am Tag der Leistung kein österreichischer Steuersatz. Ausländische Umsatzsteuer ist keine Vorsteuer`;
+  const jungholz = saetze.includes(1900) ? "Für Jungholz und Mittelberg gilt er (§ 10 Abs. 4 UStG 1994), Haben AT bucht ihn dort noch nicht. " : "";
+  return `${liste(saetze)}: Diesen Satz kennt Haben AT am Tag der Leistung nicht. ${jungholz}Ausländische Umsatzsteuer ist keine Vorsteuer`;
 }
 
 /**
@@ -28,15 +36,15 @@ function fremdText(saetze: readonly BasisPoints[], date: string): string {
  * `steuersaetze.ts`. Reguläre Sätze brauchen keine Bestätigung; die nach dem deutschen § 24 UStG gibt es hier nicht.
  */
 export const steuersatzAnbieterAT = {
-  neuerSatz: 2000,
+  neuerSatz: STEUERSAETZE_AT.find((satz) => satz.kind === "standard" && satz.to === null)!.rate,
   bestaetigung: false,
-  /** 20, 10, 13, 4,9 und 0 %, dazu höchstens ein ausländischer Satz ohne Vorsteuer */
-  hoechstensSaetze: 6,
-  merkmal: "Kein österreichischer Satz",
-  nochNichtAbziehbar: "kein österreichischer Satz",
+  /** Alle Sätze der Tabelle, dazu höchstens ein anderer ohne Vorsteuer */
+  hoechstensSaetze: TABELLENSAETZE.length + 1,
+  merkmal: "Keine Vorsteuer in Haben AT",
+  nochNichtAbziehbar: "Haben AT kennt den Satz nicht",
   vorgaben,
   vomBeleg: (date: string): BasisPoints[] => vorgaben(date).map((satz) => satz.rate),
-  inTabelle: (rate: BasisPoints): boolean => STEUERSAETZE_AT.some((satz) => satz.rate === rate),
+  inTabelle: (rate: BasisPoints): boolean => TABELLENSAETZE.includes(rate),
   fremdText,
 
   problem(doc: Satzpruefung): string | null {
@@ -46,17 +54,19 @@ export const steuersatzAnbieterAT = {
     const fremd = doc.rates.filter((rate) => !vorgaben(doc.date).some((satz) => satz.rate === rate));
     if (fremd.length === 0) return null;
     if (fremd.some((rate) => !Number.isInteger(rate) || rate <= 0 || rate > CUSTOM_RATE_MAX)) return "Ein Steuersatz liegt zwischen 0,01 und 25 %.";
-    if (fremd.length > 1) return "Höchstens ein ausländischer Satz je Beleg.";
+    if (fremd.length > 1) return "Höchstens ein solcher Satz je Beleg.";
     if (doc.currency !== "EUR" || doc.vorsteuerAbzug) return `${fremdText(fremd, doc.date)}: Wähle 0 % und lass die Steuer im Aufwand.`;
     return null;
   },
 
   /**
-   * Alle österreichischen Sätze tragen im Journal denselben Schlüssel (`VStAndere`). Bis haben-at#43 sie trennt, ließen
-   * sich zwei Sätze mit Vorsteuer dort nicht mehr auseinanderhalten; `saetze` sind die mit abziehbarer Steuer.
+   * Alle österreichischen Sätze tragen im Journal denselben Schlüssel (`VStAndere`), und Haben liest ihn je Beleg als
+   * genau einen Satz, etwa beim Skonto. Bis haben-at#43 sie trennt, hält deshalb jeder zweite Satz an, auch einer ohne
+   * Abzug, sobald der Beleg überhaupt Vorsteuer trägt.
    */
-  mehrereSaetze(saetze: readonly BasisPoints[]): string | null {
-    const mitSteuer = saetze.filter((satz) => satz > 0);
-    return mitSteuer.length > 1 ? `Haben AT bucht noch nicht mehrere Sätze mit Vorsteuer an einem Beleg (${liste(mitSteuer)})` : null;
+  mehrereSaetze(saetze: readonly BasisPoints[], mitVorsteuer: boolean): string | null {
+    if (!mitVorsteuer) return null;
+    const mitSteuer = [...new Set(saetze)].filter((satz) => satz > 0);
+    return mitSteuer.length > 1 ? `Haben AT bucht Vorsteuer noch nicht, wenn ein Beleg mehrere Sätze hat (${liste(mitSteuer)})` : null;
   },
 };
