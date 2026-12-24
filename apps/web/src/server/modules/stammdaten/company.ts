@@ -1,8 +1,6 @@
 import {
   BUNDESLAENDER,
   BELEGKATEGORIEN,
-  eigenerSatz,
-  MAX_SATZ,
   glaeubigerIdProblem,
   normalizeGlaeubigerId,
   RECHTSFORM_KEYS,
@@ -29,6 +27,7 @@ import { withActor } from "../../db/actor.ts";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import { UserError } from "../../errors.ts";
 import { joinWithAnd, COMPANY_FIELD_LABEL, type CompanyField } from "../../../lib/company-fields.ts";
+import { belegtexteSchema, satzSchema } from "./belegtexte.ts";
 
 /**
  * Anteil in Prozent mit höchstens zwei Nachkommastellen (#2623): Haben nimmt zwei Stellen an und rundet nicht selbst — die
@@ -47,6 +46,8 @@ const firmenPlzSchema = z.string().trim().regex(land.firmenPlz.muster, land.firm
 export const companySchema = z
   .object({
     name: z.string().trim().max(200),
+    /** Namenszusatz auf den Belegen (#1361), etwa „Inh. Max Mustermann“; fehlt = unverändert */
+    namenszusatz: z.string().trim().max(100).optional(),
     strasse: z.string().trim().max(200),
     plz: firmenPlzSchema,
     ort: z.string().trim().max(100),
@@ -107,16 +108,9 @@ export const companySchema = z
     /** Vorgabe für das Skonto neuer Rechnungen; fehlt = unverändert */
     skonto: z.optional(skontoStufenSchema),
     /** Eigener Satz unter der Summe (#1211) mit Belegplatzhaltern; die Vorgabe selbst wird leer gespeichert, die Länge zählt danach. Fehlt = unverändert */
-    zahlungssatz: z
-      .string()
-      .transform((text) => eigenerSatz(text, "rechnung"))
-      .pipe(z.string().max(MAX_SATZ, `Höchstens ${MAX_SATZ} Zeichen`))
-      .optional(),
-    schlusssatzAngebot: z
-      .string()
-      .transform((text) => eigenerSatz(text, "angebot"))
-      .pipe(z.string().max(MAX_SATZ, `Höchstens ${MAX_SATZ} Zeichen`))
-      .optional(),
+    zahlungssatz: satzSchema("rechnung"),
+    schlusssatzAngebot: satzSchema("angebot"),
+    belegtexte: belegtexteSchema.optional(),
     defaultFormat: z.enum(["zugferd", "xrechnung-cii", "xrechnung-ubl"]),
     kleinunternehmer: z.boolean(),
     /** Regelbesteuerung ab (#2772), nur ohne Kleinunternehmer; fehlt = unverändert, null = ab dem Tag der Umstellung */
@@ -130,6 +124,11 @@ export const companySchema = z
       .refine((date) => date >= "0001-01-01", "Das Gründungsdatum ist ungültig.")
       .nullable()
       .optional(),
+    /**
+     * Erster Monat des Wirtschaftsjahres (#2881), nur GmbH und UG (§ 4a Abs. 1 Satz 2 Nr. 2 EStG, § 7 Abs. 4 KStG); fehlt =
+     * unverändert. Nach der ersten Buchung fest (settings-guard.ts, drizzle/0491).
+     */
+    wirtschaftsjahrBeginn: z.number().int().min(1).max(12).optional(),
     /** Nur steuerfreie Umsätze ohne Vorsteuerabzug (§ 15 Abs. 2 UStG), etwa nach § 4 Nr. 14 oder 21 UStG: Vorgabe für Belege */
     ohneVorsteuerabzug: z.boolean().default(false),
     /** Anlage EÜR: Gewerbebetrieb oder selbständige (freiberufliche) Arbeit und Art des Betriebs */
@@ -145,6 +144,10 @@ export const companySchema = z
   .refine((c) => privatZulaessig(c.rechtsform) || Object.values(c.privateShares).every((share) => !share), {
     message: "Privatanteile gibt es nur im Einzelunternehmen",
     path: ["privateShares"],
+  })
+  .refine((c) => (c.wirtschaftsjahrBeginn ?? 1) === 1 || isKapitalgesellschaft(c.rechtsform), {
+    message: "Ein abweichendes Wirtschaftsjahr gibt es in Haben nur für GmbH und UG",
+    path: ["wirtschaftsjahrBeginn"],
   })
   // Eine halbe Postanschrift stünde auf jeder Rechnung falsch: ganz oder gar nicht (CHECK company_postanschrift_ganz)
   .refine((c) => new Set([c.postanschriftStrasse, c.postanschriftPlz, c.postanschriftOrt].map(Boolean)).size === 1, {

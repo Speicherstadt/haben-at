@@ -1,4 +1,5 @@
-import { parseDateSearch, parseEuroSearchRange, plainFormattedText } from "@haben/core";
+import { parseDateSearch, plainFormattedText } from "@haben/core";
+import { parseSuchbetrag } from "./suchbetrag.ts";
 
 /*
  * Suche in Positionen und Texten (#2075): Rechnungen und Angebote nach Positionen, Einleitung und Hinweis, Belege nach
@@ -14,7 +15,7 @@ export const VOLLTEXT_AB = 3;
  */
 export function istBetragseingabe(query: string): boolean {
   const q = query.trim();
-  return parseEuroSearchRange(q) !== null && /[,€]|EUR|\.\d{1,2}$/i.test(q);
+  return parseSuchbetrag(q) !== null && /[,€]|EUR|\.\d{1,2}$/i.test(q);
 }
 
 /** Ob eine Eingabe auch in Positionen und Texten sucht: Text ab drei Zeichen, kein Datum und kein Betrag */
@@ -55,6 +56,15 @@ export function suchform(text: string): string {
     .map((zeichen) => UMSCHRIFT[zeichen] ?? zeichen)
     .join("")
     .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/**
+ * Nadel der Feldsuche in der Vergleichsform `suchform`; null bei Datum, Betrag oder einer Eingabe ohne Buchstaben und
+ * Ziffern, damit kein leeres Muster jede Zeile trifft (#3360, #3447). Bei Belegen, Kontakten, Bankumsätzen und
+ * Buchungen dieselbe Regel; im Browser (Belegliste, Buchungsliste) wie auf dem Server.
+ */
+export function suchformNadel(query: string): string | null {
+  return parseDateSearch(query) === null && !istBetragseingabe(query) && suchform(query) !== "" ? suchform(query) : null;
 }
 
 /** Ausschnitt um die erste Stelle, an der `query` steht; findet sie sich nicht, der Anfang */

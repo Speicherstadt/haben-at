@@ -1,9 +1,10 @@
 import { formatiereUstId, gruppierteIban } from "@haben/core";
-import { useRef } from "react";
+import { type ComponentProps, useId, useRef } from "react";
 import type { ContactInput } from "../server/modules/stammdaten/index.ts";
 import { Field } from "./Field.tsx";
 import { IbanInput } from "./IbanInput.tsx";
 import { ContactKommunikation } from "./ContactKommunikation.tsx";
+import { ContactTagsField } from "./ContactTagsField.tsx";
 import type { KommunikationEintrag } from "@haben/core";
 
 // Abschnitte des Kontaktformulars (ContactForm): Allgemein, Anschrift, Steuer und Zahlung, Rechnungen
@@ -17,6 +18,8 @@ export interface IbanSuggestion {
   valid: boolean;
 }
 
+export type Kontaktrollen = Required<Pick<ContactInput, "isCustomer" | "isSupplier">>;
+
 /** Abschnitt „Allgemein“: Name, Rolle, Kontaktwege und Nummern; isNew: beim Anlegen nennt das Feld Kundennummer die voraussichtlich nächste (nextNumber) */
 export function ContactBasics({
   initial,
@@ -24,13 +27,22 @@ export function ContactBasics({
   nextNumber,
   kommunikation,
   onKommunikation,
+  rollen,
+  onRollen,
+  tags,
 }: {
   initial: ContactInput;
   isNew: boolean;
   nextNumber: string | null;
   kommunikation: KommunikationEintrag[];
   onKommunikation: (liste: KommunikationEintrag[]) => void;
+  /** Gewählte Rollen; die Seite hält sie, weil die DATEV-Personenkonten ihnen folgen (#1439) */
+  rollen: Kontaktrollen;
+  onRollen: (rollen: Kontaktrollen) => void;
+  /** Feld „Tags“ (#2377); ohne, etwa im Dialog aus einem Beleg, fehlt es und die Tags bleiben, wie sie sind */
+  tags?: ComponentProps<typeof ContactTagsField> | undefined;
 }) {
+  const sammelHinweisId = useId();
   return (
     <section className="form-section" aria-labelledby="contact-basics">
       <h2 id="contact-basics">Allgemein</h2>
@@ -39,18 +51,48 @@ export function ContactBasics({
       </Field>
       <fieldset className="field-group" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="small">Rolle</legend>
+        {/* defaultChecked, nicht checked: Das input-Ereignis zeichnet das Formular neu (useGeaendert), bevor change die Rolle meldet,
+            und nähme den Klick damit zurück */}
         <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
           <label className="checkbox">
-            <input type="checkbox" name="isCustomer" defaultChecked={initial.isCustomer ?? true} />
+            <input
+              type="checkbox"
+              name="isCustomer"
+              defaultChecked={initial.isCustomer ?? true}
+              onChange={(e) => onRollen({ ...rollen, isCustomer: e.target.checked })}
+            />
             Kunde
           </label>
           <label className="checkbox">
-            <input type="checkbox" name="isSupplier" defaultChecked={initial.isSupplier ?? false} />
+            <input
+              type="checkbox"
+              name="isSupplier"
+              defaultChecked={initial.isSupplier ?? false}
+              onChange={(e) => onRollen({ ...rollen, isSupplier: e.target.checked })}
+            />
             Lieferant
           </label>
         </div>
         <p className="field-hint">Kunden stehen bei Rechnungen und Angeboten zur Auswahl, Lieferanten bei den Belegen. Beides geht.</p>
+        {/* Gesperrte Felder gehen nicht mit: Wer kein Kunde ist, speichert auch keinen Sammelkontakt (#3442) */}
+        <div className="checkbox-hinted">
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              name="isSammelkontakt"
+              defaultChecked={initial.isSammelkontakt ?? false}
+              disabled={!rollen.isCustomer}
+              aria-describedby={sammelHinweisId}
+            />
+            Sammelkontakt
+          </label>
+          <span id={sammelHinweisId} className="field-hint">
+            Für viele Privatkunden, etwa aus einem Webshop: Rechnungen ohne USt-IdNr. des Käufers lassen sich diesem Kunden zuordnen, wenn das Fremdsystem ihn
+            nennt.
+          </span>
+        </div>
       </fieldset>
+      {tags && <ContactTagsField {...tags} />}
       <ContactKommunikation value={kommunikation} onChange={onKommunikation} />
       <div className="form-row cols-2">
         <Field label="Kundennummer" hint={isNew && nextNumber ? `Leer lassen: Haben vergibt die nächste Nummer, voraussichtlich ${nextNumber}.` : undefined}>

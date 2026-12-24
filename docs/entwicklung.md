@@ -139,7 +139,8 @@ Tests mit Bun auf dem Rechner brauchen keine eigene Umgebung: Vitest und Playwri
 | --- | --- |
 | `bun run dev` | Dev-Server der Web-App auf Port 3000 (Vite) |
 | `bun run build` | Baut die Web-App (`apps/web/.output`) |
-| `bun run typecheck` | `tsc -p .` in jedem Paket (TypeScript 7, der Compiler in Go), in `apps/web` zusätzlich `tsc -p e2e` für die Ende-zu-Ende-Tests und beide Playwright-Konfigurationen, danach `tsc -p deploy` für das Werkzeug in `deploy/instanzen` (kein Workspace, Gründe in `deploy/tsconfig.json`) und den [Compose-Generator](compose-generator.md), zuletzt `tsc -p scripts` für die Skripte unter `scripts/` |
+| `bun run typecheck` | `bun check` in jedem Paket, in `apps/web` zusätzlich für `e2e` (Ende-zu-Ende-Tests und beide Playwright-Konfigurationen), danach für `deploy` (das Werkzeug in `deploy/instanzen`, kein Workspace, Gründe in `deploy/tsconfig.json`, und den [Compose-Generator](compose-generator.md)) und für die Skripte unter `scripts/`. [`bun check`](https://bun.com/docs/runtime/check) meldet dieselben Fehler wie `tsc` aus TypeScript 7.1, braucht aber viel weniger Zeit und Speicher; `--no-script`, damit nie ein Skript namens `check` statt der Prüfung läuft |
+| `bun run typecheck:tsc` | Dieselben Projekte mit `tsc` (TypeScript 7, der Compiler in Go); läuft in der CI als Gegenprobe zu `bun check` |
 | `bun run lint` | Biome über das ganze Repository (Lint und Formatierung), danach Modulgrenzen, Seitenabdeckung, Dateigröße, 4px-Raster, natives Aufklappen, `let`, Einheiten und Skills ([Automatische Prüfungen der Regeln](mitwirken.md#automatische-prüfungen-der-regeln)) |
 | `bun run format` | Formatiert JavaScript, TypeScript und JSON mit Biome |
 | `bunx knip@5.88.1 --include files,dependencies,unlisted` | Unbenutzte Dateien und Abhängigkeiten (Einstiegspunkte in `knip.jsonc`); nicht in der CI, vor dem Löschen mit `git grep` gegenprüfen |
@@ -186,9 +187,7 @@ Seiten der Doku:
 
 ## Tests
 
-Die Tests laufen mit Vitest (`vitest.config.ts`), in der CI nach gemessener Dauer in vier Teilen (`bun scripts/ci/test-teil.ts <n>/4`, Budget 4 Minuten je Teil); Dateien ohne Mocks oder Umgebungsänderungen teilen sich dabei einen Worker (`--no-isolate`). Aus `apps/web` heraus gestartet gilt dieselbe Konfiguration (`apps/web/vitest.config.ts`), ohne die Server-Plugins der App.
-
-Die Dauer je Datei steht in `scripts/ci/vitest-laufzeiten.json`; eine neue Datei schätzt `test-teil.ts` nach Größe und Art, bis sie gemessen ist. Teil 1 bekommt weniger, weil er vorher die PDF-Funktionen ohne Poppler prüft. `bun scripts/ci/laufzeiten.ts` liest die Datei mit `gh` aus den Logs der letzten drei grünen Läufe auf `main` neu (`<run-id> …` für bestimmte), je Datei mit dem langsamsten Wert. Neu messen lohnt, wenn die Teile auseinanderlaufen oder viele Tests dazugekommen sind.
+Die Tests laufen mit Vitest (`vitest.config.ts`), in der CI nach gemessener Dauer in vier Teilen (`bun scripts/ci/test-teil.ts <n>/4`, Budget 4 Minuten je Teil, [Laufzeiten](#laufzeiten-der-tests)); Dateien ohne Mocks oder Umgebungsänderungen teilen sich dabei einen Worker (`--no-isolate`). Aus `apps/web` heraus gestartet gilt dieselbe Konfiguration (`apps/web/vitest.config.ts`), ohne die Server-Plugins der App.
 
 ```sh
 bun run test
@@ -204,6 +203,7 @@ TEST_DATABASE_URL=postgres://haben:haben@localhost:5432/haben_test bun --bun vit
 Die Integrationstests in `apps/web/src/server` brauchen `TEST_DATABASE_URL`, sonst werden sie übersprungen.
 
 - **Datenbank je Worker:** Jeder Worker klont seine Datenbank neben der genannten einmal aus der migrierten Vorlage, leert sie zwischen Testdateien per `DELETE` und stellt Startzeilen der Migrationen sowie alle Sequenzen wieder her; ändert ein Test Schema, Defaults, Constraints, Trigger, Funktionen, Rollen, Schemata oder Datenbank-Parameter, klont der nächste Aufruf selbsttätig neu (`apps/web/src/server/test-db.ts`). Auch `leeren` löscht für bekannte Tabellen der Vorlage per `DELETE` statt `TRUNCATE`.
+- **Umgebung:** Vor jeder Testdatei ersetzt `apps/web/src/server/test-setup.ts` `DATABASE_URL` und den Belegordner durch Werte für Tests und setzt die übrigen Pflichtvariablen der App. Die Datenbank aus deiner `.env` oder dem Dev-Container erreicht so kein Test, auch wenn er Module mit Datenbankzugriff statisch importiert. Übergibt ein Test einem Skript eine eigene Umgebung (`env`) ohne `...process.env`, gehört `--no-env-file` dazu: Aus `apps/web` gestartet liest Bun die fehlenden Variablen sonst aus `apps/web/.env`.
 - **Platzhalter-PDF:** Um bei den fünf Belegarten ohne eigenes Layout (Rechnungen, Angebote, Auftragsbestätigungen, Lieferscheine, Mahnungen und Entwurfsvorschauen) nicht jedes Mal Typst samt Schriften zu starten, setzt `setupTestDb()` ein minimales Platzhalter-PDF (XML und Einbettung laufen weiter echt); Tests, die PDF-Inhalt, Schriften oder Bilder prüfen, rufen `setupTestDb({ echtePdf: true })` auf.
 - **Rechte:** Der Benutzer braucht `CREATEDB` und, damit die Tests gesperrte Tabellen leeren können, Superuser-Rechte. Der aus `compose.yml` hat beides.
 
@@ -242,8 +242,8 @@ Einige Tests brauchen Werkzeuge oder Daten, die nicht überall da sind. Fehlen s
 | ERiC (`ERIC_HOME` oder `ERIC_DIR`) | Tests mit echtem ERiC übersprungen | nein | nein |
 | Netz | Schema der Deutschen Kreditwirtschaft für SEPA übersprungen | ja | ja, sonst Fehler |
 | `HABEN_SUCHMESSUNG=1` | Messung der Schnellsuche mit den Mengen aus #617 übersprungen (`search-messung.test.ts`, [Entscheidung](adr/suche-postgres.md)); läuft ein bis zwei Minuten: `docker compose run --rm -u bun -e TEST_DATABASE_URL=postgres://haben:haben@db:5432/haben_test -e HABEN_SUCHMESSUNG=1 app bun --bun vitest run apps/web/src/server/functions/search-messung.test.ts` | mit `-e` | nachts und vor jedem Release (`ci-voll.yml`) |
-| `ERIC_DOKU` (Dokumentation von ERiC mit den Schemas der Lohnsteuerbescheinigung) | Schema-Test in `packages/elster/src/lstb.test.ts` übersprungen | nein | nein |
-| Java, wenn `ERIC_DOKU` gesetzt ist | derselbe Schema-Test schlägt fehl; sonst brauchen nur `kosit` und `zugferd` Java (eigene Befehle, keine Tests) | nein | `kosit` und `zugferd` als eigene Jobs |
+| `ERIC_DOKU` (Dokumentation von ERiC mit den Schemas für Lohnsteuerbescheinigung und Gewerbesteuer) | Schema-Tests in `packages/elster/src/lstb.test.ts` und `packages/elster/src/kst.test.ts` übersprungen | nein | nein |
+| Java, wenn `ERIC_DOKU` gesetzt ist | beide Schema-Tests schlagen fehl. Sonst brauchen nur `kosit` und `zugferd` Java (eigene Befehle, keine Tests) | nein | `kosit` und `zugferd` als eigene Jobs |
 
 ### Umgebungsvariablen für Tests und Image
 
@@ -306,36 +306,71 @@ E2E_DATABASE_URL=postgres://haben@localhost:5432/haben_e2e bun run e2e
 bun run e2e barrierefreiheit  # eine Datei
 ```
 
-Playwright startet selbst die Server ab Port 3100 (`E2E_PORT`), nacheinander; vor dem ersten leert `e2e/vorbereiten.ts` die Datenbanken aller und spielt die Migrationen ein, mehrere gleichzeitig; lokal ist das der Entwicklungsserver, in der CI der gebaute (`E2E_SERVER_COMMAND`). Die Datenbanken der eigenen Durchläufe legt `e2e/reset-db.ts` neben der genannten an; dafür braucht der Benutzer `CREATEDB`. Chromium kommt einmalig mit `bun --bun playwright install chromium` in `apps/web`, oder ein vorhandenes über `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
+Playwright startet selbst die Server ab Port 3100 (`E2E_PORT`), alle gleichzeitig (`e2e/server-gleichzeitig.ts`); vorher leert `e2e/vorbereiten.ts` die Datenbanken aller und spielt die Migrationen ein, mehrere gleichzeitig; lokal ist das der Entwicklungsserver, in der CI der gebaute (`E2E_SERVER_COMMAND`). Die Datenbanken der eigenen Durchläufe legt `e2e/reset-db.ts` neben der genannten an; dafür braucht der Benutzer `CREATEDB`. Chromium kommt einmalig mit `bun --bun playwright install chromium` in `apps/web`, oder ein vorhandenes über `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
 
 Für den vollständigen Browserlauf mit getrennten App-Rollen braucht die eigene Testinstanz `max_connections=400`; die CI setzt dies bei der Initialisierung. Jeder Durchlauf startet einen eigenen Server mit bis zu elf Verbindungen (Pool und Sperre), dazu kommen zusätzliche Server für Beenden, verzögerte Anfragen und viele Firmen. Diese Einstellung betrifft nur die Testdatenbank.
 
 Die Tests sind auf Projekte in `apps/web/playwright.config.ts` verteilt; was eine Datei prüft, steht in ihrem Kopf:
 
 - **`ablauf`** (`app.spec.ts`) spielt den Betrieb in einer leeren Datenbank Schritt für Schritt über die Oberfläche durch, mit eigenem Server.
-- **`grundbestand`** legt dieselben Daten über die Server-Module an, in Sekunden statt Minuten (`e2e/grundbestand/`), und speichert die Sitzung. Ändert `app.spec.ts`, was `mit-daten` vorfindet, zieht `e2e/grundbestand/` mit.
-- **`mit-daten`** liest mit diesen Daten und dieser Sitzung, in drei Projekten `mit-daten`, `mit-daten-2` und `mit-daten-3`; darunter `seiten.spec.ts` (jede Seite am Desktop und am Handy) und `barrierefreiheit.spec.ts` ([Barrierefreiheit und Tastatur](barrierefreiheit.md#wie-das-geprüft-wird)). Playwright startet `grundbestand` mit, auch wenn nur eine dieser Dateien laufen soll.
-- **Eigene Durchläufe** mit eigenem Server und eigener Datenbank für Themen, die eigene Daten brauchen, etwa eine GmbH oder eine festgeschriebene Erklärung; Ports und Datenbanken stehen in `e2e/durchlaeufe.ts`.
-- **Abschnitte** eines langen Durchlaufs laufen parallel, jeder mit eigenem Server und eigener Datenbank: Der Durchlauf richtet sich ein und sichert den Stand am Ende mit `abzugSichern("<durchlauf>", page.context())`; jeder Abschnitt spielt ihn im `beforeAll` mit `abzugEinspielen("<durchlauf>", "<abschnitt>")` in seine Datenbank ein und meldet sich mit der zurückgegebenen Sitzung an (`durchlaufSeite(browser, sitzung)`). Ein Abschnitt steht in `DURCHLAEUFE` und mit seinem Durchlauf in `ABZUG_AUS` und im selben Teil; so sind `belege-steuern`, `rechnungen` und `gmbh` in parallele Abschnitte `belege-steuern-*.spec.ts`, `rechnungen-*.spec.ts` und `gmbh-*.spec.ts` geteilt. Innerhalb eines Abschnitts bleibt die Reihenfolge seriell.
+- **`grundbestand`** legt dieselben Daten über die Server-Module an, in Sekunden statt Minuten (`e2e/grundbestand/`), und speichert die Sitzung. Ändert `app.spec.ts` oder ein Abschnitt `ablauf-*.spec.ts`, was `mit-daten` vorfindet, zieht `e2e/grundbestand/` mit.
+- **`mit-daten`** liest mit diesen Daten und dieser Sitzung, in drei Projekten `mit-daten`, `mit-daten-2` und `mit-daten-3`, auf die `e2e/zuschnitt.ts` die Dateien aus `MIT_DATEN_DATEIEN` nach Dauer verteilt; fest in `mit-daten` bleiben `barrierefreiheit.spec.ts` ([Barrierefreiheit und Tastatur](barrierefreiheit.md#wie-das-geprüft-wird)), `csp.spec.ts` und `zz-doku-screenshots.spec.ts`. Darunter auch `seiten.spec.ts` (jede Seite am Desktop und am Handy). Playwright startet `grundbestand` mit, auch wenn nur eine dieser Dateien laufen soll.
+- **Eigene Durchläufe** mit eigenem Server und eigener Datenbank für Themen, die eigene Daten brauchen, etwa eine GmbH oder eine festgeschriebene Erklärung. Ein langer Strang von Tests, die nacheinander laufen, weil sie dieselbe Einstellung ändern, wird nach Thema in mehrere Durchläufe geteilt, wie `gestaltung-*.spec.ts`. Ports und Datenbanken stehen in `e2e/durchlaeufe.ts`.
+- **Abschnitte** eines langen Durchlaufs laufen parallel, jeder mit eigenem Server und eigener Datenbank; innerhalb eines Abschnitts bleibt die Reihenfolge seriell. So sind `belege-steuern`, `rechnungen`, `gmbh` und `ablauf` (`app.spec.ts`) in `belege-steuern-*.spec.ts`, `rechnungen-*.spec.ts`, `gmbh-*.spec.ts` und `ablauf-*.spec.ts` geteilt.
+  - Der Durchlauf richtet sich ein und sichert den Stand danach mit `abzugSichern("<durchlauf>", page.context())`; jeder Abschnitt spielt ihn im `beforeAll` mit `abzugEinspielen("<durchlauf>", "<abschnitt>")` in seine Datenbank ein und meldet sich mit der zurückgegebenen Sitzung an (`durchlaufSeite(browser, sitzung)`).
+  - Ein Abschnitt steht in `DURCHLAEUFE` und mit seinem Durchlauf in `ABZUG_AUS`; ein Teil der CI mit dem Abschnitt führt den Durchlauf mit aus.
+  - Ein Durchlauf kann einen zweiten Stand sichern, `abzugSichern("<durchlauf>", page.context(), "<stand>")`, den Abschnitte mit `abzugEinspielen("<durchlauf>", "<abschnitt>", "<stand>")` übernehmen, etwa `gmbh` für `gmbh-geschaeftsbrief` und `gmbh-abschluss`. Die Tests vor dem zweiten Stand verlängern den Durchlauf. Das lohnt sich, solange er nicht länger braucht als der längste Durchlauf ohne Abschnitte in seinem Teil der CI: Alle Abschnitte beginnen erst, wenn diese fertig sind (`e2e/zuschnitt.ts`).
 - **`ohne-daten`** für Tests, die keine Daten brauchen.
 
-Ein neuer Test gehört in den Durchlauf seines Themas; zu `mit-daten` nur, wenn er dessen Daten braucht, neue Daten dafür in `e2e/grundbestand/`. Er wartet auf Ereignisse, nie eine feste Zeit (`waitForTimeout`) und nie auf `networkidle` (500 ms Pause nach jeder letzten Anfrage): auf die Hydrierung (`gehe`, `warteAufHydrierung`), nach einer Navigation im Browser auf die geladene Seite (`warteAufSeite`), nach Speichern oder Buchen auf die Server-Functions (`mitServerAufrufen`), nach dem Aufklappen eines `EinklappAbschnitt`, bis sein Inhalt ganz aufgeglitten ist (`aufgeklappt`), auf Antworten, mit Assertionen wie `toBeVisible`, `expect.poll` oder `page.clock`; soll etwas nicht passieren, erst das auslösende Ereignis abwarten, dann prüfen (`e2e/warten.ts`).
+Ein neuer Test gehört in den Durchlauf seines Themas; zu `mit-daten` nur, wenn er dessen Daten braucht, neue Daten dafür in `e2e/grundbestand/`. Er wartet auf Ereignisse (`e2e/warten.ts`), nie eine feste Zeit (`waitForTimeout`) und nie auf `networkidle` (500 ms Pause nach jeder letzten Anfrage):
+
+- auf die Hydrierung: `gehe`, `warteAufHydrierung`
+- nach einer Navigation im Browser auf die geladene Seite: `warteAufSeite`
+- nach dem Klick auf einen Bankumsatz, bis er im Panel steht: `umsatzWaehlen` in `e2e/bank-panel.ts`
+- nach Speichern oder Buchen auf die Server-Functions: `mitServerAufrufen`
+- nach dem Aufklappen eines `EinklappAbschnitt`, bis sein Inhalt ganz aufgeglitten ist: `aufgeklappt`
+- auf eine Antwort des Servers: `page.waitForResponse`
+- auf das, was die Seite danach zeigt: Assertionen wie `toBeVisible`, `expect.poll`
+- auf Zeit, die in der App vergehen muss: `page.clock`
+
+Soll etwas nicht passieren, erst das auslösende Ereignis abwarten, dann prüfen.
 
 Startet ein Test selbst einen Server (wie `beenden.spec.ts`), nimmt er `starteEigenenServer` und `warteAufServer` aus `e2e/eigener-server.ts`: Endet der Server vorzeitig, scheitert das Warten sofort mit Exit-Code und Ausgabe.
 
 Den Service Worker der App blockieren `playwright.config.ts` und `playwright.sso-only.config.ts`, weil `page.route` Anfragen nicht sieht, die er abfängt; eine Spec, die ihn selbst prüft, erlaubt ihn mit `test.use({ serviceWorkers: "allow" })` wie `bb-import.spec.ts`.
 
-In der CI laufen die Kernprojekte in `TEILE` in `e2e/durchlaeufe.ts` als Matrix `e2e-teil`: Alle Teile starten gleichzeitig und bauen die App jeder selbst; die drei `mit-daten`-Teile legen vorher den Grundbestand an.
+In der CI laufen die Kernprojekte im Job `e2e-teil` in so vielen Teilen, wie seine Matrix Zahlen hat, alle gleichzeitig; jeder baut die App selbst, die drei mit `mit-daten` legen vorher den Grundbestand an. `e2e/zuschnitt.ts` verteilt die Projekte nach den [gemessenen Laufzeiten](#laufzeiten-der-tests) so, dass die Teile ähnlich lange brauchen. Dabei rechnet es mit, dass Playwright die Projekte mit Abhängigkeit (Abschnitte, `mit-daten`) erst startet, wenn alle ohne fertig sind, und dass jeder Server beim Start Zeit kostet.
 
-`E2E_TEIL=<teil> bun run e2e` startet nur die Projekte und Server eines Teils, ohne die Variable läuft alles. `--project` (etwa `bun run e2e --project=rechnungen-kontakte`) startet nur die Server der genannten Projekte und ihrer Abhängigkeiten; eine Datei allein (`bun run e2e barrierefreiheit`) startet alle.
+Ein Teil mit Abschnitten von `rechnungen` oder `belege-steuern` hat nur die einer Familie samt ihrem Durchlauf; neben anderen Servern brauchten die langen Abschnitte bis zum Vierfachen. Die wenigen Abschnitte von `gmbh` und `ablauf` laufen bei den übrigen Durchläufen, ihr Durchlauf nur im Teil mit ihnen. `playwright.config.ts` ordnet die Projekte nach Dauer, damit das längste zuerst beginnt.
 
-`e2e-sso` und `e2e-webkit` (`handy-webkit`, ebenfalls mit dem Grundbestand) laufen im Pull Request nur bei passenden Änderungen (`changes` in `ci.yml`); `e2e-sso` läuft außerdem bei jedem Push auf `main` und im Release. Die vollständige Seitenmatrix von `barrierefreiheit.spec.ts` (`E2E_VOLL=1`), `handy-webkit` und `search-messung.test.ts` prüft der Workflow `ci-voll.yml` jede Nacht auf `main` und vor jedem Release (`release.yml`).
+`E2E_TEIL=<k>/<n> bun run e2e` startet nur die Projekte und Server des k-ten von n Teilen, `E2E_TEIL=<name>` einen Teil aus `NACHTLAUF_TEILE` (`barrierefreiheit-voll`, `handy-webkit`); ohne die Variable läuft alles. `--project` (etwa `bun run e2e --project=rechnungen-kontakte`) startet nur die Server der genannten Projekte und ihrer Abhängigkeiten; eine Datei allein (`bun run e2e barrierefreiheit`) startet alle.
 
-- **Neue Dateien, Durchläufe und Teile:** Eine neue Datei für `mit-daten` kommt in die kürzeste Gruppe in `playwright.config.ts`, ein neuer Durchlauf in den kürzesten Teil, sonst schlägt `e2e-teile.test.ts` fehl; ein neuer Teil auch in die Matrix in `ci.yml`.
-- **Ziel:** jeder E2E-Job unter 5 Minuten; ab 4:30 warnt der Lauf. Ein Teil ist nie kürzer als sein längstes Projekt, denn ein Durchlauf oder Abschnitt läuft seriell auf einem Worker. Jedes Projekt hat deshalb eine Grenze: 4 Minuten, für heute schon längere Projekte der Wert in `DAUER_AUSNAHMEN` (`e2e/dauern.ts`). Darüber wird der Job rot; Dauern und Grenzen stehen in der Zusammenfassung des Jobs. Abhilfe: eine serielle Spec in Abschnitte teilen, die vom Abzug beginnen (wie `belege-steuern`, `ABZUG_AUS`), oder eine Datei von `mit-daten` in eine kürzere Gruppe legen. Eine Ausnahme wird nur kleiner, eine neue ist keine Abhilfe.
-- **Bericht und Traces** hängen als Artefakt `e2e-bericht-teil-<teil>` (`ci.yml`) bzw. `e2e-bericht-barrierefreiheit-voll` und `e2e-bericht-handy-webkit` (`ci-voll.yml`) am Lauf.
+`e2e-sso` und `e2e-webkit` (`handy-webkit`, ebenfalls mit dem Grundbestand) laufen im Pull Request nur bei passenden Änderungen (`changes` in `ci.yml`); `e2e-sso` läuft außerdem bei jedem Push auf `main` und im Release. Die vollständige Seitenmatrix von `barrierefreiheit.spec.ts` (`E2E_VOLL=1`), `handy-webkit`, `search-messung.test.ts` und alle Teile samt SSO gegen den [vorab übersetzten Server](#vorab-übersetzter-server) (`e2e-aot`) prüft der Workflow `ci-voll.yml` jede Nacht auf `main` und vor jedem Release (`release.yml`).
 
-Die E2E-Jobs der CI laufen im Image `ghcr.io/speicherstadt/haben-ci` (`.github/ci-image/Containerfile`: Playwright-Image mit Chromium, dazu Bun und `psql`). Der Tag besteht aus der Playwright-Version und einem Hash über Containerfile und Bun-Version (`.github/ci-image/tag.sh`). Der Workflow `ci-image.yml` baut es nach einer Änderung daran auf `main` oder von Hand; bis dahin, also auch im Pull Request, der Playwright oder Bun hebt, laufen die Jobs ohne Container und holen Browser und Pakete selbst.
+- **Neue Dateien, Durchläufe und Teile:** Eine neue Datei für `mit-daten` kommt in `MIT_DATEN_DATEIEN`, ein neuer Durchlauf in `DURCHLAEUFE`; verteilt werden sie von selbst. Liegt die Schätzung eines Teils mehr als 5 % über 5 Minuten oder, wenn die länger ist, über der längsten Einheit allein, schlägt `e2e-teile.test.ts` fehl: dann eine Zahl mehr in die Matrix von `e2e-teil` in `ci.yml` und von `e2e-aot` in `ci-voll.yml` (dort auch die Gesamtzahl in `E2E_TEIL`) oder das längste Projekt teilen.
+- **Ziel:** jeder E2E-Job in `ci.yml` unter 5 Minuten; ab 4:30 warnt der Lauf. Ein Teil ist nie kürzer als sein längstes Projekt (ein Abschnitt samt seinem Durchlauf), denn ein Durchlauf oder Abschnitt läuft seriell auf einem Worker. Jedes Projekt hat deshalb eine Grenze: 4 Minuten, für heute schon längere Projekte der Wert in `DAUER_AUSNAHMEN` (`e2e/dauern.ts`). Darüber wird der Job rot; Dauern und Grenzen stehen in der Zusammenfassung des Jobs. Abhilfe: eine serielle Spec in Abschnitte teilen, die vom Abzug beginnen (wie `belege-steuern`, `ABZUG_AUS`). Eine Ausnahme wird nur kleiner, eine neue ist keine Abhilfe.
+- **Bericht und Traces** hängen als Artefakt `e2e-bericht-teil-<teil>` (`ci.yml`) bzw. `e2e-bericht-barrierefreiheit-voll`, `e2e-bericht-aot-<teil>` und `e2e-bericht-handy-webkit` (`ci-voll.yml`) am Lauf.
+
+### Vorab übersetzter Server
+
+Das Image enthält den Server ein zweites Mal, vorab in Maschinencode übersetzt ([Bun, AOT](https://bun.com/docs/compiler/aot)); mit `HABEN_AOT=ja` startet ihn der Entrypoint. `scripts/container/aot.ts` baut ihn aus `apps/web/.output`. Für die Ende-zu-Ende-Tests kommt `e2e/aot-vorab.ts` hinein. Sie lädt vor der App, was beim normalen Server `--preload` lädt:
+
+```sh
+bun run build && bun scripts/container/aot.ts --vorab apps/web/e2e/aot-vorab.ts
+E2E_SERVER_COMMAND="bun --aot-program-file .output/haben-server.aot" bun run e2e --project=<projekt>
+```
+
+Liest der Server eine Datei neben sich, muss sie in `assets` in `aot.ts` stehen, sonst fehlt sie nur in diesem Programm.
+
+### Laufzeiten der Tests
+
+Die CI verteilt Vitest-Dateien und E2E-Projekte nach ihrer Dauer in grünen Läufen: `scripts/ci/vitest-laufzeiten.json` und `apps/web/e2e/laufzeiten.json`.
+
+- `bun scripts/ci/laufzeiten.ts` liest sie mit `gh` aus den Logs der letzten drei grünen Läufe auf `main` neu, `bun scripts/ci/laufzeiten.ts <run-id> …` aus bestimmten. Je Test zählt der langsamste Lauf, weil die Dauer je nach Runner schwankt.
+- Neu messen lohnt, wenn Teile auseinanderlaufen (die Zusammenfassung des Jobs zeigt die Dauer jedes Teils) oder viele Tests dazugekommen sind; eine Datei oder ein Projekt ohne Messung bekommt bis dahin eine Schätzung.
+- Vitest-Teil 1 bekommt weniger Dateien, weil er vorher noch die PDF-Funktionen ohne Poppler prüft.
+
+Die E2E-Jobs der CI mit Chromium laufen im Image `ghcr.io/speicherstadt/haben-ci` (`.github/ci-image/Containerfile`: Ubuntu mit Chromium samt Systembibliotheken, Bun und `psql`); die mit WebKit laufen ohne Container. Der Tag besteht aus der Playwright-Version und einem Hash über Containerfile und Bun-Version (`.github/ci-image/tag.sh`). Der Workflow `ci-image.yml` baut es nach einer Änderung daran auf `main` oder von Hand; bis dahin, also auch im Pull Request, der Playwright oder Bun hebt, laufen die Jobs ohne Container und holen Browser und Pakete selbst.
 
 ### Bilder für README und Doku
 
@@ -521,6 +556,7 @@ Wie das Skript sucht, steht in `scripts/jahreswerte/`; lokal ohne Issues: `bun s
 - **Server-Funktionen bleiben dünn:** In `apps/web/src/server/functions/` hängt jede Funktion mit Daten `authMiddleware` an, validiert die Eingabe mit Zod und ruft die Logik im passenden Modul unter `apps/web/src/server/modules/` auf.
 - **Modulgrenzen:** Aus einem anderen Modul nur über dessen `index.ts` importieren; die Prüfung in `scripts/modulgrenzen/` bricht `bun run lint` und damit die CI sonst ab ([Automatische Prüfungen der Regeln](mitwirken.md#automatische-prüfungen-der-regeln)). Fehlt dort ein Name, ergänze ihn in der `index.ts`. Ein Modul importiert nur Module, die in `scripts/modulgrenzen/schichten.ts` vor ihm stehen. Neuer Code gehört in das Modul, dessen Tabellen er schreibt ([Module im Server](architektur.md#module-im-server)).
 - **ERiC nie im App-Prozess:** Jeder Aufruf geht über einen kurzlebigen Kindprozess (`packages/elster/src/worker.ts`).
+- **Kein `void` vor einer Abfrage:** Drizzle schickt eine Abfrage erst bei `await`, `.then(…)` oder `.catch(…)` ab, `void db.update(…)` speichert also nie etwas. Kann der Aufrufer nicht warten, hängt `.catch(…)` mit einem Eintrag im Log daran. `bun run lint` meldet `void` vor einer solchen Abfrage über `db` oder `tx`.
 - **Teure Lesezugriffe ohne JIT:** Abfragen mit korrelierten Unterabfragen über alle Archivbelege (`effectivePayment` und Verwandte aus `modules/auswertungen/`) schätzt PostgreSQL mit Kosten, die mit dem Quadrat der Belege wachsen. Über `jit_above_cost` kompiliert es dann Hunderte Funktionen: Bei 1000 Belegen dauerte der Abgleich je Jahr so gut 3 s statt 14 ms. Solche Abfragen laufen über `ohneJit` (`apps/web/src/server/db/ohne-jit.ts`), das `jit` nur für die eigene Transaktion abschaltet; `apps/web/src/server/modules/archiv/archiv-jit.test.ts` prüft die Pläne mit `auto_explain`. Der DATEV-Jahresabgleich gleicht Belegnummern über eindeutige Schlüssel ab. So kann er alle Nummernvarianten aus sevDesk prüfen, ohne je Buchung erneut den Belegbestand zu lesen.
 
 ### Code und Werkzeuge
@@ -555,6 +591,7 @@ Wie das Skript sucht, steht in `scripts/jahreswerte/`; lokal ohne Issues: `bun s
 
 ### Oberfläche und Belegvorlagen
 
+- **Props:** Komponenten kommen mit etwa zwölf Props aus. Werte für viele Seiten lesen sie aus dem Routen-Kontext. Zusammengehörige Angaben wie Titel, Text und Knopf einer Rückfrage bilden ein Objekt. Ein Sammelobjekt für einen ganzen Bereich macht die Abhängigkeiten unsichtbar. Für Formularbausteine mit HTML-Attributen gilt die Zahl nicht.
 - **Oberfläche:** Gestaltung, Knopfarten, Seitenkopf, Rückfragen, Vorschau der Belegeditoren und Barrierefreiheit stehen in [`DESIGN.md`](https://github.com/Speicherstadt/haben/blob/main/DESIGN.md).
 - **Daten der Belegvorlagen:** Jedes Feld, das eine Vorlage bekommt, steht mit Beschreibung im Feldvertrag (`packages/dokumente/src/layout-schema.ts`). Danach schreibt `bun scripts/feldvertrag/schreiben.ts` den Skill `belegvorlage` und die Feldtabellen in [Eigene Belegvorlagen](belegvorlagen.md) neu. Felder kommen nur dazu: Wegfallen, umbenennen oder den Typ wechseln darf keines einer veröffentlichten Version, sonst brechen eigene Layouts. Steigt `LAYOUT_SCHEMA_VERSION`, friert `bun scripts/feldvertrag/einfrieren.ts` den neuen Stand einmal als `layout-schema.v<n>.json` ein; eine vorhandene Datei überschreibt es nie.
 
@@ -590,7 +627,7 @@ Wie das Skript sucht, steht in `scripts/jahreswerte/`; lokal ohne Issues: `bun s
 
 ### Pakete aus bausteine
 
-Was auch andere Apps der Speicherstadt brauchen, liegt in [Speicherstadt/bausteine](https://github.com/Speicherstadt/bausteine), nicht in `packages/`: `@speicherstadt/einvoice` (Format der E-Rechnung, über `packages/dokumente`), `@speicherstadt/gobd-kern` (Dateispeicher, Prüfwert, Beschreibungsstandard, Sperren, Verfahrensdoku), `@speicherstadt/auth-security` (Client-Adresse, Einrichtungscode, API-Tokens), `@speicherstadt/auth-baseline` (Mindestwerte für Better Auth), `@speicherstadt/mail` (SMTP und IMAP mit TLS-Pflicht), `@speicherstadt/mcp` (MCP-Endpunkt über Streamable HTTP) und `@speicherstadt/pdf` (Seiten fremder PDFs als Bild und Text mit Lage, gelesen in einem eigenen Prozess). Jeder Merge dort legt ein Release mit der Datei an; Haben bindet sie über deren URL ein, `bun.lock` hält den Hash fest:
+Was auch andere Apps der Speicherstadt brauchen, liegt in [Speicherstadt/bausteine](https://github.com/Speicherstadt/bausteine), nicht in `packages/`: `@speicherstadt/einvoice` (Format der E-Rechnung, über `packages/dokumente`), `@speicherstadt/gobd-kern` (Dateispeicher, Prüfwert, Beschreibungsstandard, Sperren, Verfahrensdoku), `@speicherstadt/secrets` (Format der Verschlüsselung, für die Belegdateien), `@speicherstadt/auth-security` (Client-Adresse, Einrichtungscode, API-Tokens), `@speicherstadt/auth-baseline` (Mindestwerte für Better Auth), `@speicherstadt/mail` (SMTP und IMAP mit TLS-Pflicht), `@speicherstadt/mcp` (MCP-Endpunkt über Streamable HTTP) und `@speicherstadt/pdf` (Seiten fremder PDFs als Bild und Text mit Lage, gelesen in einem eigenen Prozess). Jeder Merge dort legt ein Release mit der Datei an; Haben bindet sie über deren URL ein, `bun.lock` hält den Hash fest:
 
 ```bash
 bun add --cwd apps/web https://github.com/Speicherstadt/bausteine/releases/download/gobd-kern-vX.Y.Z/gobd-kern.tgz
@@ -649,7 +686,7 @@ Ein Tag `vX.Y.Z` veröffentlicht eine Version über `.github/workflows/release.y
 1. Der Tag muss zu `version` in der `package.json` im Wurzelverzeichnis passen.
 2. Die reguläre CI (`ci.yml`) läuft, außer die CI auf `main` hat denselben Code schon geprüft; die Vollprüfung (`ci-voll.yml`) läuft vor jedem Release immer.
 3. Das Image geht für `linux/amd64` und `linux/arm64` als `:x.y.z`, `:x.y` und `:latest` nach Docker Hub (`tristanteu/haben`) und GHCR (`ghcr.io/speicherstadt/haben`).
-4. Danach entsteht das GitHub-Release mit erzeugten Notizen und der Erweiterung „Haben für Mein ELSTER“ als ZIP für Chrome und für Firefox ([Erweiterung in den Stores](#erweiterung-in-den-stores)). Der Job `sollbestand` hängt den Sollbestand der Sperren als `haben-sollbestand-X.Y.Z.json` an und schreibt seine Prüfsumme in die Notizen ([Manipulationserkennung](buchhaltung.md#manipulationserkennung-hash-kette-und-siegel)). Über die Notizen kommen von Hand die [Hinweise für das Release](mitwirken.md#branches-titel-und-commits) aus den Pull Requests. Eine fertige Version schließt die umgesetzten Issues (siehe [Branches, Titel und Commits](mitwirken.md#branches-titel-und-commits)).
+4. Danach entsteht das GitHub-Release mit erzeugten Notizen und der Erweiterung „Haben für Mein ELSTER“ als ZIP für Chrome und für Firefox ([Erweiterung in den Stores](#erweiterung-in-den-stores)). Der Job `sollbestand` hängt den Sollbestand der Sperren als `haben-sollbestand-X.Y.Z.json` an und schreibt seine Prüfsumme in die Notizen ([Manipulationserkennung](buchhaltung.md#manipulationserkennung-hash-kette-und-siegel)). Derselbe Job hängt die OpenAPI-Beschreibung als `haben-openapi-X.Y.Z.json` an ([REST-API](api.md)). Über die Notizen kommen von Hand die [Hinweise für das Release](mitwirken.md#branches-titel-und-commits) aus den Pull Requests. Eine fertige Version schließt die umgesetzten Issues (siehe [Branches, Titel und Commits](mitwirken.md#branches-titel-und-commits)).
 
 Vor dem Tag erzeugt `bun scripts/plz-orte/erzeugen.ts` (mit Netz) die Orte zur PLZ für das Kontaktformular neu aus GeoNames ([Kontakte](kontakte.md)) und schreibt Datenstand und SHA-256 der Quelle nach `scripts/plz-orte/quelle.json`; die geänderten Dateien kommen per Pull Request auf `main`. Entfallene PLZ nennt das Skript; sie sieht der Maintainer vor dem Merge an.
 

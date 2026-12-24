@@ -2,10 +2,21 @@ import type { Cents } from "@haben/core";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import { angekuendigterAbschlagSql, inVorlageSql, keinBelegSql, vorlagegrundlageSql } from "../../db/vorlagegrundlage.ts";
-import { ABLEGEN_GRUND, belegZustand, VORLAGE_BUCHEN_TEXT, VORLAGE_HINWEIS, VORLAGE_NEU_AUSLESEN_TEXT, type BelegZustand } from "../../../lib/belegliste.ts";
+import {
+  ABLEGEN_GRUND,
+  ablegenRuecknehmbar,
+  AUSGANGSRECHNUNG_GRUND,
+  belegZustand,
+  GUTSCHRIFT_GRUND,
+  VORLAGE_BUCHEN_TEXT,
+  VORLAGE_HINWEIS,
+  VORLAGE_NEU_AUSLESEN_TEXT,
+  type BelegZustand,
+} from "../../../lib/belegliste.ts";
 import { decimalToCentsGerundet } from "./betrag-lesen.ts";
 import { keinBelegSql as keinBelegFlagSql } from "./kein-beleg.ts";
-import { hatGespeichertePositionen } from "./positionen.ts";
+import { istVorgabePosition } from "./kostenstellen-vorgabe.ts";
+import { hatGespeichertePositionen, loadPositionen } from "./positionen.ts";
 
 export {
   angekuendigterAbschlagSql,
@@ -19,9 +30,9 @@ export {
   vorlagegrundlageText,
 } from "../../db/vorlagegrundlage.ts";
 
-export { ABLEGEN_GRUND, VORLAGE_BUCHEN_TEXT, VORLAGE_HINWEIS, VORLAGE_NEU_AUSLESEN_TEXT };
+export { ABLEGEN_GRUND, ablegenRuecknehmbar, AUSGANGSRECHNUNG_GRUND, GUTSCHRIFT_GRUND, VORLAGE_BUCHEN_TEXT, VORLAGE_HINWEIS, VORLAGE_NEU_AUSLESEN_TEXT };
 
-/** „In Vorlage übernommen“ für einen Beleg, für die Detailseite (Muster keinBelegLautKi); auch ein Vertrag („Kein Beleg?“)](#3298) */
+/** „In Vorlage übernommen“ für einen Beleg, für die Detailseite (Muster belegErkennung); auch ein Vertrag („Kein Beleg?“)](#3298) */
 export async function inVorlageLautKi(id: string, q: Db | Tx = db): Promise<boolean> {
   const [row] = await q
     .select({ inVorlage: inVorlageSql(schema.documents) })
@@ -147,25 +158,45 @@ export interface AbschlagZeile {
  * Die Zeilen für „Abschlag laut Schreiben“ (#3298, #3386): die **gespeicherten** Positionen des Belegs, dieselbe Quelle
  * wie die Positionsliste. Die rohe KI-Auslesung gilt nur für Altbestand ohne gespeicherte Positionen — eine Korrektur
  * von Hand steht in `document_splits` und nicht in der Auslesung, sonst bliebe die Anzeige samt Klammer auf dem
- * falschen Stand (#3386).
+ * falschen Stand (#3386). Die leere Position mit der Kostenstelle vom Hochladen (#3501) ist keine Korrektur.
  */
 export async function abschlagZeilen(id: string, extraction: Record<string, unknown> | null, q: Db | Tx = db): Promise<AbschlagZeile[]> {
-  if (await hatGespeichertePositionen(id, q)) return abschlagZeilenAusSplits(id, q);
+  const korrigiert = (await hatGespeichertePositionen(id, q)) && !(await loadPositionen(id, q)).every(istVorgabePosition);
+  if (korrigiert) return abschlagZeilenAusSplits(id, q);
   return abschlagZeilenAus(extraction);
 }
 
 /**
- * Die Hauptzeilen der gespeicherten Positionen (`parent_id is null`) für „Abschlag laut Schreiben“ (#3386). Eine leere
- * Beschreibung bleibt stehen: `document_splits.description` hat `""` als Vorgabe und die Anzeige braucht nur Netto und
- * Satz. Unterzeilen (Privatanteil, „davon privat“) sind keine Abschlagzeilen und zählen nicht mit.
+ * Die Hauptzeilen der gespeicherten Positionen (`parent_id is null`) für „Abschlag laut Schreiben“ (#3386, #3479). Eine
+ * leere Beschreibung bleibt stehen: `document_splits.description` hat `""` als Vorgabe und die Anzeige braucht nur Netto
+ * und Satz. Unterzeilen (Privatanteil als „davon privat“, nach Fläche oder Prozentsatz) gehören zur Position und zählen
+ * mit: jede Wurzel trägt das Netto ihrer Kindzeilen, Satz und Beschreibung bleiben die der Wurzel. Eine Entnahme ohne
+ * Verweis ist eine eigene Position und bleibt eine Zeile für sich.
  */
 export async function abschlagZeilenAusSplits(id: string, q: Db | Tx = db): Promise<AbschlagZeile[]> {
   const zeilen = await q
-    .select({ beschreibung: schema.documentSplits.description, satz: schema.documentSplits.taxRate, netto: schema.documentSplits.net })
+    .select({
+      id: schema.documentSplits.id,
+      parentId: schema.documentSplits.parentId,
+      beschreibung: schema.documentSplits.description,
+      satz: schema.documentSplits.taxRate,
+      netto: schema.documentSplits.net,
+    })
     .from(schema.documentSplits)
-    .where(and(eq(schema.documentSplits.documentId, id), isNull(schema.documentSplits.parentId)))
+    .where(eq(schema.documentSplits.documentId, id))
     .orderBy(asc(schema.documentSplits.position));
-  return zeilen.map((zeile) => ({ beschreibung: zeile.beschreibung.trim().slice(0, 200), satz: zeile.satz, netto: zeile.netto }));
+  const kinder = new Map<string, number>();
+  for (const zeile of zeilen) {
+    if (zeile.parentId === null) continue;
+    kinder.set(zeile.parentId, (kinder.get(zeile.parentId) ?? 0) + zeile.netto);
+  }
+  return zeilen
+    .filter((zeile) => zeile.parentId === null)
+    .map((zeile) => ({
+      beschreibung: zeile.beschreibung.trim().slice(0, 200),
+      satz: zeile.satz,
+      netto: zeile.netto + (kinder.get(zeile.id) ?? 0),
+    }));
 }
 
 /**

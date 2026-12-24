@@ -4,8 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { testClient } from "../src/server/test-db-client.ts";
 import { day, fullPageScreenshot, USER, vorschauAnheften, YEAR } from "./daten.ts";
 import { databaseUrlFuer } from "./durchlaeufe.ts";
-import { bestaetigen, dkb, kundeWaehlen, type Rechnung, rechnungFestschreiben } from "./einrichtung.ts";
-import { ericSenden, vermerkKarte } from "./elster-senden.ts";
+import { alleFristenZeigen, bestaetigen, dkb, kundeWaehlen, type Rechnung, rechnungFestschreiben } from "./einrichtung.ts";
+import { ericSenden, vermerkDialog } from "./elster-senden.ts";
 import { bezeichnungFeld } from "./positionen.ts";
 import { gehe, mitServerAufrufen, warteAufHydrierung, warteAufSeite } from "./warten.ts";
 
@@ -151,8 +151,7 @@ async function erklaerungVermerken(href: string, titel: string) {
   if (!art) return;
   await go(href);
   const jahr = Number(href.split("/").at(-1));
-  await (await vermerkKarte(page, art, jahr)).getByRole("button", { name: "Abgabe vermerken", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: `${titel} als abgegeben vermerken` });
+  const dialog = await vermerkDialog(page, art, jahr);
   await dialog.getByLabel("Transferticket", { exact: true }).fill(`et${art}${jahr}k9m2q8w4x`);
   await dialog.getByLabel("Begründung", { exact: true }).fill("In Mein ELSTER abgegeben.");
   await dialog.getByRole("button", { name: "Vermerken", exact: true }).click();
@@ -166,8 +165,9 @@ async function erklaerungVermerken(href: string, titel: string) {
  */
 async function ueberfaelligeFristenErledigen() {
   await go("/fristen");
+  await alleFristenZeigen(page);
   const links = await page
-    .getByRole("region", { name: /^Überfällig/ })
+    .getByRole("rowgroup", { name: /^Überfällig/ })
     .getByRole("link")
     .evaluateAll((all) => all.map((a) => ({ href: a.getAttribute("href") ?? "", titel: a.textContent ?? "" })));
   for (const { href, titel } of links) {
@@ -241,7 +241,7 @@ test("Daten für die Bilder ergänzen", async () => {
     const panel = page.getByRole("complementary", { name: "Zuordnung" });
     await expect(panel.getByRole("heading", { name })).toBeVisible();
     await expect(panel).toContainText(`+${gross}`);
-    await expect(panel.getByText("Bester Treffer")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Erklärung zu Vorschlag" })).toBeVisible();
     // Weiter erst, wenn die Zuordnung gespeichert ist; ein vorzeitiger Seitenwechsel bricht die Anfrage ab
     const gespeichert = page.waitForResponse((response) => response.request().method() === "POST" && response.ok());
     await panel.getByRole("button", { name: "Zuordnen", exact: true }).click();
@@ -312,7 +312,10 @@ test("Bankabgleich mit Vorschlag", async () => {
     .click();
   await warteAufSeite(page);
   await expect(page.getByRole("heading", { name: "Rheinpixel GmbH" })).toBeVisible();
-  await expect(page.getByText("Bester Treffer")).toBeVisible();
+  const panel = page.getByRole("complementary", { name: "Zuordnung" });
+  await expect(panel.getByRole("button", { name: "Erklärung zu Vorschlag" })).toBeVisible();
+  // Das Bild der Rechnung gehört auf den Screenshot
+  await expect(panel.locator(".tx-miniatur img")).toHaveJSProperty("complete", true);
   await shotBeide("bank");
 });
 

@@ -22,6 +22,7 @@ import {
   type DirectBooking,
   type PostingLine,
   inCents,
+  type Geldkontowahl,
 } from "@haben/core";
 import { z } from "zod";
 import { asc, inArray } from "drizzle-orm";
@@ -29,13 +30,14 @@ import { withActor } from "../../db/actor.ts";
 import { openBooks, post } from "../buchhaltung/index.ts";
 import { schema, type Tx } from "../../db/index.ts";
 import { offeneLohnverbindlichkeit, sperreLohnzahlung } from "../lohn/index.ts";
-import { loadCostCenterCodes } from "../kostenstellen/index.ts";
+import { loadCostCenterCodes, ohneSphaere, SPHAERE_ANLEGEN } from "../kostenstellen/index.ts";
 import { assertUstvaOffen, freigabeNachziehen } from "../umsatzsteuer/index.ts";
 import { kontierungSteuerzahlung, sperreSteuerrueckstellung, steuerangabeSchema, steuerbuchung } from "./steuerzahlung.ts";
 import { darlehenBuchung, loanPartSchema } from "./darlehen.ts";
 import { ueberzahlungBuchung } from "./ueberzahlung.ts";
 import { aufladungBuchung, kategorieAngabeSchema, kategoriebuchung } from "./direkt-kategorie.ts";
 import {
+  type Buchungsoptionen,
   documentBooking,
   invoiceBooking,
   type LockedTransaction,
@@ -48,14 +50,10 @@ import { reassignmentSource } from "./allocation-reassignment.ts";
 
 /**
  * Buchungszeilen eines Umsatzes auf das Geldkonto seines Kontos (geldkonto): die Bank (1200/1800), ein eigenes
- * Bank-Sachkonto (1201 … bzw. 1801 …, #1853) oder beim Zahlungsdienstleister dessen Verrechnungskonto (1361 … bzw.
- * 1461 …). Die Buchungsfunktionen in @haben/core buchen immer auf die Bank.
+ * Bank-Sachkonto (1201 … bzw. 1801 …, #1853), beim Zahlungsdienstleister dessen Verrechnungskonto (1361 … bzw.
+ * 1461 …) oder das Konto der Kreditkarte (#2615). Die Buchungsfunktionen in @haben/core buchen immer auf die Bank.
  */
-export function onLedger(
-  lines: PostingLine[],
-  kontenrahmen: Kontenrahmen,
-  konto: { ledgerIndex: number | null; bankLedgerIndex: number | null },
-): PostingLine[] {
+export function onLedger(lines: PostingLine[], kontenrahmen: Kontenrahmen, konto: Geldkontowahl): PostingLine[] {
   const bank = ACCOUNTS[kontenrahmen].bank;
   const ziel = geldkonto(kontenrahmen, konto);
   if (ziel === bank) return lines;
@@ -188,6 +186,20 @@ async function buchungsKostenstellen(tx: Tx, bank: LockedTransaction, { kind, ko
   return kost1 || kost2 ? { kost1, kost2 } : undefined;
 }
 
+/** Direkt gebuchter Aufwand und Ertrag braucht eine Sphäre (#3325), gewählt oder als Vorgabe am Konto */
+async function pruefeSphaere(
+  tx: Tx,
+  company: Awaited<ReturnType<typeof openBooks>>,
+  bank: LockedTransaction,
+  { kind, kost1Id }: Part & z.infer<typeof allocationOptionsSchema>,
+  teil?: number,
+) {
+  if (!direktMitKostenstelle(kind)) return;
+  const ort = `${teil ? `Teil ${teil}: ` : ""}${kind === "gebuehren" ? "Gebühr" : "Direktbuchung"}`;
+  const problem = await ohneSphaere(tx, company, [{ ort, kost1Id: kost1Id === undefined ? bank.standardKost1Id : kost1Id }]);
+  if (problem) throw new BankError(`${problem}. Wähle eine KOST1 mit Sphäre oder hinterlege sie am Bankkonto unter „Name und Zweck“. ${SPHAERE_ANLEGEN}.`);
+}
+
 /**
  * Bucht einen Teil eines Umsatzes auf Rechnung, Beleg oder eine Buchung ohne Beleg. Der Betrag trägt das Vorzeichen,
  * mit dem er das Konto bewegt; geprüft wird hier nur gegen das Ziel (offener Betrag der Rechnung bzw. des Belegs).
@@ -198,6 +210,8 @@ export async function bookPart(
   bank: LockedTransaction,
   part: Part & z.infer<typeof allocationOptionsSchema>,
   splitId: string | null,
+  optionen: Buchungsoptionen = {},
+  teil?: number,
 ) {
   // Gebühren, Zinserträge, Privat und Geldtransit ergeben auf einem privaten Konto keinen Geschäftsvorfall (#873)
   if (!aufKontoAngeboten(part.kind, bank.purpose)) throw new BankError(PRIVAT_NICHT_BUCHBAR);
@@ -209,12 +223,13 @@ export async function bookPart(
   const source = await reassignmentSource(tx, bank.id, part.amount, part.reassignsId);
   const date = source?.date ?? bank.bookingDate;
   const kostenstellen = await buchungsKostenstellen(tx, bank, part);
+  await pruefeSphaere(tx, company, bank, part, teil);
   let lines: PostingLine[];
   let description: string;
   let target: Zuordnungsziel = {};
 
   if (part.kind === "invoice") {
-    ({ lines, description, target } = await invoiceBooking(tx, company, bank, part));
+    ({ lines, description, target } = await invoiceBooking(tx, company, bank, part, optionen));
   } else if (part.kind === "ruecklastschrift") {
     ({ lines, description, target } = await returnBooking(tx, company, bank, part));
   } else if (part.kind === "document") {
@@ -284,7 +299,7 @@ export async function allocate(actor: string, input: AllocationInput): Promise<v
 }
 
 /** Wie allocate, in einer laufenden Transaktion; etwa zusammen mit dem Buchen des Belegs (Dauerbelege) */
-export async function allocateIn(tx: Tx, input: AllocationInput): Promise<void> {
+export async function allocateIn(tx: Tx, input: AllocationInput, optionen: Buchungsoptionen = {}): Promise<void> {
   const company = await openBooks(tx);
   const bank = await lockTransaction(tx, input.transactionId);
   if (input.amount === 0 || Math.sign(input.amount) !== Math.sign(bank.amount)) {
@@ -294,7 +309,7 @@ export async function allocateIn(tx: Tx, input: AllocationInput): Promise<void> 
     throw new BankError("Der Betrag ist größer als der noch offene Teil des Umsatzes.");
   }
   const { transactionId: _transactionId, ...part } = input;
-  await bookPart(tx, company, bank, part, null);
+  await bookPart(tx, company, bank, part, null, optionen);
 }
 
 /**
@@ -340,7 +355,7 @@ export async function allocateSplitIn(tx: Tx, input: SplitInput): Promise<void> 
   const ids = input.parts.flatMap(({ kost1Id, kost2Id }) => [kost1Id, kost2Id]).filter((id): id is string => id != null);
   const t = schema.costCenters;
   if (ids.length) await tx.select({ id: t.id }).from(t).where(inArray(t.id, ids)).orderBy(asc(t.id)).for("share");
-  for (const part of input.parts) await bookPart(tx, company, bank, part, splitId);
+  for (const [i, part] of input.parts.entries()) await bookPart(tx, company, bank, part, splitId, {}, i + 1);
 }
 
 /**

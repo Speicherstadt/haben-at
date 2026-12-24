@@ -65,6 +65,7 @@ Alle Optionen nennt `bun deploy/instanzen/haben-instanzen.ts --help`. Die wichti
 | `--eric-home PFAD` | bindet ein von Hand entpacktes ERiC ein, siehe [Weitere Punkte](#weitere-punkte) |
 | `--eigener-proxy` | kein gemeinsamer Caddy: legt nur das Netz `haben-proxy-<name>` an und gibt den Block für deinen Proxy aus. Trag das Netz in die Compose-Datei deines Proxys ein wie unter [Von Hand](#von-hand) und leite an `haben-<name>:3000` weiter |
 | `--sso --oidc-issuer URL --oidc-client-id ID` | nur [Single Sign-on](installation-sso.md), siehe [Mit SSO](#mit-sso). Das Clientsecret kommt mit `--oidc-client-secret-file PFAD` oder `--oidc-client-secret-stdin`, nie als Argument |
+| `--oidc-groups-claim NAME` | setzt `OIDC_GROUPS_CLAIM` bei `neu --sso` und beim ersten `portal`. Die Vorgabe ist `groups`. Für [App-Rollen in Microsoft Entra ID](installation-sso.md#scopes-und-andere-anbieter) verwende `--oidc-groups-claim roles` |
 | `--nicht-starten` | legt nur die Dateien an, etwa um `.env` vor dem Start zu ergänzen; das Werkzeug nennt die Befehle für den ersten Start |
 
 `AUTH_SECRET`, `ENCRYPTION_KEY` und `RESTIC_PASSWORD` jeder Instanz sicherst du zusätzlich an einem zweiten Ort, siehe [Backup und Wiederherstellen](installation-backup.md#backup-und-wiederherstellen). Weitere Einstellungen trägst du in die `.env` der Instanz ein und startest sie mit `docker compose up -d` in ihrem Verzeichnis neu; das Werkzeug liest die Werte nur aus dieser Datei, nicht aus der Shell.
@@ -92,7 +93,9 @@ bun deploy/instanzen/haben-instanzen.ts update --caddy
 
 ### Mit SSO
 
-Jede Instanz ist ein eigener Client beim Anmeldedienst und bekommt eigene Gruppen, `haben-<name>-inhaber` und `haben-<name>-steuerberatung`. Teilten sich Instanzen dieselben Gruppennamen, wäre jedes Mitglied der Inhaber-Gruppe Inhaber in allen Firmen. Das Werkzeug nennt nach `neu` die Gruppen und die Redirect-URI `https://<domain>/api/auth/callback/oidc`; den Client legst du wie unter [Authelia konfigurieren](installation-sso.md#authelia-konfigurieren) an, je Instanz mit eigener `client_id` und eigenem Secret. Das Secret gibst du etwa aus dem Passwortmanager weiter: `pass show haben/firma1 | bun … --oidc-client-secret-stdin`.
+Jede Instanz ist ein eigener Client beim Anmeldedienst und bekommt eigene Gruppen, `haben-<name>-inhaber` und `haben-<name>-steuerberatung`. Teilten sich Instanzen dieselben Gruppennamen, wäre jedes Mitglied der Inhaber-Gruppe Inhaber in allen Firmen. Bei App-Rollen verwendest du die beiden Gruppennamen als Rollenwerte. Für das Firmenportal legst du in dessen App-Registrierung die Inhaber-Rollen der einzelnen Firmen mit denselben Werten an und weist sie den jeweiligen Inhabern zu.
+
+Nach `neu` nennt das Werkzeug die Gruppen und die Redirect-URI `https://<domain>/api/auth/callback/oidc`. Richte für jede Instanz eine eigene `client_id` und ein eigenes Secret ein (siehe [Authelia konfigurieren](installation-sso.md#authelia-konfigurieren)). Mit `pass show haben/firma1 | bun … --oidc-client-secret-stdin` gibst du das Secret aus dem Passwortmanager weiter.
 
 ### Instanz löschen
 
@@ -187,6 +190,7 @@ Starten, aktualisieren und sichern machst du im Verzeichnis der jeweiligen Insta
 
 - **ERiC** lädt jede Instanz einzeln (entpackt rund 1,3 GB). Um Platz zu sparen, entpackst du es einmal nach `/opt/eric` und bindest es überall mit `ERIC_HOME` ein ([ERiC einbinden](installation-anbindungen.md#eric-einbinden)), mit dem Werkzeug über `--eric-home /opt/eric`. Ob ein gemeinsames ERiC als Weitergabe gilt, wenn du Instanzen [für andere betreibst](#für-andere-betreiben), ist nicht geklärt.
 - **Einrichtungscode:** Haben erzeugt bei jedem Start einen neuen und schreibt ihn ins Log. Soll er einen Neustart überstehen, etwa weil ihn der Kunde schon kennt, trägst du `HABEN_SETUP_CODE=…` (mindestens 8 Zeichen) in die `.env` der Instanz ein und startest mit `docker compose up -d` neu. Er gilt, bis das erste Konto angelegt ist.
+- **Arbeitsspeicher:** Mit `HABEN_AOT=ja` in ihrer `.env` braucht eine Instanz weniger, siehe [Weniger Arbeitsspeicher](installation-konfiguration.md#weniger-arbeitsspeicher).
 - **Hersteller-ID:** Für deine eigenen Instanzen nimmst du dieselbe ID. Für andere kommen Pflichten dazu, siehe [Für andere betreiben](#für-andere-betreiben).
 
 ## Firma wechseln
@@ -270,7 +274,7 @@ Starte mit `docker compose up -d`. Bei Fehlern in der TOML-Datei und unbekannten
 
 ### Farben und Rundungen
 
-Mit `theme` legst du die Basis für alle fest. Dann entfällt die Farbwahl unter „Darstellung“. Ohne diese Vorgabe können alle ihre Farbe wählen, anfangs ist es Wald. Mit `mode` gibst du Hell (`light`), Dunkel (`dark`) oder System (`system`) bis zur ersten eigenen Wahl vor. „System“ folgt dem Gerät und ist der Standard. Eine gespeicherte Wahl hat Vorrang.
+Mit `theme` legst du die Basis für alle fest. Dann entfällt die Farbwahl unter „Darstellung“. Ohne diese Vorgabe können alle ihre Farbe wählen, anfangs ist es Wald. Mit `mode` unter `[appearance]` gibst du Hell (`light`), Dunkel (`dark`) oder System (`system`) bis zur ersten eigenen Wahl vor. „System“ folgt dem Gerät und ist der Standard. Eine gespeicherte Wahl hat Vorrang.
 
 Lege `betreiber.css` neben `betreiber.toml` ab. Die Datei folgt im Seitenkopf auf die Stile von Haben. Eine Rundung unter `:root` gilt in beiden Modi. Setze Farben getrennt für helle und dunkle Flächen. Fehlende Werte kommen aus dem gewählten Theme. Die Navigation bleibt in beiden Modi dunkel. Die Browserleiste übernimmt ihre Farbe aus `--nav`.
 
@@ -300,7 +304,7 @@ Für diese Variablen gibt es Unterstützung. Umbenennungen stehen in den Version
 | Linien und Tönung | `--line`, `--line-soft`, `--line-strong`, `--hover` |
 | Rahmen von Feldern | `--control-border`, `--control-border-flaeche`, `--nav-control-border` |
 | Akzent | `--accent-fg` auf `--accent` und `--accent-hover`, `--accent-ink` auf `--accent-soft` und `--accent-tint` |
-| Links | `--link`, `--link-hover` |
+| Links | `--link`, `--link-hover`. Für Links im Inhalt und Knöpfe im Stil eines Links `--link-decoration` als `text-decoration-line` (ab Werk `underline`, mit `none` ohne Strich) und `--link-decoration-color` als Farbe des Strichs (ab Werk die Farbe der Schrift). Navigation, übrige Knöpfe, Zeilen und Kacheln bleiben ohne Strich, Links in Hinweis-Bannern bleiben in ihrer Textfarbe unterstrichen |
 | Navigation | `--brand`, `--nav-ink` und `--nav-ink-strong` auf `--nav` und `--nav-active` |
 | Warnung | `--warn-ink`, `--warn-dot`, `--warn-soft` |
 | Hinweis | `--info-ink`, `--info-line`, `--info-soft` |
@@ -309,6 +313,13 @@ Für diese Variablen gibt es Unterstützung. Umbenennungen stehen in den Version
 | Fundstellen im Beleg | `--finding`, `--finding-ink`, `--finding-soft` auf weißem Papier in beiden Modi |
 | Blatt am Handy | `--sheet-radius` |
 | Weitere Rundungen ab [#3280](https://github.com/Speicherstadt/haben/issues/3280) | `--card-radius` für Karten und Dialoge, `--control-radius` für Felder und Knöpfe, `--item-radius` für Einträge, `--small-radius` für Kästchen und kleine Zeichen |
+| Höhe von Feldern und Knöpfen | `--control-h`, ab Werk 40 px, mit Touch 44 px. Ein eigener Wert gilt auch mit Touch |
+| Seite | `--ground-image` als Bild über der Farbe des Grunds, etwa ein Verlauf. Wie in `background` mit Lage, Größe und `fixed` je Ebene, ohne Farbe. Seitenkopf und Aktionsleiste zeigen es mit, nahtlos nur mit `fixed`. Safari auf iPhone und iPad behandelt `fixed` wie `scroll` |
+| Karten | `--card-shadow` als Schatten, `--card-border` als Rand der Karten und Kontokacheln, ab Werk `1px solid var(--line)`. Alles andere behält seine Linie, auch Dialoge, Vorschauen und die Kacheln der Layouts. Mit `none` zeigt eine gewählte Kontokachel nur ihre Fläche, eine Kachel der Übersicht beim Überfahren keinen Rand, und im dunklen Modus trennt ohne eigenen Schatten nur noch die Fläche der Karte sie vom Grund |
+| Schwebende Flächen | `--surface-blur` als `backdrop-filter` für Menüs, Auswahllisten, Blätter am Handy, Dialoge, Formatleiste, Hilfe-Blasen und den Tooltip der Diagramme, sichtbar nur mit durchscheinender Fläche. Das Blatt einer Position bleibt ohne Glas, sonst verrutschen seine Menüs |
+| Fokus | `--focus` für Fokusring und aktiven Reiter (auch den aktuellen Schritt des Umzugs), ab Werk der Akzent. In der Navigation bleibt der Ring in der Markenfarbe |
+
+Für die Textauswahl gibt es keine Variable. Eine eigene Farbe setzt du mit `::selection` direkt in `betreiber.css`, ohne sie zeichnet der Browser die Auswahl. Eine Variable bräuchte ab Werk eine Regel für `::selection`, und sobald eine solche Regel greift, zeichnet WebKit die Auswahl nicht mehr selbst, auch mit `revert`. In Safari wäre sie dann unsichtbar.
 
 ## Links des Betreibers
 
@@ -320,6 +331,7 @@ name = "Zurück zur Anwendung"
 url = "https://app.example.de"
 position = "before"
 open = "same-tab"
+mode = true
 
 [[links]]
 name = "Hilfe"
@@ -328,6 +340,8 @@ url = "https://hilfe.example.de"
 
 - `position` setzt den Link vor die Navigation (`before`) oder dahinter (`after`, Vorgabe).
 - `open` öffnet ihn im selben Tab (`same-tab`), in einem neuen Tab (`new-tab`, Vorgabe) oder im Rahmen neben der Navigation (`frame`).
+- `mode = true` hängt den Modus an die Adresse, als `?modus=hell`, `?modus=dunkel` oder `?modus=system`: die Wahl im Browser, ohne Wahl deine Vorgabe unter `[appearance]`. Das geht nur mit `same-tab` und `new-tab`; Vorgabe ist `false`. Liest deine Anwendung den Parameter, zeigt sie denselben Modus wie Haben. Ohne `mode` gibt Haben nichts an fremde Adressen weiter.
+- Haben nimmt denselben Parameter beim Aufruf an, auch auf der Anmeldeseite: `https://haben.example.de/?modus=dunkel` speichert „Dunkel“ als Wahl im Browser und entfernt den Parameter aus der Adresse. Leitet Haben zuerst weiter, etwa ohne Anmeldung zur Anmeldeseite, geht der Modus mit. Andere Werte als `hell`, `dunkel` und `system` ignoriert Haben. Lass den Rücklink am besten auf die Startseite zeigen.
 - Für Name, Adresse und Rahmen gelten die Regeln für [eigene Seiten](eigene-seiten.md). Bei einem ungültigen Link bricht der Start ab. Die Meldung nennt die Datei, den Eintrag und den Grund. `links[2].url` meint die Adresse im zweiten Abschnitt `[[links]]`.
 
 Inhaber und Steuerberatung sehen diese Links nach der Anmeldung. Trage nur Adressen ein, die beide kennen dürfen. Die Links bleiben beim Instanzwechsel auf der jeweiligen Instanz.

@@ -2,11 +2,13 @@ import type { Kontenrahmen } from "@haben/core";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { belegAufteilungSql, belegKategorieSql, belegKontoSql } from "../../db/beleg-kategorie.ts";
 import { db, schema } from "../../db/index.ts";
-import { belegeImZeitraum, filterBelege, sortiere, sucheBelege, type BelegAuswahl } from "../../../lib/belegliste.ts";
+import { belegSuchbetraege } from "../../db/suchbetraege.ts";
+import { belegeImZeitraum, filterBelege, offeneBelegeImZeitraum, sortiere, sucheBelege, type BelegAuswahl } from "../../../lib/belegliste.ts";
+import { moeglicheDubletten } from "./gleiche-nummer.ts";
 import { keinBelegSql } from "./kein-beleg.ts";
 import { belegKursMonat } from "./kurs.ts";
 import { documentIdsByText } from "./search.ts";
-import { inVorlageSql } from "./vorlagegrundlage.ts";
+import { angekuendigterAbschlagSql, inVorlageSql } from "./vorlagegrundlage.ts";
 import { mitZahlungsstand } from "./zahlungsstand-liste.ts";
 
 /** Höchstens so viele Zeilen schickt die Belegliste an den Browser, wie die Umsatzliste der Bank (#2118) */
@@ -50,6 +52,8 @@ export async function listDocuments(filter: DocumentListFilter = {}, seite?: { l
       extractedBy: schema.documents.extractedBy,
       extractionStatus: schema.documents.extractionStatus,
       keinBeleg: keinBelegSql(schema.documents),
+      /** Hinweis „angekündigter Abschlag“ für „Abschlag“ in der Betragsspalte (#3398); wie „In Vorlage“ auch bei laufender Neuauslesung (#3386) */
+      angekuendigterAbschlag: angekuendigterAbschlagSql(schema.documents, true),
       supplierName: schema.documents.supplierName,
       invoiceNumber: schema.documents.invoiceNumber,
       documentDate: schema.documents.documentDate,
@@ -60,6 +64,7 @@ export async function listDocuments(filter: DocumentListFilter = {}, seite?: { l
       /** Zahl der Positionen bei mehreren Kategorien (#271); 0 = eine Kategorie gilt für den ganzen Beleg */
       splitCount: belegAufteilungSql(schema.documents.id),
       gross: schema.documents.gross,
+      ...belegSuchbetraege,
       currency: schema.documents.currency,
       externalSource: schema.documents.externalSource,
       externalId: schema.documents.externalId,
@@ -103,16 +108,20 @@ export async function countDocuments(filter: DocumentListFilter = {}): Promise<n
  *
  * Passen alle Belege des Filters unter die Grenze, schickt der Server sie ohne Suche: Der Browser sucht darin, auch nach
  * einem Link mit Suche, und eine neue Suche braucht keine Anfrage (#2243).
+ *
+ * Mögliche Dubletten (#1599) sucht eine Abfrage nur zu den Zeilen, die der Browser bekommt, aber unter allen Belegen.
  */
 export async function belegliste(auswahl: BelegAuswahl, kontenrahmen: Kontenrahmen) {
   // Mit Zahlungsstand vor Filter und Sortierung: Die Liste sortiert nach dem Wort, das die Zelle zeigt (#2187)
   const alle = await mitZahlungsstand(await listDocuments());
-  const gefiltert = belegeImZeitraum(filterBelege(alle, auswahl.status), auswahl);
+  const gefiltert = auswahl.status === "unvollstaendig" ? offeneBelegeImZeitraum(alle, auswahl) : belegeImZeitraum(filterBelege(alle, auswahl.status), auswahl);
   const suche = gefiltert.length > BELEGLISTE_GRENZE ? (auswahl.suche ?? "") : "";
   const nachText = await documentIdsByText(suche);
   const treffer = sortiere(sucheBelege(gefiltert, suche, new Set(nachText)), auswahl.sort, auswahl.dir ?? "ab", kontenrahmen);
+  const gezeigt = treffer.slice(0, BELEGLISTE_GRENZE);
+  const dubletten = await moeglicheDubletten(gezeigt.map((d) => d.id));
   return {
-    documents: treffer.slice(0, BELEGLISTE_GRENZE),
+    documents: gezeigt.map((d) => ({ ...d, dublette: dubletten.get(d.id) ?? null })),
     /** Die Suche, nach der der Server gefiltert hat; leer, wenn er alle Belege des Filters schickt */
     suche,
     anzahl: {

@@ -162,7 +162,8 @@ export function ustIssues(kleinunternehmer: boolean, data: UstYear, year: number
     });
   }
   // Mit Vermerk hat das Finanzamt die Erklärung längst; Habens leere Daten sagen dazu nichts mehr
-  if (!vermerkt && ustErklaerungLeer(data.figures) && data.kz48Gesperrt.length === 0) {
+  // Als Kleinunternehmer keine Nullerklärung (#3540, § 19 Abs. 1 Satz 2 UStG); für Jahre vor 2024 steht oben ein eigener Fehler
+  if (!vermerkt && !kleinunternehmer && ustErklaerungLeer(data.figures) && data.kz48Gesperrt.length === 0) {
     issues.push({ tone: "fehler", text: "Keine Umsätze und keine Vorsteuer: eine Nullerklärung geht über das ELSTER-Portal." });
   }
   // Die Erklärung enthält alle Berichtigungen nach § 15a des Jahres, auch die schon in den Voranmeldungen (§ 18 Abs. 3 UStG)
@@ -175,7 +176,10 @@ export function ustIssues(kleinunternehmer: boolean, data: UstYear, year: number
   if (data.missingMonths.length > 0 && !kleinunternehmer && !vermerkt) {
     issues.push({
       tone: "hinweis",
-      text: `${data.missingMonths.length === 12 ? "Für keinen Monat gibt es" : `Für ${data.missingMonths.length} Monat${data.missingMonths.length === 1 ? "" : "e"} fehlt`} eine in Haben gesendete Voranmeldung. Als Vorauszahlungssoll zählen nur diese; Voranmeldungen aus einem anderen Programm fehlen darin.`,
+      text:
+        data.missingMonths.length === 12
+          ? "Im Vorauszahlungssoll fehlen Voranmeldungen, die du nicht mit Haben gesendet hast."
+          : `Im Vorauszahlungssoll ${data.missingMonths.length === 1 ? "fehlt 1 Monat, den" : `fehlen ${data.missingMonths.length} Monate, die`} du nicht mit Haben gesendet hast.`,
       link: "/umsatzsteuer",
       ...(data.lastFilingPeriod ? { zeitraum: data.lastFilingPeriod } : {}),
     });

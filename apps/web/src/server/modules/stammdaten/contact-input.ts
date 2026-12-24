@@ -4,9 +4,14 @@ import {
   MAX_EMAIL_RECIPIENTS,
   normalizeTelefon,
   personenkontoProblem,
+  KEINE_KONTAKT_VORGABE,
+  KEINE_KONTAKT_VORGABE_GRUND,
+  keineKontaktVorgabe,
+  section4ProvisionSchema,
   skontoProblem,
   skontoStufenSchema,
   splitEmails,
+  TAX_TREATMENT_KEYS,
   telefonProblem,
   VAT_TERRITORIES,
   type PersonenkontoRolle,
@@ -80,12 +85,16 @@ export const contactSchema = z.object({
   /** Unsere Lieferantennummer beim Kunden (#711), im XML Verkäuferkennung BT-29; fehlt = leer */
   unsereLieferantennummer: z.string().trim().max(40, "Unsere Lieferantennummer: höchstens 40 Zeichen").default(""),
   defaultFormat: z.enum(["zugferd", "xrechnung-cii", "xrechnung-ubl"]).nullable(),
+  /** Zahlungsziel neuer Rechnungen und Vorlagen (#2585) */
+  paymentTermDays: z
+    .optional(z.nullable(z.number().int("Zahlungsziel in ganzen Tagen").min(0, "Zahlungsziel: mindestens 0 Tage").max(120, "Zahlungsziel: höchstens 120 Tage")))
+    .describe("Zahlungsziel in Tagen (0 bis 120) für neue Rechnungen und Vorlagen an diesen Kunden; null: wie in den Firmendaten, fehlt: unverändert"),
   /**
    * Skonto für Rechnungen an diesen Kunden; null = Vorgabe aus den Firmendaten, leer = kein Skonto, fehlt = unverändert.
-   * Eine Frist länger als das Zahlungsziel der Rechnung entfällt dort (defaultSkonto).
+   * Eine Frist länger als das Zahlungsziel der Rechnung entfällt dort (zahlungsVorgabe).
    */
   skonto: z.optional(z.nullable(skontoStufenSchema)).superRefine((skonto, ctx) => {
-    // Ohne Zahlungsziel des Kunden: nur doppelte Fristen und die Reihenfolge der Sätze prüfen
+    // Gegen ein eigenes Zahlungsziel prüft assertSkontoImZiel (contacts.ts), auch gegen das gespeicherte; hier nur doppelte Fristen und die Reihenfolge der Sätze prüfen
     const problem = skonto ? skontoProblem(skonto, 120) : null;
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   }),
@@ -97,6 +106,12 @@ export const contactSchema = z.object({
   isCustomer: z.boolean().default(true),
   isSupplier: z.boolean().default(false),
   lieferantennummer: z.string().trim().max(40).default(""),
+  /** Sammelkontakt (#3442), nur für Kunden; fehlt = unverändert */
+  isSammelkontakt: z
+    .optional(z.boolean())
+    .describe(
+      "Sammelkontakt nur für Kunden: Rechnungen an Privatkunden ohne USt-IdNr., die ein Fremdsystem mit dieser contactId einliefert, gelten bei „Alle eindeutigen übernehmen“ als eindeutig; fehlt: unverändert",
+    ),
   /** DATEV-Personenkonten (#327); null = keins, fehlt = unverändert */
   debitorNr: personenkonto("debitor"),
   kreditorNr: personenkonto("kreditor"),
@@ -104,10 +119,25 @@ export const contactSchema = z.object({
   hourlyRateCents: z.optional(
     z.nullable(inCents(z.number().int("Stundensatz in ganzen Cent").min(0, "Stundensatz nicht negativ").max(100_000_00, "Stundensatz: höchstens 100.000 €"))),
   ),
+  /**
+   * Umsatzsteuer-Behandlung für neue Rechnungen, Angebote und Vorlagen (#2512); null = wie in den Einstellungen, fehlt =
+   * unverändert. Zur Kleinunternehmerregelung muss sie erst beim Entwurf passen (kontaktSteuerVorgabe); was nur einen
+   * einzelnen Vorgang betrifft, lehnt sie ab wie die Auswahl am Kontakt (KEINE_KONTAKT_VORGABE).
+   */
+  // exclude statt refine: So fehlt der Wert auch in der Liste der OpenAPI, und ein Tippfehler bekommt die übliche Meldung
+  taxTreatment: z.optional(
+    z.nullable(
+      z.enum(TAX_TREATMENT_KEYS).exclude(KEINE_KONTAKT_VORGABE, { error: (iss) => (keineKontaktVorgabe(iss.input) ? KEINE_KONTAKT_VORGABE_GRUND : undefined) }),
+    ),
+  ),
+  /** Vorschrift nach § 4 UStG zu „steuerfrei“ (#2512); bei anderen Behandlungen gespeichert als null */
+  taxExemption: z.optional(z.nullable(section4ProvisionSchema)),
   /** Bankverbindung für neue Rechnungen und Angebote (#1887); null = Standard, fehlt = unverändert */
   bankverbindungId: z.optional(z.nullable(z.uuid())),
   /** Alle Kontaktwege mit Zweck (#912); fehlt = aus email und telefon, sonst gilt die Liste */
   kommunikation: z.optional(kommunikationSchema),
+  /** Namen der Tags (#2377); fehlende entstehen, Groß- und Kleinschreibung zählt nicht; fehlt = unverändert */
+  tags: z.optional(z.array(z.string().max(200)).max(100, "Höchstens 100 Tags")).describe("Namen der Tags; fehlende werden angelegt, fehlt: unverändert"),
 });
 
 export type ContactInput = z.input<typeof contactSchema>;

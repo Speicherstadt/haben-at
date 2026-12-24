@@ -205,7 +205,7 @@ export async function neuenLieferantenOeffnen(page: Page, text?: string): Promis
 
 /**
  * Klappt „Steuer und Währung“ am Beleg (USt-IdNr., Währung, Vorsteueranteil; ein Abschnitt im Accordion unter den
- * Positionen) oder „Weitere Angaben“ am Kontakt (DATEV-Konten, Skonto, …) auf, wenn sie zu sind
+ * Positionen) oder „Weitere Angaben“ am Kontakt (DATEV-Konten, Zahlungsziel, Skonto, …) auf, wenn sie zu sind
  */
 export async function weitereAngabenOeffnen(page: Page): Promise<void> {
   const bereich = page.locator("details.weitere-angaben, details:has(> summary > #steuer-und-waehrung)");
@@ -222,6 +222,19 @@ export async function fristenOeffnen(page: Page): Promise<void> {
   // Nur die eigene Zeile: Die Dauerfristverlängerung darin hat ohne ERiC ihr eigenes „Über ERiC senden“ (#2114)
   if (!(await bereich.evaluate((el) => (el as HTMLDetailsElement).open))) await bereich.locator(":scope > summary").click();
   await aufgeklappt(bereich);
+}
+
+/** Klappt auf der Seite Fristen alle Serien und gekürzten Abschnitte der offenen Fristen auf, damit jede Frist eine eigene Zeile hat */
+export async function alleFristenZeigen(page: Page): Promise<void> {
+  await warteAufHydrierung(page);
+  // Erst „n weitere“, dahinter können Serien stehen; jeder Klick nimmt den Knopf aus der Auswahl
+  for (const art of [".trimmed-more", ".fristen-serie"]) {
+    const zu = page.locator(`.fristen-card ${art}[aria-expanded="false"]`);
+    for (let n = await zu.count(); n > 0; n--) {
+      await zu.first().click();
+      await expect(zu).toHaveCount(n - 1);
+    }
+  }
 }
 
 /** Über die Schnellsuche (Strg+K) zum Treffer, ohne Neuladen: der Wechsel zwischen zwei Einträgen derselben Art, ohne dass der Browser die Seite neu lädt */
@@ -325,9 +338,10 @@ const HANDY_BREITE = { width: 390, height: 844 };
 /** Die Farben außer Wald hell, als „Farbe“ oder „Farbe:dunkel“ wie in barrierefreiheit.spec.ts */
 const THEMES = ["ozean", "pflaume", "graphit", "wald:dunkel", "ozean:dunkel", "pflaume:dunkel", "graphit:dunkel"];
 
-export async function axeVerstoesse(page: Page, rules?: string[]): Promise<string[]> {
+export async function axeVerstoesse(page: Page, rules?: string[], bereich?: string): Promise<string[]> {
   const builder = new AxeBuilder({ page }).withTags(WCAG);
   if (rules) builder.withRules(rules);
+  if (bereich) builder.include(bereich);
   const { violations } = await builder.analyze();
   return violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${v.help} → ${n.target.join(" ")}`));
 }

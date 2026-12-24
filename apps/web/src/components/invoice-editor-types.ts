@@ -6,6 +6,7 @@ import type {
   Bundesland,
   KleinunternehmerStand,
   PriceMode,
+  Section4Provision,
   SkontoStufe,
   TaxTreatment,
   OutgoingTaxDetails,
@@ -39,6 +40,8 @@ export interface ContactOption {
   defaultFormat: DraftInput["format"] | null;
   leitwegId: string;
   language: "de" | "en";
+  /** Eigenes Zahlungsziel des Kunden (#2585); fehlt oder null = Vorgabe aus den Firmendaten */
+  paymentTermDays?: number | null;
   /** Eigenes Skonto des Kunden; null = Vorgabe aus den Firmendaten */
   skonto: SkontoStufe[] | null;
   /** Nur Kunden stehen zur Auswahl; ein schon gewählter Kontakt bleibt sichtbar */
@@ -49,6 +52,9 @@ export interface ContactOption {
   lieferanschriften?: Lieferanschrift[];
   /** Bankverbindung für Belege an diesen Kunden (#1887); null = Standard */
   bankverbindungId?: string | null;
+  /** Umsatzsteuer für neue Entwürfe an diesen Kunden (#2512); null = wie in den Firmendaten */
+  taxTreatment?: TaxTreatment | null;
+  taxExemption?: Section4Provision | null;
   /** Zuletzt an einer Rechnung oder einem Angebot (ISO-Zeitpunkt), für „Zuletzt verwendet“; null = nie */
   lastUsed?: string | null;
 }
@@ -139,6 +145,8 @@ type EditorKontext = {
   tageskurs: boolean;
   /** Skonto aus den Firmendaten, wenn der gewählte Kunde kein eigenes hat */
   companySkonto: SkontoStufe[];
+  /** Zahlungsziel für Kunden ohne eigenes (#2585) */
+  companyPaymentTermDays: number;
   /** Vorlagen für den Zahlungsplan im Angebot, aus den Einstellungen */
   planTemplates: PlanTemplate[];
   /** Gültige Lastschriftmandate aller Kunden (#445), für die Zahlungsart der Rechnung */

@@ -14,6 +14,7 @@ vi.mock("../../../server/functions/dauerbelege.ts", () => ({
   saveDauerbeleg: {},
 }));
 vi.mock("../../../server/functions/contacts.ts", () => ({ getContactDetail: vi.fn(), saveContact: vi.fn() }));
+vi.mock("../../../server/functions/company.ts", () => ({ getKontaktVorgaben: vi.fn() }));
 vi.mock("../../../server/functions/bankverbindungen.ts", () => ({ getBankverbindungAuswahl: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: () => async () => ({ id: "vorlage-1" }) }));
 vi.mock("@tanstack/react-router", () => ({
@@ -67,6 +68,7 @@ describe("Dauerbeleg-Formular aus einem Beleg vorbelegen (#3298)", () => {
         note: "",
         recurrence: "P1M",
         nextDate: "2027-01-01",
+        anchorDay: 1,
         startDate: "2027-01-01",
         endDate: null,
         dueDays: 0,

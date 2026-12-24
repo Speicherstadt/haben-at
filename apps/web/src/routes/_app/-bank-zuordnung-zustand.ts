@@ -33,7 +33,7 @@ import {
 } from "./-bank-daten.ts";
 import { useZuordnungsAufrufe } from "./-bank-zuordnung-aufrufe.ts";
 import { reassignmentError, reassignmentId } from "./-bank-wiederzuordnung.tsx";
-import { sichtbareKostenwahl, type BankKostenwahl } from "./-bank-kostenstellen.tsx";
+import { gelernteKostenwahl, sichtbareKostenwahl, type BankKostenwahl } from "./-bank-kostenstellen.tsx";
 
 /*
  * Zustand und Abläufe der Zuordnung eines Bankumsatzes (AllocationPanel in -bank-zuordnung.tsx): was gewählt ist, was
@@ -60,22 +60,22 @@ function useAusfuehren(nextOpenId: string | undefined) {
   const router = useRouter();
   const navigate = useNavigate({ from: "/bank" });
   const action = useAction();
-  const run = (work: () => Promise<unknown>) =>
-    action.run(async () => {
-      await work();
-      await router.invalidate();
-    });
   const runAndAdvance = (work: () => Promise<unknown>, completes: boolean) =>
     action.run(async () => {
       await work();
       if (completes && nextOpenId) await navigate({ search: (prev) => ({ ...prev, umsatz: nextOpenId }), replace: true });
-      else await router.invalidate();
+      // Der Wechsel allein lädt die Liste nicht neu (bank.tsx, loaderDeps); nach der Buchung braucht sie den neuen Stand
+      await router.invalidate();
     });
+  const run = (work: () => Promise<unknown>) => runAndAdvance(work, false);
   return { busy: action.busy, notice: action.notice, run, runAndAdvance };
 }
 
 /** Was gewählt ist: Art der Zuordnung, Rechnung oder Beleg, Buchungsart mit ihren Angaben und Betrag */
-function useWahl(detail: Detail, { directKinds, steuerOptionen, darlehenOptionen, kategorieOptionen, ueberzahlungOptionen, kostenVorgabe }: Optionen) {
+function useWahl(
+  detail: Detail,
+  { directKinds, steuerOptionen, darlehenOptionen, kategorieOptionen, ueberzahlungOptionen, kostenVorgabe, kostenstellen }: Optionen,
+) {
   const { transaction: tx, suggestions, candidates, direct } = detail;
   const best = suggestions[0];
   // Ein Rechnungstreffer geht vor; sonst beginnt die Rechnungsauswahl, auch ohne offene Posten. Direktbuchungen sind eine bewusste Wahl.
@@ -98,7 +98,7 @@ function useWahl(detail: Detail, { directKinds, steuerOptionen, darlehenOptionen
       : kategorieWahlFuer(kategorieOptionen, tx.amount);
   });
   const [amount, setAmount] = useState(formatDecimal(Math.abs(best?.amount ?? tx.open)));
-  const [kostenwahl, setKostenwahl] = useState<BankKostenwahl>({});
+  const [kostenwahl, setKostenwahl] = useState<BankKostenwahl>(() => gelernteKostenwahl(direct?.kost1Ids, kostenstellen));
   const parsedAmount = parseEuro(amount);
   const signedAmount = parsedAmount === null ? null : Math.sign(tx.amount) * Math.abs(parsedAmount);
   const selectedCandidate = candidates.find((c) => `${c.type}:${c.id}` === candidate);

@@ -1,18 +1,19 @@
 import { filePickerPruefen } from "./dateiauswahl.ts";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { bestaetigen, faktenZeigen, ueberSchnellsuche } from "./einrichtung.ts";
+import { alleFristenZeigen, bestaetigen, faktenZeigen, ueberSchnellsuche } from "./einrichtung.ts";
 import { currentDay } from "./daten.ts";
 import { anzahlungsbilanzPruefen } from "./anzahlung-bilanz.ts";
 import { ericSenden } from "./elster-senden.ts";
 import { gehe, warteAufSeite } from "./warten.ts";
 import { pickOption } from "./pick-option.ts";
 import { abzugEinspielen } from "./abzug.ts";
+import { wegWaehlen } from "./bank-panel.ts";
 import type { Durchlauf } from "./durchlaeufe.ts";
 import { durchlaufSeite } from "./einrichtung.ts";
 
 /**
- * Abschnitt von gmbh (#1742) mit eigenem Server und eigener Datenbank, parallel zu gmbh-buchhaltung: Sphären, Lohn des
+ * Abschnitt von gmbh (#1742) mit eigenem Server und eigener Datenbank, parallel zu gmbh-geschaeftsbrief und gmbh-abschluss: Sphären, Lohn des
  * Gesellschafter-Geschäftsführers, Lohnsteuerbescheinigung, Minijob mit SV-Meldeportal, Stammdaten der Mitarbeiter und
  * die Anzahlungsbilanz. Beginnt mit dem Abzug nach der Einrichtung als GmbH mit SKR04 in gmbh.spec.ts (e2e/abzug.ts).
  */
@@ -66,11 +67,50 @@ test("Sphären an KOST1 erfassen, auswerten und wieder ausschalten (#497)", asyn
   await neu.getByRole("button", { name: "Kostenstelle anlegen" }).click();
   await expect(karte.getByText("KOST1 · 9")).toBeVisible();
 
+  // Die Auswahllisten nennen die Sphäre unter dem Namen (#3325), das geschlossene Feld nicht
+  await go("/anlagen/neu");
+  const kost1 = page.getByRole("combobox", { name: "Kostenstelle", exact: true });
+  await kost1.click();
+  const eintrag = page.getByRole("option", { name: "KULTUR Kulturverein", exact: true });
+  await expect(eintrag).toHaveAccessibleDescription("Ideeller Bereich");
+  await eintrag.click();
+  await expect(kost1).toHaveText("KULTUR Kulturverein");
+
+  // Bareinnahme ohne Rechnung (#3770): ohne KOST1 abgelehnt, mit KOST1 in der Sphäre gebucht
+  await go("/kasse");
+  const kasse = page.getByRole("form", { name: "Kassenbuchung eintragen" });
+  await pickOption(kasse.getByRole("combobox", { name: "Art" }), "Bareinnahme ohne Rechnung");
+  await kasse.getByLabel("Betrag (€)").fill("180,00");
+  await kasse.getByLabel("Umsatzsteuer").selectOption("steuerfrei:0");
+  await kasse.getByLabel("Notiz").fill("Sommerfest");
+  await kasse.getByRole("button", { name: "Buchen" }).click();
+  const kasseKost1 = kasse.getByRole("combobox", { name: "KOST1" });
+  // Die Pflicht steht am Feld: Meldung, Fokus und Angabe für Screenreader
+  await expect(kasse.getByText("KOST1 fehlt.", { exact: true })).toBeVisible();
+  await expect(kasseKost1).toBeFocused();
+  await expect(kasseKost1).toHaveAttribute("aria-required", "true");
+  await expect(kasseKost1).toHaveAccessibleDescription(/KOST1 fehlt\. Pflicht, weil Sphären eingeschaltet sind\./);
+  expect(await axe(), "/kasse mit fehlender KOST1").toEqual([]);
+  await pickOption(kasseKost1, "KULTUR Kulturverein");
+  await expect(kasse.getByText("KOST1 fehlt.", { exact: true })).toHaveCount(0);
+  await expect(kasse.getByRole("combobox", { name: "KOST2" })).toHaveCount(0);
+  expect(await axe(), "/kasse mit KOST1").toEqual([]);
+  await kasse.getByRole("button", { name: "Buchen" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "gebucht: Bareinnahme über 180,00 €" })).toBeVisible();
+  await expect(kasseKost1).toHaveText("Ohne Kostenstelle");
+
   await go("/auswertungen");
   await page.getByRole("link", { name: "Sphären", exact: true }).click();
   await page.getByRole("link", { name: "Ideeller Bereich", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Buchungen · Ideeller Bereich" })).toBeVisible();
+  await expect(page.getByText(/^Sommerfest/)).toBeVisible();
   const adresse = page.url();
+
+  // Zurück auf 0,00 €, damit die folgenden Abschnitte ohne diese Einnahme rechnen
+  await go("/kasse");
+  await page.getByRole("button", { name: /^Nr\. \d+ stornieren$/ }).click();
+  await bestaetigen(page, "Stornieren");
+  await expect(page.getByRole("status").filter({ hasText: "Storniert mit Nr." })).toBeVisible();
 
   await go("/einstellungen?bereich=konten");
   await karte.getByRole("button", { name: "Kostenstelle KOST1 KULTUR archivieren" }).click();
@@ -190,7 +230,7 @@ test("Lohn: Gesellschafter-Geschäftsführer anlegen, im laufenden Monat abrechn
   await expect(page.getByRole("region", { name: "Verlauf" }).locator(".verlauf-zeile", { hasText: "Prüfung" })).toContainText("OK");
   expect(await axe(), "/lohn/anmeldung").toEqual([]);
   await go("/fristen");
-  for (const alle of await page.getByRole("button", { name: /^Alle \d+ zeigen$/ }).all()) await alle.click();
+  await alleFristenZeigen(page);
   await expect(page.getByText(`Lohnsteuer-Anmeldung ${lohnMonatsname} ${lohnJahr}`, { exact: true }).first()).toBeVisible();
 
   // Buchung am Monatsende (SKR04): Geschäftsführergehalt an Verbindlichkeiten aus Lohn und Gehalt bzw. Lohn- und Kirchensteuer
@@ -224,7 +264,7 @@ test("Lohn: Gesellschafter-Geschäftsführer anlegen, im laufenden Monat abrechn
     .click();
   await warteAufSeite(page);
   await expect(page.getByRole("heading", { name: "Erika Gesellschafter" })).toBeVisible();
-  await page.getByRole("button", { name: "Direkt buchen" }).click();
+  await wegWaehlen(page.getByRole("complementary", { name: "Zuordnung" }), "Direkt buchen");
   await page.getByLabel("Buchen als").selectOption({ label: "Lohn/Gehalt an Mitarbeiter" });
   expect(await axe(), "/bank Lohnzahlung").toEqual([]);
   await page.getByRole("button", { name: "Buchen", exact: true }).click();
@@ -346,6 +386,7 @@ test("Lohnsteuerbescheinigung: Austritt im Vormonat, Werte, Entwurf und Ausdruck
 
   // Frist bis Ende Februar des Folgejahres, offen wegen Erikas Entwurf
   await go("/fristen");
+  await alleFristenZeigen(page);
   await expect(page.getByText(`Lohnsteuerbescheinigungen ${lohnJahr}`)).toBeVisible();
   expect(await axe(), "/fristen mit Lohnsteuerbescheinigung").toEqual([]);
 
@@ -446,6 +487,7 @@ test("SV-Meldeportal: Minijob abrechnen, Beitragsnachweis und Anmeldung abtippen
 
   // Fristen: die Anmeldung ist offen, der Beitragsnachweis erledigt
   await go("/fristen");
+  await alleFristenZeigen(page);
   await expect(page.getByRole("row", { name: new RegExp(`Anmeldung Mia Aushilfe \\(Beginn 01\\.${mm}\\.${lohnJahr}\\)`) })).toBeVisible();
   // „Erledigt“ ist eine Zeile eines Accordions (#355), die Zahl steht als Auskunft dahinter
   await page.locator("summary", { hasText: "Erledigt" }).click();
