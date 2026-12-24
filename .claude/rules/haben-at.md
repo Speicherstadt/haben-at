@@ -75,6 +75,7 @@ Die Oberfläche bleibt so weit wie möglich in `apps/web` von Haben – kein eig
 ## Issues, Pull Requests, Skills
 
 - Österreichisches (UVA, EKR, ebInterface, GISA, Kleinunternehmer nach österreichischem UStG …): Issue und Pull Request in `Speicherstadt/haben-at`. Nahtstelle oder Fehler im gemeinsamen Teil: in `Speicherstadt/haben`.
+- Jeden Pull Request als Merge-Commit mergen; Squash und Rebase sind im Repository abgeschaltet, damit der [Merge von Haben](#merge-von-haben) nicht aus Versehen per Squash läuft. Wo Skills und Doku aus Haben „Squash“ verlangen, gilt hier: `gh api -X PUT repos/Speicherstadt/haben-at/pulls/<nr>/merge -f merge_method=merge -f sha=<voller Head-SHA>`, dazu `commit_title` mit dem Titel samt `(#<nr>)` und `commit_message` mit der Beschreibung.
 - Keine Releases und keine Container-Images, bis Haben AT für die echte Buchhaltung taugt.
 - Die Skills von Haben gelten hier mit `Speicherstadt/haben-at` als Repository, außer `release` (siehe oben), `board-pflegen` (siehe nächster Punkt) und `jahreswerte` (deutsche Werte kommen mit dem Merge, österreichische gehören in die AT-Pakete).
 - Das Board von Haben AT ist das [Project „Roadmap Haben AT“](https://github.com/orgs/Speicherstadt/projects/7), Nummer 7. Das Board von Haben (Nummer 3) nie von hier aus ändern. Wo Skills, Doku und Vorlagen aus Haben Project 3 oder „Roadmap“ nennen, gilt hier Nummer 7. Für `board-pflegen` heißt das:
