@@ -3,6 +3,11 @@
 /* Konten als Kacheln in einer Zeile, gleich breit, bei vielen seitlich rollbar mit der schmalen Leiste; der Rand innen lässt Platz für den Fokusring */
 .konten-kacheln { display: flex; gap: 8px; overflow-x: auto; margin: -4px; padding: 4px; scroll-padding: 4px; }
 .konto-kachel { position: relative; flex: 1 0 184px; max-width: 280px; box-sizing: border-box; display: flex; flex-direction: column; padding: 12px; border: var(--card-border); border-radius: var(--control-radius); background: var(--surface); color: var(--ink); text-decoration: none; transition: background var(--fade); }
+/* Als Knopf (Anlage EÜR je Betrieb auf der Jahreserklärung): Schrift und Ausrichtung wie beim Link */
+button.konto-kachel { font: inherit; text-align: left; cursor: pointer; }
+/* Die Betriebe sind alle zu sehen, nicht seitlich zu rollen: sie brechen um, am Handy stehen sie untereinander */
+.betriebe-liste { flex-wrap: wrap; overflow: visible; }
+@media (max-width: 520px) { .betriebe-liste { flex-direction: column; flex-wrap: nowrap; } .betriebe-liste > .konto-kachel { flex: none; max-width: none; min-width: 0; } .betriebe-liste .ellipsis { min-width: 0; } }
 .konto-kachel:hover { background: var(--hover); color: var(--ink); }
 .konto-kachel:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* Gewählt: Fläche und Rand in Akzent */
@@ -111,6 +116,10 @@
 .tx-panel .split-btn { display: flex; margin-top: 4px; }
 .tx-panel .split-btn > .btn:first-child { flex: 1; }
 .tx-aktion { display: flex; flex-direction: column; }
+/* Lädt das Panel die Details des nächsten Umsatzes (DESIGN.md, Gesperrte Knöpfe), verblassen die Knöpfe erst nach einem Moment, sonst
+   flackern sie bei jedem Wechsel. Mit weniger Bewegung ebenso spät, aber in einem Schritt; styles.css schaltet dort alle Übergänge ab */
+.tx-panel > [aria-busy="true"] .btn:disabled { transition: opacity var(--fade) 0.3s; }
+@media (prefers-reduced-motion: reduce) { .tx-panel > [aria-busy="true"] .btn:disabled { transition: opacity 0s 0.3s !important; } }
 
 /* Schmal nimmt mit gewähltem Zeitraum die Suche die erste Zeile, Filter und Zeitraum teilen sich die zweite; ein langer rückt in die dritte */
 @container (max-width: 480px) {

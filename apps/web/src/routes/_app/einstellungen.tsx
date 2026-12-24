@@ -22,10 +22,6 @@ import { IntegrityCard } from "../../components/IntegrityCard.tsx";
 import { DatabaseAccessCard } from "../../components/DatabaseAccessCard.tsx";
 import { LatestVersionCard } from "../../components/LatestVersionCard.tsx";
 import { ProcedureDocCard } from "../../components/ProcedureDocCard.tsx";
-import { AccentColorCard } from "../../components/AccentColorCard.tsx";
-import { LetterheadBackgroundCard, LetterheadOptionsCard } from "../../components/GestaltungCards.tsx";
-import { LayoutsCard } from "../../components/LayoutsCard.tsx";
-import { FooterCard } from "../../components/FooterCard.tsx";
 import { CustomerNumberCard } from "../../components/CustomerNumberCard.tsx";
 import { NumberFormatCard } from "../../components/NumberFormatCard.tsx";
 import { NumberingCard } from "../../components/NumberingCard.tsx";
@@ -79,6 +75,7 @@ import { CertificateForm, EricCard } from "./-einstellungen-elster.tsx";
 import { ElsterMeldungenCard } from "../../components/ElsterMeldungenCard.tsx";
 import { ladeVerbindungen, VerbindungenBereich, verbindungenStyles, type VerbindungenSuche } from "./-verbindungen-bereich.tsx";
 import { loadGestaltung } from "./-einstellungen-gestaltung.ts";
+import { GestaltungBereich } from "./-einstellungen-gestaltung-bereich.tsx";
 
 /** Bereich Bank: Zugang der Installation zu Enable Banking und FinTS, die Verbindungen der Konten (#2910) nur, wenn er offen ist */
 async function loadBankConnections(bank: boolean, filter: VerbindungenSuche) {
@@ -101,6 +98,8 @@ export const Route = createFileRoute("/_app/einstellungen")({
     von: search.von,
     bis: search.bis,
     umzug: search.bereich === "import",
+    // Markenprofil der Beleggestaltung (#245)
+    profil: search.bereich === "gestaltung" ? search.profil : undefined,
   }),
   loader: async ({ deps }) => {
     const [
@@ -135,7 +134,7 @@ export const Route = createFileRoute("/_app/einstellungen")({
       getNumbering(),
       getEricStatus(),
       getMailSettings(),
-      loadGestaltung(),
+      loadGestaltung(deps.profil),
       getInbox(),
       getExportArea(),
       getChainHead(),
@@ -190,9 +189,13 @@ export const Route = createFileRoute("/_app/einstellungen")({
     links: [reportStyles, archiveStyles, ...verbindungenStyles].map((href) => ({ rel: "stylesheet", href })),
   }),
   // feld: In dieses Feld der Firmendaten geht der Fokus beim Laden, etwa vom Hinweis „In den Firmendaten fehlen …“
-  validateSearch: (search: Record<string, unknown>): { bereich?: SettingsArea; feld?: CompanyField; stichtag?: string } & VerbindungenSuche => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { bereich?: SettingsArea; feld?: CompanyField; betrieb?: string; stichtag?: string; profil?: string } & VerbindungenSuche => ({
     ...(search.bereich === "zugaenge" || SETTINGS_AREAS.some((a) => a.id === search.bereich) ? { bereich: search.bereich as SettingsArea } : {}),
     ...(typeof search.feld === "string" && Object.hasOwn(COMPANY_FIELD_LABEL, search.feld) ? { feld: search.feld as CompanyField } : {}),
+    // Betrieb, den die Betriebe-Karte zum Bearbeiten öffnet, etwa vom Hinweis zu seinem Namen auf der Jahreserklärung (#484)
+    ...(typeof search.betrieb === "string" && /^[0-9a-f-]{36}$/i.test(search.betrieb) ? { betrieb: search.betrieb } : {}),
     // Stichtag der offenen Posten aus früheren Links auf den Umzug; beforeLoad leitet auf /einstellungen/umzug weiter
     ...(search.bereich === "import" && typeof search.stichtag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.stichtag) ? { stichtag: search.stichtag } : {}),
     // Rückleitung der Bank in die Verbindungen (#2168)
@@ -206,6 +209,8 @@ export const Route = createFileRoute("/_app/einstellungen")({
       : {}),
     ...(isoDatum.safeParse(search.von).success ? { von: search.von as string } : {}),
     ...(isoDatum.safeParse(search.bis).success ? { bis: search.bis as string } : {}),
+    // Markenprofil, dessen Gestaltung der Bereich zeigt (#245); fehlt = Standardprofil
+    ...(search.bereich === "gestaltung" && typeof search.profil === "string" && /^[0-9a-f-]{36}$/i.test(search.profil) ? { profil: search.profil } : {}),
   }),
   component: SettingsPage,
 });
@@ -229,14 +234,10 @@ function SettingsPage() {
     company,
     numbering,
     logo,
-    background,
-    design,
-    layouts,
-    layoutHints,
-    fonts,
     mail,
     inbox,
-    exportYears,
+    archivJahre,
+    datevJahre,
     datev,
     chainHead,
     appVersions,
@@ -255,7 +256,6 @@ function SettingsPage() {
     units,
     bankverbindungen,
     webhooks,
-    footerPreview,
     ablage,
     neueInstanz,
     migration,
@@ -302,15 +302,7 @@ function SettingsPage() {
             </>
           )}
           {bereich === "belegtexte" && <BelegtexteCard texte={company.belegtexte} />}
-          {bereich === "gestaltung" && (
-            <>
-              <LetterheadOptionsCard design={design} logo={logo?.sha256 ?? null} hints={layoutHints} />
-              <LetterheadBackgroundCard design={design} background={background?.sha256 ?? null} hints={layoutHints} />
-              <AccentColorCard color={design.accent} fromLayout={design.accentFromLayout} hint={layoutHints.accent} />
-              <FooterCard design={design} seller={company} preview={footerPreview} hints={layoutHints} hidden={design.footerHidden && background !== null} />
-              <LayoutsCard design={design} layouts={layouts} fonts={fonts} logo={logo?.sha256 ?? null} background={background?.sha256 ?? null} />
-            </>
-          )}
+          {bereich === "gestaltung" && <GestaltungBereich />}
           {bereich === "elster" && (
             <>
               <ElsterMeldungenCard />
@@ -350,7 +342,9 @@ function SettingsPage() {
               {extraction.provider !== null && <ExtractionLimitsCard limits={extraction.limits} />}
             </>
           )}
-          {bereich === "konten" && <KontenBereich ownAccounts={ownAccounts} costCenters={costCenters} betriebe={betriebe} company={company} />}
+          {bereich === "konten" && (
+            <KontenBereich ownAccounts={ownAccounts} costCenters={costCenters} betriebe={betriebe} company={company} betriebId={search.betrieb} />
+          )}
           {bereich === "stammdaten" && <StammdatenBereich tags={tags} units={units} />}
           {bereich === "seiten" && <EigeneSeitenCard pages={eigeneSeiten} />}
           {bereich === "waehrung" && (
@@ -363,9 +357,9 @@ function SettingsPage() {
           {bereich === "export" && (
             <>
               <SettingsImportCard neueInstanz={neueInstanz} />
-              <ExportCard years={exportYears} />
+              <ExportCard years={archivJahre} />
               <SettingsExportCard />
-              <DatevCard years={exportYears} numbers={datev} />
+              <DatevCard years={datevJahre} numbers={datev} />
               <ArchiveTargetCard data={ablage} />
               {/* Bis #2116 stand das hier; ältere Prüfwert-Mails verlinken weiter ?bereich=export */}
               <p className="small muted" style={{ margin: 0 }}>
