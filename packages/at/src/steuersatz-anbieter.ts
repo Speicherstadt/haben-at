@@ -40,7 +40,7 @@ export const steuersatzAnbieterAT = {
   bestaetigung: false,
   /** Alle Sätze der Tabelle, dazu höchstens ein anderer ohne Vorsteuer */
   hoechstensSaetze: TABELLENSAETZE.length + 1,
-  merkmal: "Keine Vorsteuer in Haben AT",
+  merkmal: "Keine Vorsteuer",
   nochNichtAbziehbar: "Haben AT kennt den Satz nicht",
   vorgaben,
   vomBeleg: (date: string): BasisPoints[] => vorgaben(date).map((satz) => satz.rate),
