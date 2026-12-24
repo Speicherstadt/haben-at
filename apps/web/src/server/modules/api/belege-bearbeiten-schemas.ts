@@ -11,6 +11,7 @@ import {
   inCents,
 } from "@haben/core";
 import { z } from "zod";
+import { steuersaetze } from "../../../lib/steuersaetze.ts";
 import { documentSchema } from "./belege-schemas.ts";
 import { CENTS, isoDate, requestSchemas, responseSchemas } from "./schemas.ts";
 
@@ -137,7 +138,7 @@ export const documentPatchSchema = z
       ),
     amounts: z
       .array(satzangabe)
-      .max(4)
+      .max(steuersaetze.hoechstensSaetze)
       .refine((rows) => new Set(rows.map((r) => r.taxRate)).size === rows.length, "Jeder Steuersatz nur einmal")
       .optional()
       .describe("Je Satz der Positionen die Steuer laut Rechnung und der abziehbare Anteil"),

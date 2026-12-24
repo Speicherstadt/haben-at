@@ -1,4 +1,5 @@
-import { formatDecimal, formatEuro, formatTaxRate, isCustomRate, parsePercent, parseTaxRate, type BasisPoints, type Cents } from "@haben/core";
+import { formatDecimal, formatEuro, formatTaxRate, parsePercent, parseTaxRate, type BasisPoints, type Cents } from "@haben/core";
+import { isCustomRate, steuersaetze } from "../../../lib/steuersaetze.ts";
 
 /*
  * Ausgelesene Steuersätze (#2805): vom Dezimaltext der KI in Basispunkte, dazu die Hinweise am Beleg, die für die KI-Auslesung
@@ -83,6 +84,8 @@ export function eigenerSatzHinweis(rates: readonly BasisPoints[], date: string, 
   if (eigene.length === 0) return null;
   const saetze = eigene.map(formatTaxRate);
   if (currency !== "EUR") return `${saetze.join(" und ")}: Ausländische Umsatzsteuer ist keine Vorsteuer. ${bruttoNull(saetze)}`;
+  const fremd = steuersaetze.fremdText(eigene, date);
+  if (fremd !== null) return steuersaetze.vorgaben(date).length === 0 ? fremd : `${fremd}: ${bruttoNull(saetze)}`;
   const bestaetigen =
     eigene.length > 1
       ? "Haben bucht höchstens einen eigenen Satz je Beleg"

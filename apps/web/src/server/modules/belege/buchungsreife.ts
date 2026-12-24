@@ -6,12 +6,11 @@ import {
   wirksameAnteile,
   ELEKTRO_NUR_EINZELUNTERNEHMEN,
   einzigeKontierung,
-  customRateProblem,
   elektroAvailable,
-  isCustomRate,
   VOLLER_ABZUG,
   assetDateIssue,
   assetIssues,
+  wertgrenzenIssues,
   datumDeutsch,
   LETZTES_ANLAGEDATUM,
   maxDegressiveRate,
@@ -29,6 +28,7 @@ import {
   type Cents,
   type Rechtsform,
 } from "@haben/core";
+import { isCustomRate, steuersaetze } from "../../../lib/steuersaetze.ts";
 import type { Tx } from "../../db/index.ts";
 import { periodReported } from "../buchhaltung/index.ts";
 import { documentOwnAccountProblems } from "../eigene-konten/index.ts";
@@ -211,11 +211,16 @@ export function bookingIssueList(
     currency: doc.currency,
     category,
   };
-  const rateProblem = customRateProblem(rateCheck);
+  const rateProblem = steuersaetze.problem(rateCheck);
   // Am Haken § 24 steht nur die Bitte um Bestätigung: Mit Haken wäre sie weg. Andere Gründe (Einfuhrumsatzsteuer,
   // Fremdwährung, zwei eigene Sätze) bleiben auch mit Haken und liegen am Satz der Positionen
-  const onlyConfirmation = customRateProblem({ ...rateCheck, averageTaxRateApplies: true }) === null;
+  const onlyConfirmation = steuersaetze.problem({ ...rateCheck, averageTaxRateApplies: true }) === null;
   if (rateProblem) amFeld(onlyConfirmation ? "averageTaxRateApplies" : "positions", rateProblem.replace(/\.$/, ""));
+  const mehrereSaetze = steuersaetze.mehrereSaetze(
+    amounts.map((a) => a.taxRate),
+    amounts.some((a) => a.taxRate > 0 && anteil(a.taxRate) > 0),
+  );
+  if (mehrereSaetze) amFeld("positions", mehrereSaetze);
   if (!doc.supplierName) amFeld("supplierName", "Lieferant fehlt");
   if (!doc.documentDate) amFeld("documentDate", "Belegdatum fehlt");
   // „Bezahlt am“ (#3625): nur bei privat bezahlt, nie vor dem Belegdatum und nicht in der Zukunft; ein Entwurf verstößt nicht dagegen (Schema)
@@ -281,7 +286,7 @@ function anlagenIssues(doc: Document, positionen: readonly Belegposition[], bele
   return anlagen.flatMap(({ asset, positionen: eigene }) => {
     // Eine Abrechnung über einen Zeitraum bucht die Differenz, nicht ihre Positionen (#3005)
     const net = doc.abrechnung ? belegNetto : eigene.reduce((s, p) => s + p.net, 0);
-    const issues = assetIssues(documentScheduleAsset(asset, tag, net));
+    const issues = [...assetIssues(documentScheduleAsset(asset, tag, net)), ...wertgrenzenIssues(asset.method, net)];
     return doc.furtherAssets?.length ? issues.map((issue) => `„${asset.name}“: ${issue}`) : issues;
   });
 }

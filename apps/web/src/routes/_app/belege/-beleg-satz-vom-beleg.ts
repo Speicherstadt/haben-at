@@ -48,8 +48,8 @@ export const ohnePosition = (zusatz: readonly BasisPoints[], saetzeDerPositionen
 ];
 
 /** Der erste Satz, der noch keine Zeile hat; null, wenn alle da sind */
-export function naechsterSatz(gezeigt: readonly BasisPoints[]): BasisPoints | null {
-  return SAETZE_VOM_BELEG.find((satz) => !gezeigt.includes(satz)) ?? null;
+export function naechsterSatz(gezeigt: readonly BasisPoints[], saetze: readonly BasisPoints[] = SAETZE_VOM_BELEG): BasisPoints | null {
+  return saetze.find((satz) => !gezeigt.includes(satz)) ?? null;
 }
 
 /** Ein gelesener Satz fällt beim Speichern aus der Auslesung; ein angelegter geht einfach weg */

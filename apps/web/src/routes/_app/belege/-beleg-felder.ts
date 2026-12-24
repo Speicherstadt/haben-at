@@ -2,6 +2,7 @@ import { formatDecimal, formatExchangeRate, istTabellenkurs, taxOf, type BasisPo
 import { useRef, useState } from "react";
 import { formatVorsteuerAnteil } from "../../../components/VorsteuerAnteil.tsx";
 import { inSteuerUndWaehrung } from "../../../components/WeitereAngaben.tsx";
+import { neuerSatz } from "../../../lib/steuersaetze.ts";
 import { confirmedRateOnLoad, taxRateDate } from "../../../lib/tax-rate-field.ts";
 import type { Detail } from "./-beleg-vorschau.tsx";
 import { type Basis, neuePosition, type PositionState, type SteuerLautBeleg } from "./-beleg-positionen.ts";
@@ -167,7 +168,7 @@ export function useDocumentRows(data: Detail, aenderbar: boolean) {
   const [basis, setBasis] = useState<Basis>(doc.reverseCharge || data.lautBeleg?.zeilen ? "netto" : "brutto");
   const [positionen, setPositionen] = useState<PositionState[]>(() => {
     const geladen = positionenAusDetail(data.positionen, amounts, fremd, basis, Boolean(doc.reverseCharge));
-    return geladen.length > 0 ? geladen : [neuePosition([], 1900)];
+    return geladen.length > 0 ? geladen : [neuePosition([], neuerSatz)];
   });
   // Steuer laut Beleg je Satz: ausgelesen (KI, E-Rechnung) steht sie da, wie sie auf dem Beleg steht; von Hand erfasst nur,
   // wo sie von der gerechneten abweicht, sonst folgt sie dem Netto der Positionen. Bei § 13b rechnet Haben sie immer

@@ -1,4 +1,4 @@
-import { isCustomRate, MAX_BELEG_POSITIONEN, PRIVATENTNAHME } from "@haben/core";
+import { MAX_BELEG_POSITIONEN, PRIVATENTNAHME } from "@haben/core";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { CategoryCombobox } from "../../../components/CategoryCombobox.tsx";
@@ -10,6 +10,7 @@ import { LineHandle } from "../../../components/LineHandle.tsx";
 import { LineHeader } from "../../../components/LineHeader.tsx";
 import { Segmented } from "../../../components/Segmented.tsx";
 import { TaxRateField } from "../../../components/TaxRateField.tsx";
+import { isCustomRate } from "../../../lib/steuersaetze.ts";
 import { taxRateDate } from "../../../lib/tax-rate-field.ts";
 import { SortableBlock, SortableList, useSortableList } from "../../../lib/use-sortable-list.tsx";
 import { useWidthStep } from "../../../lib/use-width-step.ts";

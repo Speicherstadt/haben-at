@@ -72,3 +72,4 @@ export {
   type RechnungsmerkmalePruefungAT,
   type RechnungSteuergruppeAT,
 } from "./rechnungsmerkmale.ts";
+export { steuersatzAnbieterAT } from "./steuersatz-anbieter.ts";
