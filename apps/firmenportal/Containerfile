@@ -8,6 +8,7 @@ COPY bun.lock bunfig.toml package.json ./
 COPY apps/web/package.json apps/web/
 COPY apps/elster-helfer/package.json apps/elster-helfer/
 COPY apps/firmenportal/package.json apps/firmenportal/
+COPY packages/at/package.json packages/at/
 COPY packages/core/package.json packages/core/
 COPY packages/dokumente/package.json packages/dokumente/
 COPY packages/elster/package.json packages/elster/

@@ -7,6 +7,7 @@ COPY apps/web/package.json apps/web/
 COPY apps/elster-helfer/package.json apps/elster-helfer/
 COPY apps/firmenportal/package.json apps/firmenportal/
 # Alle Workspace-Pakete, sonst fehlen deren Abhängigkeiten (z. B. pdf-lib in dokumente, zod in import)
+COPY packages/at/package.json packages/at/
 COPY packages/core/package.json packages/core/
 COPY packages/dokumente/package.json packages/dokumente/
 COPY packages/elster/package.json packages/elster/

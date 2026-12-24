@@ -1,3 +1,7 @@
 # Dateien von Haben, die Haben AT vorläufig selbst ändert (.claude/rules/haben-at.md, Abschnitt „Erst im Fork“).
 # Eine Zeile je Datei: Pfad, Leerzeichen, Issue in Haben, bei Bedarf eine kurze Begründung.
 # Beispiel: packages/core/src/posting.ts Speicherstadt/haben#2808
+apps/web/src/lib/land.ts Speicherstadt/haben#2359 LAND_AT bei VITE_HABEN_LAND=AT, die vorgesehene Stelle für Forks (haben-at#46)
+apps/web/package.json Speicherstadt/haben#2359 Abhängigkeit @haben/at für land.ts
+Containerfile Speicherstadt/haben#2359 package.json von packages/at vor bun install, sonst fehlt @haben/at im Build
+apps/firmenportal/Containerfile Speicherstadt/haben#2359 package.json von packages/at vor bun install, sonst bricht bun install --frozen-lockfile ab
