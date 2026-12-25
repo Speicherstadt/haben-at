@@ -14,6 +14,8 @@ Umsatzsteuervoranmeldung (UVA, Formular U30) aus fertigen Kennzahlen: prüfen, Z
   - Wer im Zeitraum nur solche Umsätze hat und weder Zahllast noch Überschuss, reicht auch über 55.000 € nichts ein (Rz 2751).
 - Vor 2025 antworten beide mit `nicht-unterstuetzt`.
 
+FinanzOnline hat das XML dieses Pakets angenommen: [Test-Übermittlung vom 25.12.2026](https://github.com/Speicherstadt/haben-at/issues/17#issuecomment-8078261236). Das Protokoll in der DataBox lässt sich über die `PAKET_NR` zuordnen, sie sollte deshalb je Übermittlung eindeutig sein.
+
 Nicht enthalten: die Zuordnung von Buchungen zu Kennzahlen (folgt, sobald die Steuerschlüssel für Österreich stehen), die Übermittlung (folgt mit [`@haben/at-finanzonline`](https://github.com/Speicherstadt/haben-at/pull/71)), Zeiträume vor 2022.
 
 ## Bei einer Änderung des BMF
@@ -41,4 +43,4 @@ Geprüft am 25.12.2026. XSD und Beispiel liegen unverändert in `test-fixtures/`
 - **Vorzeichen von 063:** wie 067 angenommen. Das BMF nennt für beide ein frei wählbares Vorzeichen, ein Rechenbeispiel gibt es nur für 067.
 - **Centdifferenzen:** `uvaZahllast` rechnet die Steuer aus der Summe je Kennzahl. Die gebuchte Steuer ist je Beleg gerundet und kann um Cent abweichen; wie das behandelt wird, ist in [haben-at#17](https://github.com/Speicherstadt/haben-at/issues/17) offen.
 - **Laufender Zeitraum:** In der Liste des BMF steht als Bedingung „ZRBIS > lfd. Monat“, die Meldung dazu verlangt einen Zeitraum vor dem laufenden. Das Paket folgt der Meldung.
-- **Zeichensatz und Berichtigung:** ob FinanzOnline die Zeichenreferenzen in der Kundeninfo richtig zurückgibt und wie eine Berichtigung übermittelt wird, zeigt erst eine Test-Übermittlung.
+- **Umlaute in der Kundeninfo und Berichtigung:** ob FinanzOnline die Zeichenreferenzen richtig zurückgibt, zeigt eine Test-Übermittlung nicht, weil die Kundeninfo in ihrem Protokoll fehlt. Wie eine Berichtigung übermittelt wird, ist nicht geprüft.
