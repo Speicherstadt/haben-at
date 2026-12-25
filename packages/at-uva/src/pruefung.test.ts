@@ -126,6 +126,20 @@ describe("Wertebereiche der XSD", () => {
     expect(regelnZu({ "000": 0, "022": -100, "029": 100 })).toEqual(["betrag-negativ"]);
   });
 
+  it.each([
+    ["022", "Kennzahl 090"],
+    ["057", "Kennzahl 090"],
+    ["060", "Kennzahl 067"],
+    ["021", "ist 0 einzutragen"],
+    ["011", "ist 0 einzutragen"],
+    ["016", "ist 0 einzutragen"],
+  ] as const)("nennt bei negativer KZ %s den richtigen Weg: %s", (kennzahl, weg) => {
+    // BMF, Entgeltsänderungen in der UVA, 1 und 2.1 Beispiel 2: 021 und steuerfreie Umsätze ändern die Zahllast nicht
+    const [fehler] = pruefeU30({ ...u30, betraege: { "000": 0, [kennzahl]: -1 } }, HEUTE).filter(({ regel }) => regel === "betrag-negativ");
+    expect(fehler!.text).toContain(weg);
+    expect(["090", "067"].filter((berichtigung) => fehler!.text.includes(berichtigung))).toHaveLength(weg.startsWith("Kennzahl") ? 1 : 0);
+  });
+
   it("lehnt Bruchteile von Cent, unendliche und zu große Beträge ab", () => {
     for (const betrag of [1.5, Number.NaN, Number.POSITIVE_INFINITY, 1_000_000_000_000_000]) {
       expect(regelnZu({ "000": 0, "060": betrag })).toEqual(["betrag"]);

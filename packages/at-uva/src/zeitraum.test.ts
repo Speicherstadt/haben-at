@@ -28,6 +28,8 @@ describe("Fälligkeit", () => {
     ["Dezember fällt ins nächste Jahr", monat(2026, 12), "2027-02-15"],
     ["Quartal wie sein letzter Monat", quartal(2026, 2), "2026-08-17"],
     ["Karfreitag und Ostermontag", monat(2022, 2), "2022-04-19"],
+    ["Samstag, danach Pfingstmontag", quartal(2027, 1), "2027-05-18"],
+    ["Christi Himmelfahrt", monat(2042, 3), "2042-05-16"],
     ["Fronleichnam", monat(2028, 4), "2028-06-16"],
     ["Mariä Himmelfahrt an einem Freitag", monat(2025, 6), "2025-08-18"],
     ["15. November (Leopold) gilt nicht bundesweit", monat(2027, 9), "2027-11-15"],

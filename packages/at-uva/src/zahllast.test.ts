@@ -18,6 +18,7 @@ describe("Zahllast", () => {
     ["nicht abzugsfähige Vorsteuer kommt zurück", { "060": 1_000, "062": 400 }, -600],
     ["Berichtigung nach § 12 zugunsten des Unternehmers", { "063": -250 }, -250],
     ["reine Angaben", { "000": 1, "001": 1, "021": 1, "011": 1, "016": 1, "020": 1, "070": 1, "071": 1, "076": 1, "077": 1 }, 0],
+    ["steuerfreie Umsätze", { "012": 1_000, "015": 1_000, "017": 1_000, "018": 1_000, "019": 1_000 }, 0],
     ["100,99 € werden nicht auf volle Euro gekürzt", { "000": 10_099, "022": 10_099 }, 2_020],
   ])("%s", (_, betraege, erwartet) => {
     expect(uvaZahllast(betraege)).toBe(erwartet);
