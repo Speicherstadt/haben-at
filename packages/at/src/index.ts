@@ -10,6 +10,7 @@ export {
   pruefeBasispauschalierungUmsatzgrenzeAT,
 } from "./basispauschalierung.ts";
 export { BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT, type BasispauschalierungRechtsstandAT } from "./basispauschalierung-saetze.ts";
+export { EKR_ERLOESE, EKR_KATEGORIEN, type EkrZuordnung, ekrErloeskonto, ekrKonto } from "./ekr.ts";
 export { type GwgAnlage, type GwgErgebnis, type GwgZahlung, gwgSofortabschreibung } from "./gwg.ts";
 export { type Kilometersatz, istFahrzeugAT, istKalenderdatum, kilometergeld, kilometersatz } from "./kilometergeld.ts";
 export { kilometergeldAT } from "./kilometergeld-anbieter.ts";
