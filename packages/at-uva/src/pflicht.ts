@@ -32,9 +32,11 @@ export type UvaRhythmus = { art: "monat" } | { art: "quartal"; monatWaehlbar: tr
 
 /**
  * Monat oder Vierteljahr nach § 21 Abs. 2 UStG 1994. Bis 100.000 € gilt das Vierteljahr; den Monat wählt, wer die
- * Voranmeldung für den ersten Monat des Jahres fristgerecht abgibt.
+ * Voranmeldung für den ersten Monat des Jahres fristgerecht abgibt oder, ohne Pflicht zur Einreichung, die Vorauszahlung
+ * dafür rechtzeitig zahlt (UStR 2000 Rz 2776).
  *
- * @param vorjahresumsatz alle Umsätze nach § 1 Abs. 1 Z 1 und 2 UStG 1994, anders als bei `uvaEinreichung`
+ * @param vorjahresumsatz alle Umsätze nach § 1 Abs. 1 Z 1 und 2 UStG 1994, anders als bei `uvaEinreichung`. Im Jahr der
+ * Gründung der voraussichtliche Umsatz, bei einem kürzeren Zeitraum auf das Jahr hochgerechnet (UStR 2000 Rz 2777)
  */
 export function uvaRhythmus(jahr: number, vorjahresumsatz: Cents): UvaRhythmus {
   const grenzen = grenzenFuer({ jahr, art: "monat", monat: 1 });
@@ -46,6 +48,8 @@ export interface UvaEinreichungAngaben {
   readonly zeitraum: UvaZeitraum;
   /** Umsätze des Vorjahres nach § 1 Abs. 1 Z 1 und 2 UStG 1994 ohne die nach § 6 Abs. 1 Z 7 bis 28 befreiten */
   readonly vorjahresumsatzOhneBefreite: Cents;
+  /** Im Zeitraum nur Umsätze, die nach § 6 Abs. 1 Z 7 bis 28 UStG 1994 befreit sind, etwa als Kleinunternehmer */
+  readonly nurUnechtBefreiteUmsaetze: boolean;
   /** Positiv: Zahllast, negativ: Überschuss */
   readonly zahllast: Cents;
   /** Das Finanzamt hat zur Einreichung aufgefordert (§ 2 der Verordnung) */
@@ -69,6 +73,8 @@ export function uvaEinreichung(angaben: UvaEinreichungAngaben): UvaEinreichung {
   const grenzen = grenzenFuer(angaben.zeitraum);
   if (!grenzen) return { art: "nicht-unterstuetzt" };
   if (angaben.vomFinanzamtAufgefordert) return { art: "einreichen", grund: "aufforderung" };
+  // UStR 2000 Rz 2751 mit Beispiel (Arzt): gilt auch über der Grenze des Vorjahres
+  if (angaben.nurUnechtBefreiteUmsaetze && angaben.zahllast === 0) return { art: "nichts" };
   if (angaben.vorjahresumsatzOhneBefreite > grenzen.einreichung) return { art: "einreichen", grund: "vorjahresumsatz" };
   if (angaben.zahllast < 0) return { art: "einreichen-fuer-gutschrift" };
   if (angaben.zahllast === 0) return { art: "nichts" };

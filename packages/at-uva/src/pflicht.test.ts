@@ -18,6 +18,7 @@ describe("Einreichen oder intern", () => {
   const angaben: UvaEinreichungAngaben = {
     zeitraum: { jahr: 2026, art: "quartal", quartal: 3 },
     vorjahresumsatzOhneBefreite: 5_000_000,
+    nurUnechtBefreiteUmsaetze: false,
     zahllast: 10_000,
     vomFinanzamtAufgefordert: false,
     rechtzeitigBezahlt: true,
@@ -30,6 +31,21 @@ describe("Einreichen oder intern", () => {
     ["genau 55.000 €", { vorjahresumsatzOhneBefreite: 5_500_000 }, { art: "intern", zahlungOffen: false }],
     ["55.000,01 €", { vorjahresumsatzOhneBefreite: 5_500_001 }, { art: "einreichen", grund: "vorjahresumsatz" }],
     ["55.000,01 € ohne Zahllast", { vorjahresumsatzOhneBefreite: 5_500_001, zahllast: 0 }, { art: "einreichen", grund: "vorjahresumsatz" }],
+    [
+      "UStR Rz 2751, Arzt 01/2025: nur befreite Umsätze",
+      { vorjahresumsatzOhneBefreite: 10_000_000, nurUnechtBefreiteUmsaetze: true, zahllast: 0 },
+      { art: "nichts" },
+    ],
+    [
+      "UStR Rz 2751, Arzt 02/2025: auch steuerpflichtige Umsätze",
+      { vorjahresumsatzOhneBefreite: 10_000_000, zahllast: 60_000 },
+      { art: "einreichen", grund: "vorjahresumsatz" },
+    ],
+    [
+      "UStR Rz 2751, Arzt 03/2025: befreite Umsätze und ein Erwerb",
+      { vorjahresumsatzOhneBefreite: 10_000_000, nurUnechtBefreiteUmsaetze: true, zahllast: 300_000 },
+      { art: "einreichen", grund: "vorjahresumsatz" },
+    ],
     ["Überschuss bei 50.000 €", { zahllast: -1 }, { art: "einreichen-fuer-gutschrift" }],
     ["weder Zahllast noch Überschuss", { zahllast: 0, rechtzeitigBezahlt: null }, { art: "nichts" }],
     ["Aufforderung des Finanzamts", { zahllast: 0, vomFinanzamtAufgefordert: true }, { art: "einreichen", grund: "aufforderung" }],
