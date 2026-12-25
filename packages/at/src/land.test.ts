@@ -19,6 +19,14 @@ describe("Land Österreich für Haben AT (haben-at#46)", () => {
     expect(LAND_AT.eigeneUstId).toBe(LANDESVORGABEN_AT.eigeneUstId);
   });
 
+  it("bietet keine Pauschale für Wege zur Betriebsstätte an (Speicherstadt/haben#3957)", () => {
+    expect(LAND_AT.entfernungspauschale).toBe(false);
+  });
+
+  it("nennt unter der Kachel „Fahrten“ keinen deutschen Satz und keinen Betrag, weil der vom Datum abhängt", () => {
+    expect(LAND_AT.kilometergeld.kurz).toBe("Amtliches Kilometergeld");
+  });
+
   it("übernimmt kein Feld unbemerkt aus Deutschland", () => {
     const deutsch = (Object.keys(LAND_DE) as (keyof Land)[]).filter((feld) => LAND_AT[feld] === LAND_DE[feld]);
     expect(deutsch).toEqual(BEWUSST_DEUTSCH);

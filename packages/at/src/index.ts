@@ -1,5 +1,10 @@
 export { type LineareAfaAnlage, type LineareJahresAfa, lineareJahresAfa } from "./afa.ts";
 export {
+  type BetriebsausgabenpauschaleEingabeAT,
+  type BetriebsausgabenpauschaleErgebnisAT,
+  berechneBetriebsausgabenpauschaleAT,
+} from "./betriebsausgabenpauschale.ts";
+export {
   type BasispauschalierungUmsatzgrenzePruefungAT,
   type BasispauschalierungVorjahrAT,
   pruefeBasispauschalierungUmsatzgrenzeAT,
@@ -73,3 +78,9 @@ export {
   type RechnungSteuergruppeAT,
 } from "./rechnungsmerkmale.ts";
 export { steuersatzAnbieterAT } from "./steuersatz-anbieter.ts";
+export {
+  berechneZusaetzlicheBetriebsausgabenAT,
+  type ZusaetzlicheAusgabeAT,
+  type ZusaetzlicheAusgabeEntscheidungAT,
+  type ZusaetzlicheBetriebsausgabenErgebnisAT,
+} from "./zusaetzliche-betriebsausgaben.ts";

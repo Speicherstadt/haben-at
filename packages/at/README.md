@@ -4,7 +4,7 @@
 
 ## Österreich einschalten
 
-`LAND_AT` (`src/land.ts`) ist das Land Österreich für die Nahtstelle `Land` von Haben: Inland, PLZ und eigene UID aus den Ländervorgaben, das Kilometergeld aus `kilometergeldAT`. `apps/web/src/lib/land.ts` wählt es bei `VITE_HABEN_LAND=AT`, sonst gilt `LAND_DE` ([haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46)).
+`LAND_AT` (`src/land.ts`) ist das Land Österreich für die Nahtstelle `Land` von Haben: Inland, PLZ und eigene UID aus den Ländervorgaben, das Kilometergeld aus `kilometergeldAT`, keine Entfernungspauschale für Wege zur Betriebsstätte. `apps/web/src/lib/land.ts` wählt es bei `VITE_HABEN_LAND=AT`, sonst gilt `LAND_DE` ([haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46)).
 
 - **Build und Dev-Server:** `VITE_HABEN_LAND=AT bun run build` oder der Eintrag in `apps/web/.env`; Vite setzt den Wert in Server und Browser fest ein.
 - **Bun-CLIs** (`db:umstellung`, `dev:daten`): lesen ihn zur Laufzeit aus der Umgebung oder aus `apps/web/.env`.
@@ -27,7 +27,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
 | Nutzungsdauer beweglicher Anlagegüter für die lineare AfA prüfen, Mindestnutzungsdauer bei Pkw und Kombi | `src/nutzungsdauer.ts` | [haben-at#34](https://github.com/Speicherstadt/haben-at/issues/34) |
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
-| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr | `src/basispauschalierung.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
+| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr, Berechnung der Betriebsausgabenpauschale, zusätzlich abziehbare Betriebsausgaben | `src/basispauschalierung.ts`, `src/betriebsausgabenpauschale.ts`, `src/zusaetzliche-betriebsausgaben.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
 | Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
 | Zuordnung der Ausgabenkategorien und der Erlöse nach Steuersatz zum Kontenrahmen SAF-T des BMF (EKR), je Konto mit Seite im [Handbuch SAF-T AT](https://www.bmf.gv.at/dam/jcr:e72ff5be-25d5-432b-8102-e5a6775c9edd/Handbuch_SAF-T_AT.pdf); ohne eindeutiges Konto offen mit Grund, so auch Erlöse zu 13, 4,9 und 0 % | `src/ekr.ts` | [haben-at#95](https://github.com/Speicherstadt/haben-at/issues/95) |
 | Gesetzliche Rechnungsmerkmale gewöhnlicher Inlandsrechnungen, Kleinbetrags- und Kleinunternehmerrechnung, Empfänger-UID (ab 2025) | `src/rechnungsmerkmale.ts`, `src/empfaenger-uid.ts` | [haben-at#39](https://github.com/Speicherstadt/haben-at/issues/39) |
@@ -164,7 +164,48 @@ Der Aufrufer bestimmt den Umsatz je Betrieb ohne Umsatzsteuer nach [§ 125 BAO](
 - `gesamtrechtsnachfolge` (etwa Erbschaft) im Veranlagungsjahr: Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers.
 - `unbekannt`: Das Ergebnis ist `klaerungsbedarf`. Fehlende Daten sind weder 0 € noch eine Neugründung. Auch eine Gesamtrechtsnachfolge schon im Vorjahr übergibt der Aufrufer als `unbekannt`, weil Rz 4103 nicht sagt, wessen Umsatz dann zählt. Die Funktion erkennt den Fall nicht.
 
-Ein neues Veranlagungsjahr: § 17 Abs. 1 und 2 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
+Ein neues Veranlagungsjahr: § 17 Abs. 1 und 2 sowie § 4 Abs. 4 Z 5 und 8 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
+
+### Zusätzlich abziehbare Betriebsausgaben
+
+`berechneZusaetzlicheBetriebsausgabenAT({ jahr, ausgaben })` sagt je Ausgabe, ob sie neben der Pauschale abziehbar ist, und bildet die Summe. Ob die Pauschalierung zulässig ist, prüft die Funktion nicht. [§ 17 Abs. 1 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889) · [EStR 2000 Rz 4116 bis 4127b](https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6)
+
+Der Aufrufer ordnet jede Ausgabe einer `art` zu:
+
+| `art` | Abziehbar | Was dazugehört |
+| --- | --- | --- |
+| `waren` | voll | Waren, Rohstoffe, Halberzeugnisse, Hilfsstoffe und Zutaten zum Weiterverkauf, auch verarbeitet, samt Bezugskosten und mengenabhängiger Einkaufsprovision. Nicht: Material für Dienstleistungen, Strom, Treibstoff (Rz 4117, 4118) |
+| `loehne` | voll | Löhne und Lohnnebenkosten, auch Reisekostenersätze an Beschäftigte nach § 26 Z 4 EStG 1988. Nicht: freiwilliger Sozialaufwand wie Betriebsausflug oder verbilligte Mahlzeiten (Rz 4119 bis 4123) |
+| `fremdloehne` | voll | Leiharbeit und Werkverträge, die unmittelbar in die eigene Leistung eingehen. Bei Dienstleistungen: was seiner Art nach an den Auftraggeber geht. Bei der Produktion: was zwingend zu den Anschaffungs- oder Herstellungskosten der Ware gehört. Nicht: Rechtsberatung oder Reinigung für den eigenen Betrieb (Rz 4124, 4127b) |
+| `pflichtversicherung` | voll | Eigene Beiträge nach [§ 4 Abs. 4 Z 1 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4): gesetzliche Sozialversicherung, Arbeitslosenversicherung, Pflichtbeiträge zu Versorgungseinrichtungen der Kammern, Selbständigenvorsorge (Rz 4126) |
+| `ersetzte-reisekosten` | voll | Eigene Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht. Sie mindern auch den Umsatz, von dem die Pauschale berechnet wird. Der Rest ist eine eigene Ausgabe mit `abgegolten` (Rz 4127a) |
+| `oeffi-zeitkarte` | 50 % | Nicht übertragbare, auch betrieblich genutzte Wochen-, Monats- oder Jahreskarte für eine Person. `betrag` sind die ganzen Kosten ohne Aufpreise für Familie, Übertragbarkeit, Hund oder Fahrrad; eine Karte für die 1. Klasse zählt ganz ([Rz 1700a](https://findok.bmf.gv.at/findok/resources/pdf/3b218d14-2bda-4e40-8c02-c708b4041a70/19973.24.1.pdf#page=512)). Der tatsächliche Anteil zählt nicht (Rz 4127a) |
+| `arbeitsplatzpauschale` | voll, ab 2027 nicht mehr | Zustehender Betrag, höchstens 1.200 € und einmal je Wirtschaftsjahr ([§ 4 Abs. 4 Z 8](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4&FassungVom=2026-07-01) und [§ 124b Z 495 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=124b), Rz 4127) |
+| `abgegolten` | nein | Alles andere, etwa Miete, Telefon, Abschreibungen, Werbung (Rz 4127b) |
+| `steuerberatung` | nein | Keine Betriebsausgabe neben der Pauschale, aber Sonderausgabe, wenn sie an berufsrechtlich befugte Personen geht (Rz 4116a, [§ 18 Abs. 1 Z 6 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=18)) |
+| `unbekannt` | offen | Einordnung ungeklärt: Das Ergebnis ist `klaerungsbedarf` mit den Kennungen, ohne Summe |
+
+`abzugsjahr` ist das Jahr, in dem die Ausgabe nach [§ 19 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=19) abgeflossen ist, in der Regel das der Zahlung, beim Arbeitsplatzpauschale das Wirtschaftsjahr. Ausgaben anderer Jahre zählen nicht mit.
+
+`betrag` ist in Cent, Skonti und Preisnachlässe sind schon abgezogen (Rz 4110). Beim Nettosystem ist er ohne abziehbare Vorsteuer, beim Bruttosystem und bei Kleinunternehmern einschließlich Umsatzsteuer ([EStR 2000 Rz 4130 und 4131](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)).
+
+**Eigene Umsatzsteuerposten des Bruttosystems fehlen noch:** Zahllast, Vorsteuer aus Anlagen und Umsatzsteuer auf abgegoltene Ausgaben (bei Vorsteuerpauschalierung der Pauschalbetrag) sind zusätzlich abziehbar (Rz 4131), die Summe enthält sie nicht. Die Umsatzsteuer auf abgegoltene Ausgaben betrifft auch Kleinunternehmer.
+
+**Gutschriften über den Ausgaben des Jahres sind offen:** Übersteigt eine Gutschrift aus einem Vorjahr, etwa der SVS, die Ausgaben dieser Art, ist fachlich ungeklärt, ob sie die abziehbaren Ausgaben mindert oder eine Betriebseinnahme ist. Einen negativen `betrag` weist die Funktion zurück.
+
+### Betriebsausgabenpauschale
+
+`berechneBetriebsausgabenpauschaleAT(eingabe)` rechnet `umsatz` minus `ersetzteReisekosten`, davon den Satz des Jahres, höchstens den Höchstbetrag. Gerundet wird kaufmännisch auf Cent, § 17 regelt das nicht. [§ 17 Abs. 1 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889) · [EStR 2000 Rz 4113 bis 4127b](https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6)
+
+Einen Betrag gibt es nur mit `status: "berechnet"`. Ist die Umsatzgrenze im Vorjahr überschritten oder steht eine andere Voraussetzung entgegen, lautet das Ergebnis `nicht-zulaessig` mit dem Grund, bei einer unbekannten Angabe `klaerungsbedarf`.
+
+Der Aufrufer bestimmt:
+
+- `vorjahr`: wie bei der Umsatzgrenze oben.
+- `voraussetzungen`: `bestaetigt`, wenn die Einkünfte aus einer aktiv ausgeübten selbständigen oder gewerblichen Tätigkeit stammen (§§ 22 und 23 EStG 1988) und weder Buchführungspflicht noch freiwillige Buchführung noch eine Sperrfrist besteht (§ 17 Abs. 1, Abs. 2 Z 1 und Abs. 3 EStG 1988, [EStR 2000 Rz 4101](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906) und 4113a). Sonst der Grund, der entgegensteht: `einkunftsart`, `buchfuehrung` oder `sperrfrist`. Steht nichts entgegen, ist aber etwas offen: `unbekannt`.
+- `satz`: `allgemein` oder `reduziert` nach der ausgeübten Tätigkeit. Mehrere Berufsbilder mit verschiedenen Sätzen übergibt er als `unbekannt`: Rz 4114 setzt die Sätze dann je Einkünfteteil an, sagt aber nicht, wie die Höchstbeträge zusammenwirken.
+- `umsatz`: Umsatz des Veranlagungsjahres nach § 125 BAO in Cent, auch beim Bruttosystem ohne Umsatzsteuer ([EStR 2000 Rz 4130 bis 4132](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)). Er enthält die ersetzten Reisekosten. Ob bei Sollbesteuerung der vereinbarte oder der vereinnahmte Umsatz zählt, sagen diese Stellen nicht.
+- `ersetzteReisekosten`: Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht, mit dem Betrag, der in `umsatz` enthalten ist. Sie sind neben der Pauschale abziehbar, das Ergebnis enthält sie nicht (Rz 4127a).
 
 ## Österreichische Rechnungsmerkmale
 
