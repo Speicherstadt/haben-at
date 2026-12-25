@@ -78,7 +78,7 @@ describe("Ersetzte Reise- und Fahrtkosten (§ 17 Abs. 1 EStG 1988, EStR 2000 Rz 
   });
 });
 
-describe("Zulässigkeit (§ 17 Abs. 2 und 3 EStG 1988)", () => {
+describe("Zulässigkeit (§ 17 Abs. 1 bis 3 EStG 1988)", () => {
   it("rechnet mit genau der Umsatzgrenze im Vorjahr, mit einem Cent mehr nicht", () => {
     expect(berechne({ vorjahr: { art: "bestaetigt", umsatz: 42_000_000 } })).toMatchObject({ status: "berechnet", pauschale: 1_500_000 });
     expect(berechne({ vorjahr: { art: "bestaetigt", umsatz: 42_000_001 } })).toEqual({ status: "nicht-zulaessig", grund: "umsatzgrenze" });
@@ -93,8 +93,8 @@ describe("Zulässigkeit (§ 17 Abs. 2 und 3 EStG 1988)", () => {
     expect(berechne({ voraussetzungen: "unbekannt" })).toEqual({ status: "klaerungsbedarf", grund: "voraussetzungen" });
   });
 
-  it("ist ohne die übrigen Voraussetzungen nicht zulässig", () => {
-    expect(berechne({ voraussetzungen: "nicht-erfuellt" })).toEqual({ status: "nicht-zulaessig", grund: "voraussetzungen" });
+  it.each(["einkunftsart", "buchfuehrung", "sperrfrist"] as const)("ist nicht zulässig und nennt den Grund: %s", (grund) => {
+    expect(berechne({ voraussetzungen: grund })).toEqual({ status: "nicht-zulaessig", grund });
   });
 
   it("meldet einen feststehenden Ausschluss auch, wenn anderes noch zu klären ist", () => {
@@ -102,8 +102,8 @@ describe("Zulässigkeit (§ 17 Abs. 2 und 3 EStG 1988)", () => {
       status: "nicht-zulaessig",
       grund: "umsatzgrenze",
     });
-    expect(berechne({ vorjahr: { art: "unbekannt" }, voraussetzungen: "nicht-erfuellt" })).toEqual({ status: "nicht-zulaessig", grund: "voraussetzungen" });
-    expect(berechne({ voraussetzungen: "nicht-erfuellt", satz: "unbekannt" })).toEqual({ status: "nicht-zulaessig", grund: "voraussetzungen" });
+    expect(berechne({ vorjahr: { art: "unbekannt" }, voraussetzungen: "buchfuehrung" })).toEqual({ status: "nicht-zulaessig", grund: "buchfuehrung" });
+    expect(berechne({ voraussetzungen: "sperrfrist", satz: "unbekannt" })).toEqual({ status: "nicht-zulaessig", grund: "sperrfrist" });
   });
 });
 

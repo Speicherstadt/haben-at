@@ -6,7 +6,8 @@ import {
 } from "./basispauschalierung.ts";
 import { BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT } from "./basispauschalierung-saetze.ts";
 
-const VORAUSSETZUNGEN = ["bestaetigt", "nicht-erfuellt", "unbekannt"] as const;
+const AUSSCHLUSSGRUENDE = ["einkunftsart", "buchfuehrung", "sperrfrist"] as const;
+const VORAUSSETZUNGEN = ["bestaetigt", ...AUSSCHLUSSGRUENDE, "unbekannt"] as const;
 const SAETZE = ["allgemein", "reduziert", "unbekannt"] as const;
 
 export interface BetriebsausgabenpauschaleEingabeAT {
@@ -14,8 +15,9 @@ export interface BetriebsausgabenpauschaleEingabeAT {
   jahr: number;
   vorjahr: BasispauschalierungVorjahrAT;
   /**
-   * Einkünfte aus einer aktiv ausgeübten Tätigkeit nach § 22 oder § 23 EStG 1988, keine Buchführungspflicht, keine freiwillige
-   * Buchführung und keine Sperrfrist (§ 17 Abs. 1, Abs. 2 Z 1 und Abs. 3 EStG 1988, EStR 2000 Rz 4101 und 4113a).
+   * „Bestätigt“ heißt: Einkünfte aus einer aktiv ausgeübten Tätigkeit nach § 22 oder § 23 EStG 1988, keine Buchführungspflicht,
+   * keine freiwillige Buchführung und keine Sperrfrist (§ 17 Abs. 1, Abs. 2 Z 1 und Abs. 3 EStG 1988, EStR 2000 Rz 4101 und
+   * 4113a). Sonst der Grund, der entgegensteht.
    */
   voraussetzungen: (typeof VORAUSSETZUNGEN)[number];
   /**
@@ -49,7 +51,7 @@ export type BetriebsausgabenpauschaleErgebnisAT =
       pauschale: Cents;
       hoechstbetragErreicht: boolean;
     }
-  | { status: "nicht-zulaessig"; grund: "umsatzgrenze" | "voraussetzungen" }
+  | { status: "nicht-zulaessig"; grund: "umsatzgrenze" | (typeof AUSSCHLUSSGRUENDE)[number] }
   | { status: "klaerungsbedarf"; grund: "vorjahr" | "voraussetzungen" | "satz" }
   | { status: "rechtsstand-nicht-unterstuetzt" }
   | UngueltigeEingabe;
@@ -79,7 +81,7 @@ export function berechneBetriebsausgabenpauschaleAT(eingabe: Betriebsausgabenpau
   if (ungueltig) return ungueltig;
 
   if (grenze.status === "ueberschritten") return { status: "nicht-zulaessig", grund: "umsatzgrenze" };
-  if (voraussetzungen === "nicht-erfuellt") return { status: "nicht-zulaessig", grund: "voraussetzungen" };
+  if (voraussetzungen !== "bestaetigt" && voraussetzungen !== "unbekannt") return { status: "nicht-zulaessig", grund: voraussetzungen };
   if (grenze.status === "klaerungsbedarf") return grenze;
   if (voraussetzungen === "unbekannt") return { status: "klaerungsbedarf", grund: "voraussetzungen" };
   if (satz === "unbekannt") return { status: "klaerungsbedarf", grund: "satz" };
