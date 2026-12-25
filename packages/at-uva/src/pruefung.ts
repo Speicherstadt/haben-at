@@ -56,10 +56,11 @@ const fehlerWenn = (verletzt: boolean, regel: string, text: string, kennzahlen: 
 
 /** Wohin ein negativer Betrag gehört: „Entgeltsänderungen in der Umsatzsteuervoranmeldung“ des BMF, Abschnitte 1 und 2 */
 function statt(kennzahl: U30Kennzahl): string {
-  // Zählt in der Zahllast wie Steuer, betrifft aber den Vorsteuerabzug
-  if (kennzahl === "062") return "Hier ist 0 einzutragen; zu berichtigen ist nur Vorsteuer, die abgezogen wurde, in Kennzahl 067.";
+  // Zählt in der Zahllast wie Steuer, betrifft aber den Vorsteuerabzug; verrechnet bleibt die Zahllast gleich
+  if (kennzahl === "062") return "Hier ist 0 einzutragen und der Betrag mit der Vorsteuer zu verrechnen, zu der er gehört, etwa in Kennzahl 060.";
   switch (merkmale(kennzahl).wirkung.art) {
     case "bemessung":
+      return `Hier ist 0 einzutragen, die Summe in Kennzahl ${ERWERBE.includes(kennzahl) ? "070" : "000"} um denselben Betrag zu erhöhen und die Steuer darauf als Berichtigung in Kennzahl 090 anzugeben.`;
     case "steuer":
       return "Hier ist 0 einzutragen und der Steuerbetrag als Berichtigung in Kennzahl 090.";
     case "vorsteuer":

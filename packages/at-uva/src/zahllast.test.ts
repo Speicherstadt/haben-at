@@ -23,4 +23,9 @@ describe("Zahllast", () => {
   ])("%s", (_, betraege, erwartet) => {
     expect(uvaZahllast(betraege)).toBe(erwartet);
   });
+
+  it("lehnt eine Kennzahl ab, die nicht übermittelt wird, statt sie zu übergehen", () => {
+    const ausDemFormular = { "000": 100_000, "022": 100_000, "095": 20_000 };
+    expect(() => uvaZahllast(ausDemFormular)).toThrow("Die Kennzahl 095 gibt es in der U30 nicht.");
+  });
 });
