@@ -1,5 +1,10 @@
 export { type LineareAfaAnlage, type LineareJahresAfa, lineareJahresAfa } from "./afa.ts";
 export {
+  type BetriebsausgabenpauschaleEingabeAT,
+  type BetriebsausgabenpauschaleErgebnisAT,
+  berechneBetriebsausgabenpauschaleAT,
+} from "./betriebsausgabenpauschale.ts";
+export {
   type BasispauschalierungUmsatzgrenzePruefungAT,
   type BasispauschalierungVorjahrAT,
   pruefeBasispauschalierungUmsatzgrenzeAT,
