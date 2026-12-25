@@ -72,6 +72,20 @@ describe("XML der U30", () => {
     expect(await schemaFehler(xml, XSD_2026)).toEqual([]);
   });
 
+  it("trennt Übermittler und Pflichtigen, Paket- und Satznummer", () => {
+    const ergebnis = u30Xml(u30, { ...paket, identifikationsbegriff: "234567890", paketNr: 17, satzNr: 42 });
+    const xml = ergebnis.art === "ok" ? ergebnis.xml : "";
+    expect(xml).toContain("<IDENTIFIKATIONSBEGRIFF>234567890</IDENTIFIKATIONSBEGRIFF><PAKET_NR>17</PAKET_NR>");
+    expect(xml).toContain("<SATZNR>42</SATZNR>");
+    expect(xml).toContain("<FASTNR>123456789</FASTNR>");
+  });
+
+  it("schreibt ARE und REPO je für sich", () => {
+    const betraege = { "000": 0 };
+    expect(xmlVon({ ...u30, betraege, are: true })).toContain("<VORSTEUER><ARE>J</ARE></VORSTEUER>");
+    expect(xmlVon({ ...u30, betraege, repo: true })).toContain("<VORSTEUER><REPO>J</REPO></VORSTEUER>");
+  });
+
   it("gibt bei verletzten Regeln kein XML heraus", () => {
     expect(u30Xml({ ...u30, betraege: {} }, paket)).toMatchObject({ art: "fehler", fehler: [{ regel: "umsatz-fehlt" }] });
     const amLetztenTag = { ...paket, erstellt: { datum: "2026-07-31", uhrzeit: "23:59:59" } };
