@@ -81,7 +81,12 @@ export const EKR_ERLOESE: ReadonlyMap<BasisPoints, EkrZuordnung> = new Map<Basis
   [0, { offen: "Das Konto hängt vom Grund der Steuerfreiheit ab (etwa Ausfuhr, Kleinunternehmer, innergemeinschaftliche Lieferung)" }],
 ]);
 
-/** EKR-Konto zu einem Aufwandskonto aus SKR03 oder SKR04 über seine Ausgabenkategorie; dieselbe Kategorie, dasselbe Konto. Ein eigenes Konto unter einer Kategorie (#270) fragt der Aufrufer über deren Konto an */
+/**
+ * EKR-Konto zu einem Aufwandskonto aus SKR03 oder SKR04 über seine Ausgabenkategorie; dieselbe Kategorie, dasselbe Konto.
+ * Ein eigenes Konto unter einer Kategorie (#270) fragt der Aufrufer über deren Konto an. Das Kilometergeld bucht Haben auf
+ * das Konto von `fahrtkosten` (`PAUSCHALE_KONTEN.fahrt`): Die Nummer allein trennt es nicht von den tatsächlichen Kosten,
+ * das kann nur der Aufrufer an der Herkunft der Buchung.
+ */
 export function ekrKonto(kontenrahmen: Kontenrahmen, konto: string): EkrZuordnung {
   const kategorie = EXPENSE_CATEGORY_KEYS.find((k) => EXPENSE_CATEGORIES[k][kontenrahmen] === konto);
   return kategorie ? EKR_KATEGORIEN[kategorie] : { offen: `Konto ${konto} im ${kontenrahmen} gehört zu keiner Ausgabenkategorie` };
