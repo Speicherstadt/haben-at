@@ -54,6 +54,19 @@ export const istFastnr = (text: string): boolean => /^[0-9]{9}$/.test(text) && N
 const fehlerWenn = (verletzt: boolean, regel: string, text: string, kennzahlen: readonly string[] = []): UvaFehler[] =>
   verletzt ? [{ regel, text, kennzahlen }] : [];
 
+/** Wohin ein negativer Betrag gehört: „Entgeltsänderungen in der Umsatzsteuervoranmeldung“ des BMF, Abschnitte 1 und 2 */
+function statt(kennzahl: U30Kennzahl): string {
+  switch (merkmale(kennzahl).wirkung.art) {
+    case "bemessung":
+    case "steuer":
+      return "Hier ist 0 einzutragen und die Steuer darauf als Berichtigung in Kennzahl 090.";
+    case "vorsteuer":
+      return "Hier ist 0 einzutragen und die Berichtigung der Vorsteuer in Kennzahl 067.";
+    case "angabe":
+      return "Hier ist 0 einzutragen.";
+  }
+}
+
 /** Wertebereiche der XSD je Kennzahl */
 function pruefeBetraege(betraege: U30Betraege): UvaFehler[] {
   return Object.entries(betraege).flatMap(([kennzahl, betrag]) => {
@@ -62,12 +75,9 @@ function pruefeBetraege(betraege: U30Betraege): UvaFehler[] {
     if (!Number.isSafeInteger(betrag) || Math.abs(betrag) > HOECHSTBETRAG) {
       return fehlerWenn(true, "betrag", `Kennzahl ${kennzahl}: Der Betrag muss in ganzen Cent angegeben sein und darf höchstens 15 Stellen haben.`, [kennzahl]);
     }
-    return fehlerWenn(
-      betrag < 0 && !merkmale(kennzahl).negativErlaubt,
-      "betrag-negativ",
-      `Kennzahl ${kennzahl} darf nicht negativ sein. Eine negative Bemessungsgrundlage gehört als Berichtigung des Steuerbetrags in Kennzahl 090, eine negative Vorsteuer in Kennzahl 067.`,
-      [kennzahl],
-    );
+    return fehlerWenn(betrag < 0 && !merkmale(kennzahl).negativErlaubt, "betrag-negativ", `Kennzahl ${kennzahl} darf nicht negativ sein. ${statt(kennzahl)}`, [
+      kennzahl,
+    ]);
   });
 }
 

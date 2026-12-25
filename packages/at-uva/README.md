@@ -8,11 +8,11 @@ Umsatzsteuervoranmeldung (UVA, Formular U30) aus fertigen Kennzahlen: prüfen, Z
 - `uvaFaelligkeit(zeitraum)`: der 15. des zweitfolgenden Monats, sonst der nächste Tag, der kein Samstag, Sonntag, gesetzlicher Feiertag, Karfreitag oder 24. Dezember ist.
 - `uvaRhythmus(jahr, vorjahresumsatz)`: Monat oder Vierteljahr. `uvaEinreichung(angaben)`: einreichen, interne Voranmeldung oder nichts. Die beiden Grenzen zählen verschieden: Bei 55.000 € bleiben Umsätze außer Ansatz, die nach § 6 Abs. 1 Z 7 bis 28 UStG 1994 steuerfrei sind, bei 100.000 € nicht. Vor 2025 ist das Ergebnis `nicht-unterstuetzt`.
 
-Nicht enthalten: die Zuordnung von Buchungen zu Kennzahlen (folgt, sobald die Steuerschlüssel für Österreich stehen), die Übermittlung (`@haben/at-finanzonline`), Zeiträume vor 2022.
+Nicht enthalten: die Zuordnung von Buchungen zu Kennzahlen (folgt, sobald die Steuerschlüssel für Österreich stehen), die Übermittlung (folgt mit [`@haben/at-finanzonline`](https://github.com/Speicherstadt/haben-at/pull/71)), Zeiträume vor 2022.
 
 ## Bei einer Änderung des BMF
 
-Neue Kennzahl oder XSD: `src/kennzahlen.ts` (Wirkung, `ab`), Reihenfolge in `src/xml.ts`, Summen in `src/pruefung.ts`, dazu XSD und Beispiel in `test-fixtures/`. Der Rundlauf in `src/xml.test.ts` wird rot, wenn im Beispiel eine Kennzahl steht, die das Paket nicht kennt. Neue Grenzen: `UVA_GRENZEN` in `src/pflicht.ts`.
+Neue Kennzahl oder XSD: `src/kennzahlen.ts` (Wirkung, `ab`), Reihenfolge in `src/xml.ts`, Summen und die Meldung zu neuen Kennzahlen in `src/pruefung.ts`, dazu XSD und Beispiel in `test-fixtures/`. Der Rundlauf in `src/xml.test.ts` wird rot, wenn im Beispiel eine Kennzahl steht, die das Paket nicht kennt. Neue Grenzen: `UVA_GRENZEN` in `src/pflicht.ts`.
 
 ## Quellen
 
@@ -30,6 +30,7 @@ Geprüft am 25.12.2026. XSD und Beispiel liegen unverändert in `test-fixtures/`
 
 ## Offen
 
+- **065 bei 070 = 0:** Die Bedingung des BMF verlangt nur, dass 070 vorhanden ist, die Meldung steuerbare Erwerbe. Das Paket folgt der Bedingung.
 - **Vorzeichen von 063:** wie 067 angenommen. Das BMF nennt für beide ein frei wählbares Vorzeichen, ein Rechenbeispiel gibt es nur für 067.
 - **Centdifferenzen:** `uvaZahllast` rechnet die Steuer aus der Summe je Kennzahl. Die gebuchte Steuer ist je Beleg gerundet und kann um Cent abweichen; wie das behandelt wird, ist in [haben-at#17](https://github.com/Speicherstadt/haben-at/issues/17) offen.
 - **Laufender Zeitraum:** In der Liste des BMF steht als Bedingung „ZRBIS > lfd. Monat“, die Meldung dazu verlangt einen Zeitraum vor dem laufenden. Das Paket folgt der Meldung.
