@@ -1,0 +1,36 @@
+# @haben/at-uva
+
+Umsatzsteuervoranmeldung (UVA, Formular U30) aus fertigen Kennzahlen: prüfen, Zahllast und Fälligkeit rechnen, XML für FinanzOnline schreiben. Ohne Datenbank und ohne Bezug auf die App ([haben-at#17](https://github.com/Speicherstadt/haben-at/issues/17)). Beträge sind ganze Cent und werden nie auf volle Euro gekürzt.
+
+- `pruefeU30(u30, heute)`: die Prüfregeln des BMF mit dessen Meldungen und die Wertebereiche der XSD; eine leere Liste heißt, dass nichts gefunden wurde. Nicht prüfbar sind das Umsatzsteuersignal und ob für den Zeitraum schon eine Voranmeldung, eine Festsetzung oder ein Jahresbescheid besteht; das meldet erst das Protokoll von FinanzOnline.
+- `u30Xml(u30, paket)`: das XML für den File Upload (`art` U30), eine Erklärung je Paket. Verletzt die Voranmeldung eine Regel, kommen die Fehler statt eines XML zurück. Kennzahlen mit 0 entfallen, außer 000 und 070. Zeichen außerhalb von ASCII stehen als Zeichenreferenz darin, damit der Inhalt in UTF-8 und iso-8859-1 gleich ist.
+- `uvaZahllast(betraege)`: positiv ist Zahllast, negativ Überschuss. Übermittelt wird der Betrag nicht, FinanzOnline rechnet selbst.
+- `uvaFaelligkeit(zeitraum)`: der 15. des zweitfolgenden Monats, sonst der nächste Tag, der kein Samstag, Sonntag, gesetzlicher Feiertag, Karfreitag oder 24. Dezember ist.
+- `uvaRhythmus(jahr, vorjahresumsatz)`: Monat oder Vierteljahr. `uvaEinreichung(angaben)`: einreichen, interne Voranmeldung oder nichts. Die beiden Grenzen zählen verschieden: Bei 55.000 € bleiben Umsätze außer Ansatz, die nach § 6 Abs. 1 Z 7 bis 28 UStG 1994 steuerfrei sind, bei 100.000 € nicht. Vor 2025 ist das Ergebnis `nicht-unterstuetzt`.
+
+Nicht enthalten: die Zuordnung von Buchungen zu Kennzahlen (folgt, sobald die Steuerschlüssel für Österreich stehen), die Übermittlung (`@haben/at-finanzonline`), Zeiträume vor 2022.
+
+## Bei einer Änderung des BMF
+
+Neue Kennzahl oder XSD: `src/kennzahlen.ts` (Wirkung, `ab`), Reihenfolge in `src/xml.ts`, Summen in `src/pruefung.ts`, dazu XSD und Beispiel in `test-fixtures/`. Der Rundlauf in `src/xml.test.ts` wird rot, wenn im Beispiel eine Kennzahl steht, die das Paket nicht kennt. Neue Grenzen: `UVA_GRENZEN` in `src/pflicht.ts`.
+
+## Quellen
+
+Geprüft am 25.12.2026. XSD und Beispiel liegen unverändert in `test-fixtures/`.
+
+| Was | Quelle |
+| --- | --- |
+| Aufbau ab 07/2026 | [XSD](https://www.bmf.gv.at/dam/jcr:2e90eb5d-ef76-48a8-922b-dbf62cc2f230/BMF_ERKLAERUNGS_UEBERMITTLUNG_U30_07_2026.xsd), [Beispiel](https://www.bmf.gv.at/dam/jcr:3f623d28-613a-4bdd-90b7-9a62d452ff23/BMF_ERKLAERUNGS_UEBERMITTLUNG_U30_07_2026.xml) und [Allgemeines](https://www.bmf.gv.at/dam/jcr:52749d8a-c16f-4a4f-9fb2-2a8d6441fdb4/BMF_Allgemeines_UVA_07_2026.pdf), Stand 24.04.2026 |
+| Aufbau ab 01/2022 | [XSD](https://www.bmf.gv.at/dam/jcr:5deafd50-12d6-4ac3-a9f7-0e234c690db2/BMF_ERKLAERUNGS_UEBERMITTLUNG_U30_01_2022.xsd), Stand 28.09.2021 |
+| Prüfregeln | [ab 07/2026](https://www.bmf.gv.at/dam/jcr:4180aed7-d33e-4949-b0ca-5999aaa185c6/BMF_Pruefungen_UVA_ab_07_2026.pdf), Stand 24.04.2026; [ab 01/2022](https://www.bmf.gv.at/dam/jcr:61659322-96da-4788-863f-35ebf0213024/BMF_Pruefungen_UVA_ab_01_2022.pdf), Stand 28.09.2021 |
+| Bedeutung der Kennzahlen | Ausfüllhilfen [U 30a 2026](https://formulare.bmf.gv.at/service/formulare/inter-Steuern/pdfd/2026/U30a.pdf) und [U 1a 2026](https://formulare.bmf.gv.at/service/formulare/inter-Steuern/pdfd/2026/U1a.pdf) |
+| Vorzeichen von 067 und 090 | BMF, [Entgeltsänderungen in der Umsatzsteuervoranmeldung](https://www.bmf.gv.at/dam/jcr:ca70136e-2995-41e6-8936-ca23e7582b01/Entgeltsaenderungen_in_der_Umsatzsteuervoranmeldung.pdf) |
+| Zeitraum und Fälligkeit | [§ 21 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=21), [§ 108](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10003940&Paragraf=108) und [§ 210 BAO](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10003940&Paragraf=210), [§ 7 Arbeitsruhegesetz](https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10008541) |
+| Grenze von 55.000 € | [Verordnung über die Abstandnahme von Voranmeldungen](https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10005119) |
+
+## Offen
+
+- **Vorzeichen von 063:** wie 067 angenommen. Das BMF nennt für beide ein frei wählbares Vorzeichen, ein Rechenbeispiel gibt es nur für 067.
+- **Centdifferenzen:** `uvaZahllast` rechnet die Steuer aus der Summe je Kennzahl. Die gebuchte Steuer ist je Beleg gerundet und kann um Cent abweichen; wie das behandelt wird, ist in [haben-at#17](https://github.com/Speicherstadt/haben-at/issues/17) offen.
+- **Laufender Zeitraum:** In der Liste des BMF steht als Bedingung „ZRBIS > lfd. Monat“, die Meldung dazu verlangt einen Zeitraum vor dem laufenden. Das Paket folgt der Meldung.
+- **Zeichensatz und Berichtigung:** ob FinanzOnline die Zeichenreferenzen in der Kundeninfo richtig zurückgibt und wie eine Berichtigung übermittelt wird, zeigt erst eine Test-Übermittlung.

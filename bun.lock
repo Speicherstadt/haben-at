@@ -117,6 +117,17 @@
         "@types/node": "^26.0.0",
       },
     },
+    "packages/at-uva": {
+      "name": "@haben/at-uva",
+      "version": "0.1.0",
+      "dependencies": {
+        "@haben/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/node": "^26.0.0",
+        "xmllint-wasm": "^5.3.0",
+      },
+    },
     "packages/core": {
       "name": "@haben/core",
       "version": "0.1.0",
@@ -347,6 +358,8 @@
     "@haben/at-firmenbuch": ["@haben/at-firmenbuch@workspace:packages/at-firmenbuch"],
 
     "@haben/at-gisa": ["@haben/at-gisa@workspace:packages/at-gisa"],
+
+    "@haben/at-uva": ["@haben/at-uva@workspace:packages/at-uva"],
 
     "@haben/core": ["@haben/core@workspace:packages/core"],
 
