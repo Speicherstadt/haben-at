@@ -38,6 +38,8 @@ describe("Zuordnung zum EKR", () => {
     expect(EKR_KATEGORIEN.geraeteMiete).toHaveProperty("offen");
     expect(EKR_KATEGORIEN.versorgungskassen).toHaveProperty("offen");
     expect(EKR_KATEGORIEN.berufsgenossenschaft).toHaveProperty("offen");
+    expect(EKR_KATEGORIEN.geschenke).toHaveProperty("offen");
+    expect(EKR_KATEGORIEN.geschenkeNichtAbziehbar).toHaveProperty("offen");
   });
 });
 
@@ -79,7 +81,6 @@ const HANDBUCH: Partial<Record<ExpenseCategory, [string, number]>> = {
   ausgangsfrachten: ["7300", 154],
   werbung: ["7650", 154],
   bewirtung: ["7660", 155],
-  geschenkeNichtAbziehbar: ["7661", 155],
   beratung: ["7750", 155],
   buchfuehrung: ["7740", 155],
   wareneinkauf: ["5000", 150],

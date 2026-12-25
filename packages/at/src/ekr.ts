@@ -43,7 +43,9 @@ export const EKR_KATEGORIEN: Readonly<Record<ExpenseCategory, EkrZuordnung>> = {
   // Die Abzugsfähigkeit folgt in Österreich § 20 Abs. 1 Z 3 EStG 1988, nicht der deutschen 70-%-Regel der Kategorie
   bewirtung: ekr("7660", "Repräsentation", 155),
   geschenke: { offen: "Österreich kennt keine 50-€-Grenze; ob Werbung (7650) oder nicht abzugsfähige Repräsentation (7661), hängt vom Einzelfall ab" },
-  geschenkeNichtAbziehbar: ekr("7661", "Nicht abziehbare Repräsentationskosten", 155),
+  geschenkeNichtAbziehbar: {
+    offen: "Die Kategorie trennt nach der deutschen 50-€-Grenze; ob nicht abzugsfähige Repräsentation (7661) oder Werbung (7650), klärt die Steuerberatung",
+  },
   beratung: ekr("7750", "Rechtsberatung und sonstige Beratung", 155),
   buchfuehrung: ekr("7740", "Steuerberatung", 155),
   wareneinkauf: ekr("5000", "Einsatz von Waren", 150),
