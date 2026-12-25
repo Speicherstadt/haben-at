@@ -17,7 +17,7 @@ export interface BetriebsausgabenpauschaleEingabeAT {
   /**
    * „Bestätigt“ heißt: Einkünfte aus einer aktiv ausgeübten Tätigkeit nach § 22 oder § 23 EStG 1988, keine Buchführungspflicht,
    * keine freiwillige Buchführung und keine Sperrfrist (§ 17 Abs. 1, Abs. 2 Z 1 und Abs. 3 EStG 1988, EStR 2000 Rz 4101 und
-   * 4113a). Sonst der Grund, der entgegensteht.
+   * 4113a). Sonst der Grund, der entgegensteht, oder „unbekannt“.
    */
   voraussetzungen: (typeof VORAUSSETZUNGEN)[number];
   /**
@@ -76,7 +76,7 @@ export function berechneBetriebsausgabenpauschaleAT(eingabe: Betriebsausgabenpau
   const grenze = pruefeBasispauschalierungUmsatzgrenzeAT({ jahr, vorjahr });
   if (grenze.status === "ungueltige-eingabe") return grenze;
   const stand = BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT.find((rechtsstand) => rechtsstand.jahr === jahr);
-  if (!stand || grenze.status === "rechtsstand-nicht-unterstuetzt") return { status: "rechtsstand-nicht-unterstuetzt" };
+  if (!stand) return { status: "rechtsstand-nicht-unterstuetzt" };
   const ungueltig = pruefeEingabe(eingabe);
   if (ungueltig) return ungueltig;
 
