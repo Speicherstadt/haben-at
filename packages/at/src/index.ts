@@ -77,3 +77,9 @@ export {
   type RechnungSteuergruppeAT,
 } from "./rechnungsmerkmale.ts";
 export { steuersatzAnbieterAT } from "./steuersatz-anbieter.ts";
+export {
+  berechneZusaetzlicheBetriebsausgabenAT,
+  type ZusaetzlicheAusgabeAT,
+  type ZusaetzlicheAusgabeEntscheidungAT,
+  type ZusaetzlicheBetriebsausgabenErgebnisAT,
+} from "./zusaetzliche-betriebsausgaben.ts";
