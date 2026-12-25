@@ -23,7 +23,7 @@ export const EKR_KATEGORIEN: Readonly<Record<ExpenseCategory, EkrZuordnung>> = {
   reparatur: ekr("7205", "Instandhaltung der Geschäftsausstattung", 153),
   miete: { offen: "Das Konto hängt vom Steuersatz der Miete ab (7400 20 %, 7401 10 %, 7402 0 %); die Kategorie kennt ihn nicht" },
   arbeitszimmer: { offen: "Das Arbeitszimmer regelt Österreich anders (§ 20 Abs. 1 Z 2 lit. d EStG 1988); kein Konto dafür" },
-  geraeteMiete: ekr("7400", "Miete mit 20 % Umsatzsteuer", 154),
+  geraeteMiete: { offen: "Das Konto hängt vom Steuersatz der Miete ab (7400 20 %, 7401 10 %, 7402 0 %); die Kategorie kennt ihn nicht" },
   geraeteLeasing: ekr("7440", "Leasing", 154),
   hardware: ekr("0680", "Geringwertige Wirtschaftsgüter außerhalb der Erzeugung", 141),
   telefon: ekr("7380", "Telefonkosten", 154),
@@ -43,7 +43,7 @@ export const EKR_KATEGORIEN: Readonly<Record<ExpenseCategory, EkrZuordnung>> = {
   // Die Abzugsfähigkeit folgt in Österreich § 20 Abs. 1 Z 3 EStG 1988, nicht der deutschen 70-%-Regel der Kategorie
   bewirtung: ekr("7660", "Repräsentation", 155),
   geschenke: { offen: "Österreich kennt keine 50-€-Grenze; ob Werbung (7650) oder nicht abzugsfähige Repräsentation (7661), hängt vom Einzelfall ab" },
-  geschenkeNichtAbziehbar: ekr("7661", "Repräsentation, nicht abzugsfähig", 155),
+  geschenkeNichtAbziehbar: ekr("7661", "Nicht abziehbare Repräsentationskosten", 155),
   beratung: ekr("7750", "Rechtsberatung und sonstige Beratung", 155),
   buchfuehrung: ekr("7740", "Steuerberatung", 155),
   wareneinkauf: ekr("5000", "Einsatz von Waren", 150),
@@ -62,7 +62,7 @@ export const EKR_KATEGORIEN: Readonly<Record<ExpenseCategory, EkrZuordnung>> = {
   versicherung: ekr("7700", "Versicherungsprämien", 155),
   beitraege: ekr("7785", "Beiträge für Mitgliedschaften", 155),
   berufsgenossenschaft: { offen: "Eine Berufsgenossenschaft gibt es in Österreich nicht; die Unfallversicherung läuft über die Sozialversicherung" },
-  versorgungskassen: { offen: "Altersversorgung der Arbeitnehmer gehört zur Lohnverrechnung, die Haben AT nicht plant (#3)" },
+  versorgungskassen: { offen: "Pensionskasse (6454) oder übrige Altersversorgung (6455); welches, entscheidet die Steuerberatung" },
   sonstiges: ekr("7840", "Übriger betrieblicher Aufwand", 155),
   anlage: ekr("0660", "Übrige Betriebs- und Geschäftsausstattung", 141),
   einfuhrumsatzsteuer: ekr("2510", "Einfuhrumsatzsteuer aus Bescheiden des Zolls", 144),
@@ -81,7 +81,7 @@ export const EKR_ERLOESE: ReadonlyMap<BasisPoints, EkrZuordnung> = new Map<Basis
   [0, { offen: "Das Konto hängt vom Grund der Steuerfreiheit ab (etwa Ausfuhr, Kleinunternehmer, innergemeinschaftliche Lieferung)" }],
 ]);
 
-/** EKR-Konto zu einem Aufwandskonto aus SKR03 oder SKR04 über seine Ausgabenkategorie; dieselbe Kategorie, dasselbe Konto */
+/** EKR-Konto zu einem Aufwandskonto aus SKR03 oder SKR04 über seine Ausgabenkategorie; dieselbe Kategorie, dasselbe Konto. Ein eigenes Konto unter einer Kategorie (#270) fragt der Aufrufer über deren Konto an */
 export function ekrKonto(kontenrahmen: Kontenrahmen, konto: string): EkrZuordnung {
   const kategorie = EXPENSE_CATEGORY_KEYS.find((k) => EXPENSE_CATEGORIES[k][kontenrahmen] === konto);
   return kategorie ? EKR_KATEGORIEN[kategorie] : { offen: `Konto ${konto} im ${kontenrahmen} gehört zu keiner Ausgabenkategorie` };
@@ -89,5 +89,5 @@ export function ekrKonto(kontenrahmen: Kontenrahmen, konto: string): EkrZuordnun
 
 /** EKR-Erlöskonto zu einem Steuersatz in Basispunkten; offen, wenn das Handbuch keins nennt oder der Satz unbekannt ist */
 export function ekrErloeskonto(satz: BasisPoints): EkrZuordnung {
-  return EKR_ERLOESE.get(satz) ?? { offen: `Kein österreichischer Steuersatz: ${satz} Basispunkte` };
+  return EKR_ERLOESE.get(satz) ?? { offen: `Kein Satz aus STEUERSAETZE_AT: ${satz} Basispunkte` };
 }

@@ -35,6 +35,8 @@ describe("Zuordnung zum EKR", () => {
 
   it("lässt das Konto offen, wo die Kategorie in Österreich kein eindeutiges hat", () => {
     expect(EKR_KATEGORIEN.miete).toHaveProperty("offen");
+    expect(EKR_KATEGORIEN.geraeteMiete).toHaveProperty("offen");
+    expect(EKR_KATEGORIEN.versorgungskassen).toHaveProperty("offen");
     expect(EKR_KATEGORIEN.berufsgenossenschaft).toHaveProperty("offen");
   });
 });
@@ -53,7 +55,7 @@ describe("Erlöskonten im EKR", () => {
     expect(ekrErloeskonto(satz)).toHaveProperty("offen");
   });
 
-  it("meldet einen Satz, den Österreich nicht hat", () => {
-    expect(ekrErloeskonto(1900)).toEqual({ offen: "Kein österreichischer Steuersatz: 1900 Basispunkte" });
+  it("meldet einen Satz, der nicht in STEUERSAETZE_AT steht", () => {
+    expect(ekrErloeskonto(700)).toEqual({ offen: "Kein Satz aus STEUERSAETZE_AT: 700 Basispunkte" });
   });
 });
