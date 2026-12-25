@@ -33,7 +33,8 @@ export type UvaRhythmus = { art: "monat" } | { art: "quartal"; monatWaehlbar: tr
 /**
  * Monat oder Vierteljahr nach § 21 Abs. 2 UStG 1994. Bis 100.000 € gilt das Vierteljahr; den Monat wählt, wer die
  * Voranmeldung für den ersten Monat des Jahres fristgerecht abgibt oder, ohne Pflicht zur Einreichung, die Vorauszahlung
- * dafür rechtzeitig zahlt (UStR 2000 Rz 2776).
+ * dafür rechtzeitig zahlt (UStR 2000 Rz 2776). Gilt nur, wenn der Veranlagungszeitraum das Kalenderjahr ist; bei einem
+ * abweichenden bleibt es immer beim Monat (Rz 2778), das weiß der Aufrufer.
  *
  * @param vorjahresumsatz alle Umsätze nach § 1 Abs. 1 Z 1 und 2 UStG 1994, anders als bei `uvaEinreichung`. Im Jahr der
  * Gründung der voraussichtliche Umsatz, bei einem kürzeren Zeitraum auf das Jahr hochgerechnet (UStR 2000 Rz 2777)

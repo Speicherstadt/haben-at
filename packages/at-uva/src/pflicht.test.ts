@@ -46,6 +46,16 @@ describe("Einreichen oder intern", () => {
       { vorjahresumsatzOhneBefreite: 10_000_000, nurUnechtBefreiteUmsaetze: true, zahllast: 300_000 },
       { art: "einreichen", grund: "vorjahresumsatz" },
     ],
+    [
+      "nur befreite Umsätze, aber Überschuss",
+      { vorjahresumsatzOhneBefreite: 10_000_000, nurUnechtBefreiteUmsaetze: true, zahllast: -1 },
+      { art: "einreichen", grund: "vorjahresumsatz" },
+    ],
+    [
+      "nur befreite Umsätze, aber Aufforderung des Finanzamts",
+      { nurUnechtBefreiteUmsaetze: true, zahllast: 0, vomFinanzamtAufgefordert: true },
+      { art: "einreichen", grund: "aufforderung" },
+    ],
     ["Überschuss bei 50.000 €", { zahllast: -1 }, { art: "einreichen-fuer-gutschrift" }],
     ["weder Zahllast noch Überschuss", { zahllast: 0, rechtzeitigBezahlt: null }, { art: "nichts" }],
     ["Aufforderung des Finanzamts", { zahllast: 0, vomFinanzamtAufgefordert: true }, { art: "einreichen", grund: "aufforderung" }],
