@@ -29,27 +29,28 @@ describe.skipIf(!testDatabaseUrl)("Wege zur Betriebsstätte in Haben AT buchen (
               'ATU12345675', 'BY', 'DE89370400440532013000', ${versteuerung}, ${kontenrahmen}, 'einzelunternehmen', 14, 2026)`;
   }
 
-  for (const [kontenrahmen, versteuerung] of [
-    ["SKR03", "ist"],
-    ["SKR04", "soll"],
+  // Aufwand und Privateinlage wie in Haben (packages/core/src/pauschalen.ts), nicht das Konto der Entfernungspauschale (4678, 6688)
+  for (const [kontenrahmen, versteuerung, aufwand, privateinlage] of [
+    ["SKR03", "ist", "4673", "1890"],
+    ["SKR04", "soll", "6673", "2180"],
   ] as const) {
     it(`bucht 12 km zur Betriebsstätte und zurück als Fahrt: 24 km × 0,50 € = 12,00 € (${kontenrahmen}, ${versteuerung})`, async () => {
       await firma(kontenrahmen, versteuerung);
       const weg = { art: "fahrt", date: "2026-04-14", description: "Wohnung – Atelier", km: 12, fahrzeug: "pkw", hinUndZurueck: true };
       const pauschale = await buchhaltung.createPauschale("at", weg, "2026-04-30");
       expect(pauschale.amount).toBe(1_200);
-      const zeilen = await sql`select debit::int, credit::int from journal_lines where entry_id = ${pauschale.journalEntryId} order by debit desc`;
-      expect(zeilen.map((z: { debit: number; credit: number }) => [z.debit, z.credit])).toEqual([
-        [1_200, 0],
-        [0, 1_200],
+      const zeilen = await sql`select account, debit::int, credit::int from journal_lines where entry_id = ${pauschale.journalEntryId} order by debit desc`;
+      expect([...zeilen]).toEqual([
+        { account: aufwand, debit: 1_200, credit: 0 },
+        { account: privateinlage, debit: 0, credit: 1_200 },
       ]);
     });
-
-    it(`bucht keine deutsche Entfernungspauschale (${kontenrahmen}, ${versteuerung})`, async () => {
-      await firma(kontenrahmen, versteuerung);
-      const wege = { art: "entfernung", month: "2026-04", tage: 15, km: 12, betriebsstaette: "Atelier" };
-      await expect(buchhaltung.createPauschale("at", wege, "2026-04-30")).rejects.toThrow(/keine eigene Pauschale/);
-      expect(await sql`select 1 from pauschalen`).toHaveLength(0);
-    });
   }
+
+  it("bucht keine deutsche Entfernungspauschale", async () => {
+    await firma("SKR03", "ist");
+    const wege = { art: "entfernung", month: "2026-04", tage: 15, km: 12, betriebsstaette: "Atelier" };
+    await expect(buchhaltung.createPauschale("at", wege, "2026-04-30")).rejects.toThrow(/keine eigene Pauschale/);
+    expect(await sql`select 1 from pauschalen`).toHaveLength(0);
+  });
 });

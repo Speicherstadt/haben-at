@@ -9,7 +9,7 @@ import { FAHRZEUG_AT_LABEL, FAHRZEUGE_AT } from "./kilometergeld-saetze.ts";
  *
  * Wege von der Wohnung zur Betriebsstätte sind Betriebsausgaben, außer der Wohnsitz liegt aus persönlichen Gründen
  * außerhalb der üblichen Entfernung (bis 120 km), EStR 2000 Rz 1528. Bei einem Fahrzeug außerhalb des Betriebsvermögens
- * zählt dafür das Kilometergeld je betrieblich gefahrenem Kilometer (§ 4 Abs. 1 und 2 KmGV, EStR 2000 Rz 1613 f.).
+ * zählt dafür das Kilometergeld je betrieblich gefahrenem Kilometer (§ 4 Abs. 1 bis 3 KmGV, EStR 2000 Rz 1613 f.).
  * Beide Rz idF vom 21.04.2026: https://findok.bmf.gv.at/findok/volltext?segmentId=169c6fe2-b9b7-45ab-9598-f83f40106103
  * und https://findok.bmf.gv.at/findok/volltext?segmentId=4381c77b-a156-45d6-bbc1-cc790cf35a81
  */
