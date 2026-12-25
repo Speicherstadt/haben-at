@@ -58,6 +58,12 @@ const fehlerWenn = (verletzt: boolean, regel: string, text: string, kennzahlen: 
 function statt(kennzahl: U30Kennzahl): string {
   // Zählt in der Zahllast wie Steuer, betrifft aber den Vorsteuerabzug; verrechnet bleibt die Zahllast gleich
   if (kennzahl === "062") return "Hier ist 0 einzutragen und der Betrag mit der Vorsteuer zu verrechnen, zu der er gehört, etwa in Kennzahl 060.";
+  if (kennzahl === "000" || kennzahl === "070") {
+    // Der Rat zu den anderen Kennzahlen erhöht die Summe schon, hier käme die Minderung sonst doppelt dazu
+    return "Zuerst sind die negativen Kennzahlen zu berichtigen, aus denen sich diese Summe ergibt; sie ändert sich dabei mit.";
+  }
+  // Zählt neben 000 zur Summe der steuerbaren Umsätze; verrechnet bleibt sie gleich
+  if (kennzahl === "001") return "Hier ist 0 einzutragen und Kennzahl 000 um den Betrag ohne Minuszeichen zu verringern.";
   // Die Summe enthält die Minderung schon und muss mit der auf 0 gesetzten Kennzahl wieder aufgehen
   const summenkennzahl = [...ERWERBE, "071"].includes(kennzahl) ? "070" : "000";
   const mitSumme = `Hier ist 0 einzutragen und die Summe in Kennzahl ${summenkennzahl} um denselben Betrag zu erhöhen`;

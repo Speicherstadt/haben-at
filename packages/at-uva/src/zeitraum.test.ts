@@ -24,6 +24,7 @@ describe("Fälligkeit", () => {
     ["Werktag", monat(2026, 7), "2026-09-15"],
     ["Juni 2026: Samstag und Mariä Himmelfahrt, Beispiel des BMF", monat(2026, 6), "2026-08-17"],
     ["Sonntag", monat(2026, 1), "2026-03-16"],
+    ["Oktober fällt noch ins selbe Jahr", monat(2026, 10), "2026-12-15"],
     ["November fällt ins nächste Jahr", monat(2026, 11), "2027-01-15"],
     ["Dezember fällt ins nächste Jahr", monat(2026, 12), "2027-02-15"],
     ["Quartal wie sein letzter Monat", quartal(2026, 2), "2026-08-17"],

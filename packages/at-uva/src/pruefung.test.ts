@@ -134,7 +134,10 @@ describe("Wertebereiche der XSD", () => {
     ["062", "etwa in Kennzahl 060"],
     ["021", "in Kennzahl 000 um denselben Betrag zu erhöhen."],
     ["071", "in Kennzahl 070 um denselben Betrag zu erhöhen."],
-    ["000", "darf nicht negativ sein. Hier ist 0 einzutragen."],
+    ["000", "Zuerst sind die negativen Kennzahlen zu berichtigen, aus denen sich diese Summe ergibt; sie ändert sich dabei mit."],
+    ["070", "Zuerst sind die negativen Kennzahlen zu berichtigen, aus denen sich diese Summe ergibt; sie ändert sich dabei mit."],
+    ["001", "Hier ist 0 einzutragen und Kennzahl 000 um den Betrag ohne Minuszeichen zu verringern."],
+    ["076", "darf nicht negativ sein. Hier ist 0 einzutragen."],
     ["011", "in Kennzahl 000 um denselben Betrag zu erhöhen."],
     ["016", "in Kennzahl 000 um denselben Betrag zu erhöhen."],
   ] as const)("nennt bei negativer KZ %s den richtigen Weg: %s", (kennzahl, weg) => {
@@ -153,6 +156,19 @@ describe("Wertebereiche der XSD", () => {
     // 80.000 Umsatz, davon 1.000 Bauleistungen, Minderung der Bauleistungen 3.000
     expect(regelnZu({ "000": 7_700_000, "021": -200_000, "022": 7_900_000 })).toEqual(["betrag-negativ"]);
     expect(regelnZu({ "000": 7_900_000, "021": 0, "022": 7_900_000 })).toEqual([]);
+  });
+
+  it("geht auf, wenn auch die Summe negativ ist", () => {
+    // 100 € zu 20 % und eine Gutschrift von 150 € zu 10 %
+    expect(regelnZu({ "000": -5_000, "022": 10_000, "029": -15_000 })).toEqual(["betrag-negativ", "betrag-negativ", "steuerfrei"]);
+    expect(regelnZu({ "000": -5_000 + 15_000, "022": 10_000, "029": 0, "090": -1_500 })).toEqual([]);
+    expect(regelnZu({ "000": 0, "070": -5_000, "072": 10_000, "073": -15_000 })).toEqual(["betrag-negativ", "betrag-negativ", "erwerb-steuerfrei"]);
+    expect(regelnZu({ "000": 0, "070": -5_000 + 15_000, "072": 10_000, "073": 0, "090": -1_500 })).toEqual([]);
+    // Eigenverbrauch
+    expect(regelnZu({ "000": 10_000, "001": -1_000, "022": 9_000 })).toEqual(["betrag-negativ"]);
+    expect(regelnZu({ "000": 10_000 - 1_000, "001": 0, "022": 9_000 })).toEqual([]);
+    expect(regelnZu({ "000": 5_000, "001": -10_000, "022": -5_000 })).toEqual(["betrag-negativ", "betrag-negativ", "steuerfrei"]);
+    expect(regelnZu({ "000": 5_000 - 10_000 + 5_000, "001": 0, "022": 0, "090": -1_000 })).toEqual([]);
   });
 
   it("lehnt Bruchteile von Cent, unendliche und zu große Beträge ab", () => {
