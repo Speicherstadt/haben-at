@@ -114,6 +114,13 @@
         "@types/node": "^26.0.0",
       },
     },
+    "packages/at-uid": {
+      "name": "@haben/at-uid",
+      "version": "0.1.0",
+      "dependencies": {
+        "fast-xml-parser": "^5.12.1",
+      },
+    },
     "packages/core": {
       "name": "@haben/core",
       "version": "0.1.0",
@@ -344,6 +351,8 @@
     "@haben/at-firmenbuch": ["@haben/at-firmenbuch@workspace:packages/at-firmenbuch"],
 
     "@haben/at-gisa": ["@haben/at-gisa@workspace:packages/at-gisa"],
+
+    "@haben/at-uid": ["@haben/at-uid@workspace:packages/at-uid"],
 
     "@haben/core": ["@haben/core@workspace:packages/core"],
 
