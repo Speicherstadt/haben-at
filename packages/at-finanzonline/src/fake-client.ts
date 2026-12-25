@@ -5,6 +5,7 @@
  */
 import { type FinanzOnline, finanzOnline } from "./client.ts";
 import { zeitpunkt } from "./databox.ts";
+import type { FonArt } from "./fileupload.ts";
 import { FON_AKTIONEN, FON_DIENSTE, type FonAktion, knoten, leseXml, umschlag as requestXml, text, xmlText } from "./soap.ts";
 
 export type FakeAntwort =
@@ -37,6 +38,17 @@ interface Zustellung {
 }
 
 const TAG_MS = 86_400_000;
+/** Arten mit eigenem Eintrag unter `P` in der Liste der Anbringen (DataBox-PDF, Abschnitt 6); bei allen anderen bleibt `anbringen` leer */
+const PROTOKOLL_MIT_ANBRINGEN: readonly FonArt[] = ["107", "107AB", "107HW", "GIR", "QUOTE", "SOER", "UEB_SA", "VAT", "VATAB", "VPDGD"];
+
+/** Zeitpunkt der Zustellung wie von FinanzOnline: österreichische Zeit mit Millisekunden und Zone */
+function mitZone(datum: Date): string {
+  const uhr = zeitpunkt(datum);
+  const millis = datum.toISOString().slice(19, 23);
+  const stunden = Math.round((Date.parse(`${uhr}${millis}Z`) - datum.getTime()) / 3_600_000);
+  return `${uhr}${millis}+0${stunden}:00`;
+}
+
 /** Nie den rohen Login festhalten: die Felder der XSD in ihrer Reihenfolge, die PIN als `***` */
 const loginOhnePin = (f: Record<string, string>) =>
   requestXml("login", [
@@ -124,12 +136,14 @@ function hochladen(zustand: Zustand, f: Record<string, string>): Antwortdaten {
   if (!(f.data ?? "").includes("<ERKLAERUNGS_UEBERMITTLUNG")) return { rc: -4, msg: "Fake: ERKLAERUNGS_UEBERMITTLUNG fehlt." };
   zustand.zaehler.paket += 1;
   const art = f.art ?? "";
-  const jetzt = zeitpunkt(zustand.jetzt());
+  const jetzt = mitZone(zustand.jetzt());
+  // Die Kennung des Übermittlers steht im Protokoll je Satz (BMF, Allgemeines – Protokolle)
+  const kundeninfo = (f.data ?? "").match(/<KUNDENINFO>[^<]*<\/KUNDENINFO>/g) ?? [];
   zustand.databox.push({
     eintrag: {
       stnr: "",
       name: "NICHT ECHT",
-      anbringen: art,
+      anbringen: PROTOKOLL_MIT_ANBRINGEN.some((a) => a === art) ? art : "",
       zrvon: "",
       zrbis: "",
       datbesch: jetzt.slice(0, 10),
@@ -141,13 +155,13 @@ function hochladen(zustand: Zustand, f: Record<string, string>): Antwortdaten {
     },
     inhalt:
       `<?xml version="1.0" encoding="UTF-8"?><FAKE_PROTOKOLL><HINWEIS>NICHT ECHT: nichts wurde an FinanzOnline übermittelt.</HINWEIS>` +
-      `<ART>${xmlText(art)}</ART><UEBERMITTLUNG>${xmlText(f.uebermittlung ?? "")}</UEBERMITTLUNG></FAKE_PROTOKOLL>`,
+      `<ART>${xmlText(art)}</ART><UEBERMITTLUNG>${xmlText(f.uebermittlung ?? "")}</UEBERMITTLUNG>${kundeninfo.join("")}</FAKE_PROTOKOLL>`,
     gelesen: false,
   });
   return { rc: 0, msg: "Daten angenommen (Fake, nichts wurde an FinanzOnline gesendet)." };
 }
 
-/** Zeitfenster wie im PDF, Abschnitt 4; die Zeitpunkte ohne Zone als Uhrzeit verglichen */
+/** Zeitfenster wie im PDF, Abschnitt 4; die Zeitpunkte ohne Millisekunden und Zone als Uhrzeit verglichen */
 function liste(zustand: Zustand, f: Record<string, string>): Antwortdaten {
   const { ts_zust_von: von, ts_zust_bis: bis, erltyp } = f;
   if (!von !== !bis) return { rc: -4, msg: "ts_zust_von und ts_zust_bis müssen angegeben werden." };
@@ -157,7 +171,8 @@ function liste(zustand: Zustand, f: Record<string, string>): Antwortdaten {
   if (von && bis && Date.parse(`${bis}Z`) - Date.parse(`${von}Z`) > 7 * TAG_MS) {
     return { rc: -6, msg: "ts_zust_bis darf nicht größer als ts_zust_von + 7 Tage sein." };
   }
-  const imZeitraum = (z: Zustellung) => (von && bis ? (z.eintrag.ts_zust ?? "") >= von && (z.eintrag.ts_zust ?? "") <= bis : !z.gelesen);
+  const uhr = (z: Zustellung) => (z.eintrag.ts_zust ?? "").slice(0, 19);
+  const imZeitraum = (z: Zustellung) => (von && bis ? uhr(z) >= von && uhr(z) <= bis : !z.gelesen);
   const treffer = zustand.databox.filter((z) => (!erltyp || z.eintrag.erltyp === erltyp) && imZeitraum(z));
   const mehr = treffer.map((z) => `<ns2:result>${felderXml({ ...z.eintrag, status: z.gelesen ? "1" : "" })}</ns2:result>`).join("");
   return { rc: 0, mehr };

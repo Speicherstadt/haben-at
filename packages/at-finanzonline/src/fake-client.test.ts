@@ -34,11 +34,39 @@ describe("Fake-FinanzOnline (NICHT ECHT)", () => {
     expect(ergebnis.art).toBe("ok");
     if (ergebnis.art !== "ok") return;
     const { protokoll, dokument, danach, zeitraum } = ergebnis.daten;
-    expect(protokoll).toMatchObject({ anbringen: "U30", erltyp: "P", fileart: "XML", status: "", ts_zust: "2026-12-14T12:00:00" });
+    expect(protokoll).toMatchObject({ anbringen: "", erltyp: "P", fileart: "XML", status: "", ts_zust: "2026-12-14T12:00:00.000+01:00" });
     expect(dokument.art === "ok" && new TextDecoder().decode(dokument.daten)).toContain("NICHT ECHT");
     // ohne Zeitraum nur ungelesene, mit Zeitraum auch gelesene
     expect(danach).toEqual({ art: "ok", daten: [] });
     expect(zeitraum.art === "ok" && zeitraum.daten.map((e) => e.status)).toEqual(["1"]);
+  });
+
+  it("nennt das Anbringen im Protokoll nur bei Arten mit eigenem Eintrag, den Zeitpunkt mit Zone", async () => {
+    const client = fakeFinanzOnline({ jetzt: () => new Date("2026-07-01T10:00:00.250Z") });
+    const liste = await client.mitSession(zugang(), async (s) => {
+      await s.upload("U30", "T", UVA);
+      await s.upload("VAT", "T", UVA);
+      return s.databox({ erltyp: "P" });
+    });
+    // BMF, DataBox-Download-Webservice, Abschnitt 6: U30 steht unter P nicht, VAT schon
+    expect(liste.art === "ok" && liste.daten.map((e) => [e.anbringen, e.ts_zust])).toEqual([
+      ["", "2026-07-01T12:00:00.250+02:00"],
+      ["VAT", "2026-07-01T12:00:00.250+02:00"],
+    ]);
+  });
+
+  it("gibt die KUNDENINFO im Protokoll zurück, darüber lassen sich gleichzeitige Übermittlungen zuordnen", async () => {
+    const client = fakeFinanzOnline({ jetzt: () => JETZT });
+    const dokumente = await client.mitSession(zugang(), async (s) => {
+      await s.upload("U30", "T", UVA.replace("2026-11", "2026-10 &amp; Ä"));
+      await s.upload("U30", "T", UVA);
+      const liste = await s.databox({ erltyp: "P" });
+      const keys = liste.art === "ok" ? liste.daten.map((e) => e.applkey) : [];
+      const inhalte = await Promise.all(keys.map((key) => s.databoxEintrag(key)));
+      return { art: "ok", daten: inhalte.map((d) => (d.art === "ok" ? new TextDecoder().decode(d.daten) : "")) };
+    });
+    const kundeninfos = dokumente.art === "ok" ? dokumente.daten.map((d) => /<KUNDENINFO>.*<\/KUNDENINFO>/.exec(d)?.[0]) : [];
+    expect(kundeninfos).toEqual(["<KUNDENINFO>UVA-2026-10 &amp; Ä</KUNDENINFO>", "<KUNDENINFO>UVA-2026-11</KUNDENINFO>"]);
   });
 
   it("lehnt Daten ohne ERKLAERUNGS_UEBERMITTLUNG mit rc -4 ab", async () => {

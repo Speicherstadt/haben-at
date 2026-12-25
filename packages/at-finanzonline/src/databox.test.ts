@@ -8,7 +8,7 @@ const TAG = 86_400_000;
 const tageZurueck = (tage: number) => new Date(JETZT.getTime() - tage * TAG);
 
 const eintragXml = (applkey: string, mitBetreff = true) =>
-  `<ns2:result><ns2:stnr>000000000</ns2:stnr><ns2:name>Muster</ns2:name><ns2:anbringen>U30</ns2:anbringen><ns2:zrvon>2026-11</ns2:zrvon><ns2:zrbis>2026-11</ns2:zrbis><ns2:datbesch>2026-12-10</ns2:datbesch><ns2:erltyp>P</ns2:erltyp><ns2:fileart>XML</ns2:fileart><ns2:ts_zust>2026-12-10T08:00:00</ns2:ts_zust><ns2:applkey>${applkey}</ns2:applkey><ns2:filebez>Protokoll</ns2:filebez><ns2:status/>${mitBetreff ? "<ns2:betreff>Übermittlungsprotokoll</ns2:betreff>" : ""}</ns2:result>`;
+  `<ns2:result><ns2:stnr>000000000</ns2:stnr><ns2:name>Muster</ns2:name><ns2:anbringen>${mitBetreff ? "VAT" : ""}</ns2:anbringen><ns2:zrvon>2026-11</ns2:zrvon><ns2:zrbis>2026-11</ns2:zrbis><ns2:datbesch>2026-12-10</ns2:datbesch><ns2:erltyp>P</ns2:erltyp><ns2:fileart>XML</ns2:fileart><ns2:ts_zust>2026-12-10T08:00:00.066+01:00</ns2:ts_zust><ns2:applkey>${applkey}</ns2:applkey><ns2:filebez>Protokoll</ns2:filebez><ns2:status/>${mitBetreff ? "<ns2:betreff>Übermittlungsprotokoll</ns2:betreff>" : ""}</ns2:result>`;
 const listeXml = (...eintraege: string[]) =>
   `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:getDataboxResponse xmlns:ns2="https://finanzonline.bmf.gv.at/fon/ws/databox"><ns2:rc>0</ns2:rc>${eintraege.join("")}</ns2:getDataboxResponse></S:Body></S:Envelope>`;
 const eintragAntwort = (result: string) =>
@@ -86,13 +86,13 @@ describe("DataBox-Download-Webservice (haben-at#17)", () => {
         {
           stnr: "000000000",
           name: "Muster",
-          anbringen: "U30",
+          anbringen: "VAT",
           zrvon: "2026-11",
           zrbis: "2026-11",
           datbesch: "2026-12-10",
           erltyp: "P",
           fileart: "XML",
-          ts_zust: "2026-12-10T08:00:00",
+          ts_zust: "2026-12-10T08:00:00.066+01:00",
           applkey: "K1",
           filebez: "Protokoll",
           status: "",
@@ -101,7 +101,7 @@ describe("DataBox-Download-Webservice (haben-at#17)", () => {
       ],
     });
     const ohne = await databox(v, zugang(), ID, {}, JETZT);
-    expect(ohne.art === "ok" && ohne.daten[0]?.betreff).toBeNull();
+    expect(ohne.art === "ok" && ohne.daten[0]).toMatchObject({ anbringen: "", betreff: null });
   });
 
   it("fragt einen langen Zeitraum in Abschnitten ab und liefert doppelte Einträge einmal", async () => {

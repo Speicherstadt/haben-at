@@ -25,13 +25,14 @@ export type Erltyp = "AE" | "AF" | "AK" | "AZ" | "B" | "DL" | "E" | "EU" | "FB" 
 export interface DataboxEintrag {
   stnr: string;
   name: string;
+  /** Leer beim Protokoll vieler Arten, auch der UVA (`U30`): nach `erltyp` `P` suchen, nicht nach der Art */
   anbringen: string;
   zrvon: string;
   zrbis: string;
   datbesch: string;
   erltyp: string;
   fileart: string;
-  /** Zeitpunkt der Zustellung */
+  /** Zeitpunkt der Zustellung, unverändert von FinanzOnline: mit Zone, etwa `2026-12-07T05:42:48.066+01:00` */
   ts_zust: string;
   /** Dokumentschlüssel für `getDataboxEntry` */
   applkey: string;
