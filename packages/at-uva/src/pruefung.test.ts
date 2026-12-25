@@ -127,10 +127,11 @@ describe("Wertebereiche der XSD", () => {
   });
 
   it.each([
-    ["022", "Kennzahl 090"],
+    ["022", "in Kennzahl 000 um denselben Betrag zu erhöhen und die Steuer darauf als Berichtigung in Kennzahl 090"],
+    ["073", "in Kennzahl 070 um denselben Betrag zu erhöhen und die Steuer darauf als Berichtigung in Kennzahl 090"],
     ["057", "Kennzahl 090"],
     ["060", "Kennzahl 067"],
-    ["062", "Kennzahl 067"],
+    ["062", "etwa in Kennzahl 060"],
     ["021", "ist 0 einzutragen"],
     ["011", "ist 0 einzutragen"],
     ["016", "ist 0 einzutragen"],
@@ -138,7 +139,15 @@ describe("Wertebereiche der XSD", () => {
     // BMF, Entgeltsänderungen in der UVA, 1 und 2.1 Beispiel 2: 021 und steuerfreie Umsätze ändern die Zahllast nicht
     const [fehler] = pruefeU30({ ...u30, betraege: { "000": 0, [kennzahl]: -1 } }, HEUTE).filter(({ regel }) => regel === "betrag-negativ");
     expect(fehler!.text).toContain(weg);
-    expect(["090", "067"].filter((berichtigung) => fehler!.text.includes(berichtigung))).toHaveLength(weg.startsWith("Kennzahl") ? 1 : 0);
+    expect(["090", "067"].filter((berichtigung) => fehler!.text.includes(berichtigung))).toEqual(
+      ["090", "067"].filter((berichtigung) => weg.includes(berichtigung)),
+    );
+  });
+
+  it("geht auf, wenn man dem Rat folgt: Beispiel des BMF zu Entgeltsänderungen", () => {
+    // 190.000 zu 20 % und 10.000 zu 10 %, Minderungen 8.000 und 15.000
+    expect(regelnZu({ "000": 17_700_000, "022": 18_200_000, "029": -500_000 })).toEqual(["betrag-negativ"]);
+    expect(regelnZu({ "000": 18_200_000, "022": 18_200_000, "029": 0, "090": -50_000 })).toEqual([]);
   });
 
   it("lehnt Bruchteile von Cent, unendliche und zu große Beträge ab", () => {
