@@ -97,6 +97,16 @@
         "@haben/core": "workspace:*",
       },
     },
+    "packages/at-finanzonline": {
+      "name": "@haben/at-finanzonline",
+      "version": "0.1.0",
+      "dependencies": {
+        "fast-xml-parser": "^5.11.2",
+      },
+      "devDependencies": {
+        "@types/node": "^26.0.0",
+      },
+    },
     "packages/at-firmenbuch": {
       "name": "@haben/at-firmenbuch",
       "version": "0.1.0",
@@ -343,6 +353,8 @@
     "@fontsource/ibm-plex-sans": ["@fontsource/ibm-plex-sans@5.3.0", "", {}, "sha512-CbE4CbbEEZJX860XyUiRpsksXIQR8Rp2XDva2VO53NJox9tVNtusrysd2x5YkUEY3ErQ66W1IiiQL8/wihhw5w=="],
 
     "@haben/at": ["@haben/at@workspace:packages/at"],
+
+    "@haben/at-finanzonline": ["@haben/at-finanzonline@workspace:packages/at-finanzonline"],
 
     "@haben/at-firmenbuch": ["@haben/at-firmenbuch@workspace:packages/at-firmenbuch"],
 
