@@ -59,7 +59,7 @@ function statt(kennzahl: U30Kennzahl): string {
   switch (merkmale(kennzahl).wirkung.art) {
     case "bemessung":
     case "steuer":
-      return "Hier ist 0 einzutragen und die Steuer darauf als Berichtigung in Kennzahl 090.";
+      return "Hier ist 0 einzutragen und der Steuerbetrag als Berichtigung in Kennzahl 090.";
     case "vorsteuer":
       return "Hier ist 0 einzutragen und die Berichtigung der Vorsteuer in Kennzahl 067.";
     case "angabe":
