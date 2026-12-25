@@ -69,8 +69,8 @@ describe.skipIf(!testDatabaseUrl)("Finanzberichte der App-Stores (Postgres)", ()
       reports: 0,
     });
     expect(JSON.stringify(summary)).not.toContain("PRIVATE KEY");
-    const [row] = await sql`select ciphertext::text as c from store_connections`;
-    expect(row!.c).not.toContain("PRIVATE");
+    const [row] = await sql`select ciphertext from store_connections`;
+    expect(Buffer.from(row!.ciphertext).toString("utf8")).not.toContain("PRIVATE");
     const audit = await sql`select coalesce(new_value, old_value)::text as d from audit_log where table_name = 'store_connections'`;
     expect(audit.length).toBeGreaterThan(0);
     expect(audit.map((a) => a.d).join()).not.toContain("ciphertext");
@@ -176,5 +176,13 @@ describe.skipIf(!testDatabaseUrl)("Finanzberichte der App-Stores (Postgres)", ()
     expect((await stores.storeConnectionsSummary()).map((c) => c.store)).toEqual(["appstore"]);
     const [count] = await sql`select count(*)::int as n from store_reports where store = 'googleplay'`;
     expect(count!.n).toBe(3);
+  });
+
+  it("lässt den automatischen Abruf aus, solange das Konto des Stores stillgelegt ist (#2899)", async () => {
+    const faellig = new Date("2026-11-20T08:00:00Z");
+    await sql`insert into bank_accounts (name, purpose, provider, ledger_index, closed_on) values ('App Store', 'zahlungsdienstleister', 'appstore', 4, '2026-10-31')`;
+    expect((await stores.runDueStoreSyncs(faellig)).synced).toBe(0);
+    await sql`update bank_accounts set closed_on = null where provider = 'appstore'`;
+    expect((await stores.runDueStoreSyncs(faellig)).synced).toBe(1);
   });
 });

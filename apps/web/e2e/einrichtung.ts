@@ -180,8 +180,8 @@ export async function neuenKontaktOeffnen(page: Page): Promise<void> {
   await footerAction(page, "Neuen Kunden anlegen").click();
 }
 
-/** Das Feld für den Lieferanten: am Beleg das eine Feld „Lieferant“, im Dauerbeleg die Suche „Aus den Kontakten“ */
-const lieferantFeld = (page: Page) => page.getByRole("combobox", { name: /^(Lieferant|Aus den Kontakten)$/ });
+/** Das eine Feld „Lieferant“ für Name und Kontakt, am Beleg wie im Dauerbeleg (#1253, #355) */
+const lieferantFeld = (page: Page) => page.getByRole("combobox", { name: "Lieferant", exact: true });
 
 /** Lieferanten am Beleg oder im Dauerbeleg über die Suche wählen; name wie in der Liste, auch „Name · USt-IdNr.“ */
 export async function lieferantWaehlen(page: Page, name: string): Promise<void> {
@@ -205,7 +205,7 @@ export async function neuenLieferantenOeffnen(page: Page, text?: string): Promis
 
 /**
  * Klappt „Steuer und Währung“ am Beleg (USt-IdNr., Währung, Vorsteueranteil; ein Abschnitt im Accordion unter den
- * Positionen) oder „Weitere Angaben“ am Kontakt (DATEV-Konten, Skonto, …) auf, wenn sie zu sind
+ * Positionen) oder „Weitere Angaben“ am Kontakt (DATEV-Konten, Zahlungsziel, Skonto, …) auf, wenn sie zu sind
  */
 export async function weitereAngabenOeffnen(page: Page): Promise<void> {
   const bereich = page.locator("details.weitere-angaben, details:has(> summary > #steuer-und-waehrung)");
@@ -222,6 +222,19 @@ export async function fristenOeffnen(page: Page): Promise<void> {
   // Nur die eigene Zeile: Die Dauerfristverlängerung darin hat ohne ERiC ihr eigenes „Über ERiC senden“ (#2114)
   if (!(await bereich.evaluate((el) => (el as HTMLDetailsElement).open))) await bereich.locator(":scope > summary").click();
   await aufgeklappt(bereich);
+}
+
+/** Klappt auf der Seite Fristen alle Serien und gekürzten Abschnitte der offenen Fristen auf, damit jede Frist eine eigene Zeile hat */
+export async function alleFristenZeigen(page: Page): Promise<void> {
+  await warteAufHydrierung(page);
+  // Erst „n weitere“, dahinter können Serien stehen; jeder Klick nimmt den Knopf aus der Auswahl
+  for (const art of [".trimmed-more", ".fristen-serie"]) {
+    const zu = page.locator(`.fristen-card ${art}[aria-expanded="false"]`);
+    for (let n = await zu.count(); n > 0; n--) {
+      await zu.first().click();
+      await expect(zu).toHaveCount(n - 1);
+    }
+  }
 }
 
 /** Über die Schnellsuche (Strg+K) zum Treffer, ohne Neuladen: der Wechsel zwischen zwei Einträgen derselben Art, ohne dass der Browser die Seite neu lädt */
@@ -282,6 +295,11 @@ export async function bankVerbinden(page: Page, weg: string): Promise<void> {
   await expect(dialog).toHaveCount(0);
 }
 
+/** Im Dialog des Umzugs (Einstellungen › Import) zu einem Schritt wechseln; er zeigt immer nur einen */
+export async function umzugSchritt(page: Page, titel: string): Promise<void> {
+  await page.getByRole("navigation", { name: "Schritte des Umzugs" }).getByRole("button", { name: titel, exact: true }).click();
+}
+
 export async function bestaetigen(page: Page, aktion: string): Promise<void> {
   await page.getByRole("dialog").getByRole("button", { name: aktion, exact: true }).click();
 }
@@ -291,6 +309,7 @@ export async function bestaetigen(page: Page, aktion: string): Promise<void> {
  * Original, Duplizieren, neu Auslesen und Löschen
  */
 export async function belegMenue(page: Page, punkt: string): Promise<void> {
+  await warteAufHydrierung(page);
   await page.locator(".page-head, .action-bar").getByRole("button", { name: "Weitere Aktionen" }).filter({ visible: true }).click();
   await page.getByRole("menuitem", { name: punkt, exact: true }).click();
 }
@@ -319,16 +338,17 @@ const HANDY_BREITE = { width: 390, height: 844 };
 /** Die Farben außer Wald hell, als „Farbe“ oder „Farbe:dunkel“ wie in barrierefreiheit.spec.ts */
 const THEMES = ["ozean", "pflaume", "graphit", "wald:dunkel", "ozean:dunkel", "pflaume:dunkel", "graphit:dunkel"];
 
-export async function axeVerstoesse(page: Page, rules?: string[]): Promise<string[]> {
+export async function axeVerstoesse(page: Page, rules?: string[], bereich?: string): Promise<string[]> {
   const builder = new AxeBuilder({ page }).withTags(WCAG);
   if (rules) builder.withRules(rules);
+  if (bereich) builder.include(bereich);
   const { violations } = await builder.analyze();
   return violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${v.help} → ${n.target.join(" ")}`));
 }
 
 /**
  * Prüft Seiten mit den Daten eines Durchlaufs wie barrierefreiheit.spec.ts und seiten.spec.ts: WCAG 2.2 AA am Desktop
- * und am Handy, auf dem Handy kein waagrechtes Scrollen. Die beiden sehen nur die Daten von app.spec.ts, also leere
+ * und am Handy, auf dem Handy kein waagrechtes Scrollen. Die beiden sehen nur den Grundbestand, also leere
  * Listen für alles, was die übrigen Durchläufe anlegen. `unten` prüft jede Ansicht ganz unten gerollt: Auf langen Seiten
  * stellt der Router nach dem Neuladen sonst die alte Lage wieder her, und was dann halb unter dem Seitenkopf oder der
  * Aktionsleiste am Handy liegt, meldet axe als zu kleines Ziel (target-size), je nach Lage ein anderes.

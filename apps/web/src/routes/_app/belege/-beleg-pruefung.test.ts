@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { VorsteuerAnteil, steuerSpalte } from "../../../components/VorsteuerAnteil.tsx";
 import type { DocumentFields, DocumentRows } from "./-beleg-felder.ts";
 import { positionenAusDetail } from "./-beleg-laden.ts";
 import { neuerAnteil } from "./-beleg-privatanteil.ts";
@@ -13,7 +16,7 @@ describe("documentInput: Teilleistungen je Monat (#2182)", () => {
       ...{ supplierName: "Beispiel Cloud Ltd.", supplierUstId: "", supplierContactId: null, invoiceNumber: "A-1", note: "" },
       ...{ documentDate: "2026-04-05", dueDate: "", serviceFrom, serviceTo },
       ...{ payment: "bank", vorsteuerAnteil: "", erstattetBezahltes: false, reverseCharge, teilleistungen13b: true },
-      ...{ exchangeRate: "", exchangeRateGeladen: null, exchangeRateDate: "", assetMethod: "linear" },
+      ...{ exchangeRate: "", exchangeRateGeladen: null, exchangeRateDate: "" },
     }) as unknown as DocumentFields;
   const zahlen = { parsed: [], foreign: false, gross: 30_000, currencyCode: "EUR", category: "software", rest: null } as unknown as DocumentFigures;
   const zeilen = { positionen: [], steuerLautBeleg: {}, zusatzSaetze: [], verworfeneSaetze: [], vorsteuerAnteile: {}, gesamt: "" } as unknown as DocumentRows;
@@ -43,7 +46,7 @@ describe("Belegformular mit Positionen (#1975)", () => {
     ...{ supplierName: "Funknetz Mobil GmbH", supplierUstId: "", supplierContactId: null, invoiceNumber: "MF-0815", note: "" },
     ...{ documentDate: "2026-11-04", dueDate: "", serviceFrom: "", serviceTo: "", currency: "EUR", reverseCharge: null },
     ...{ payment: "bank", vorsteuerAnteil: "", erstattetBezahltes: false, teilleistungen13b: false, confirmedRate: null },
-    ...{ exchangeRate: "", exchangeRateGeladen: null, exchangeRateDate: "", assetMethod: "linear" },
+    ...{ exchangeRate: "", exchangeRateGeladen: null, exchangeRateDate: "" },
   } as unknown as DocumentFields;
   const data = { document: { vorsteuerAbzug: true }, privatanteilAmBeleg: false, kleinunternehmer: false, ohneVorsteuerabzug: false } as unknown as Detail;
   const positionen = positionenAusDetail(
@@ -61,7 +64,8 @@ describe("Belegformular mit Positionen (#1975)", () => {
   it("schickt Positionen, Gesamt laut Beleg und keine Kategorie am Beleg", () => {
     const z = zeilen("45,90");
     const input = documentInput(felder, z, documentFigures(felder, z, data, false));
-    expect(input).toMatchObject({ category: null, ownAccountId: null, privateShare: 0, statedGross: 4_590 });
+    expect(input).toMatchObject({ statedGross: 4_590 });
+    for (const feld of ["category", "ownAccountId", "privateShare", "splits"]) expect(input).not.toHaveProperty(feld);
     expect(input.positions.map((p) => [p.category, p.net])).toEqual([
       ["telefon", 2_940],
       [null, 832],
@@ -194,7 +198,7 @@ describe("§ 13b: die Steuer rechnet Haben", () => {
       ...{ supplierName: "Cloud Ltd.", supplierUstId: "", supplierContactId: null, invoiceNumber: "A-1", note: "" },
       ...{ documentDate: "2026-11-04", dueDate: "", serviceFrom: "", serviceTo: "", currency, reverseCharge: "drittland" },
       ...{ payment: "bank", vorsteuerAnteil: "", erstattetBezahltes: false, teilleistungen13b: false, confirmedRate: null },
-      ...{ exchangeRate: currency === "EUR" ? "" : "1,1", exchangeRateGeladen: null, exchangeRateDate: "", assetMethod: "linear" },
+      ...{ exchangeRate: currency === "EUR" ? "" : "1,1", exchangeRateGeladen: null, exchangeRateDate: "" },
     }) as unknown as DocumentFields;
   const data = { document: { vorsteuerAbzug: true }, privatanteilAmBeleg: false, kleinunternehmer: false, ohneVorsteuerabzug: false } as unknown as Detail;
   const zeilen = (fremd: boolean) =>
@@ -233,8 +237,8 @@ describe("Kategorie des Belegs neben einer Entnahme ohne Verweis (Review #2463)"
     ...{ supplierName: "Technik GmbH", supplierUstId: "", supplierContactId: null, invoiceNumber: "R-1", note: "" },
     ...{ documentDate: "2026-11-04", dueDate: "", serviceFrom: "", serviceTo: "", currency: "EUR", reverseCharge: null },
     ...{ payment: "bank", vorsteuerAnteil: "", erstattetBezahltes: false, teilleistungen13b: false, confirmedRate: null },
-    ...{ exchangeRate: "", exchangeRateGeladen: null, exchangeRateDate: "", assetMethod: "linear", assetName: "Laptop", assetKind: "computer" },
-    ...{ assetYears: "3" },
+    ...{ exchangeRate: "", exchangeRateGeladen: null, exchangeRateDate: "" },
+    ...{ anlagen: [{ key: 1, name: "Laptop", kind: "edv", method: "linear", years: "3" }] },
   } as unknown as DocumentFields;
   const data = { document: { vorsteuerAbzug: true }, privatanteilAmBeleg: false, kleinunternehmer: false, ohneVorsteuerabzug: false } as unknown as Detail;
 
@@ -260,5 +264,118 @@ describe("Kategorie des Belegs neben einer Entnahme ohne Verweis (Review #2463)"
     const zahlen = documentFigures(felder, z, data, false);
     expect(zahlen.category).toBe("anlage");
     expect(documentInput(felder, z, zahlen).asset).not.toBeNull();
+  });
+});
+
+// Vorsteuervorschau im Entwurf mit mehreren Betrieben (#484): dieselbe Auflösung je Position wie beim Buchen
+describe("Vorsteuervorschau mit Betrieben (#484)", () => {
+  const felder = {
+    ...{ supplierName: "Beispiel Telekom GmbH", supplierUstId: "", supplierContactId: null, invoiceNumber: "T-1", note: "" },
+    ...{ documentDate: "2026-09-15", dueDate: "", serviceFrom: "", serviceTo: "", currency: "EUR", reverseCharge: null },
+    ...{ payment: "bank", vorsteuerAnteil: "", erstattetBezahltes: false, teilleistungen13b: false, confirmedRate: null },
+    ...{ exchangeRate: "", exchangeRateGeladen: null, exchangeRateDate: "" },
+  } as unknown as DocumentFields;
+  // Photovoltaik als Rückfall mit Abzug (erbt die Firma), Lehrtätigkeit nach § 4 UStG ohne Abzug
+  const data = {
+    document: { vorsteuerAbzug: true },
+    privatanteilAmBeleg: false,
+    kleinunternehmer: false,
+    ohneVorsteuerabzug: false,
+    kostenstellen: [
+      { id: "k-pv", betriebId: "b-pv" },
+      { id: "k-lehre", betriebId: "b-lehre" },
+    ],
+    betriebe: [
+      { id: "b-pv", isFallback: true, ohneVorsteuerabzug: null },
+      { id: "b-lehre", isFallback: false, ohneVorsteuerabzug: true },
+    ],
+  } as unknown as Detail;
+  const telefon = (kost1Id: string) => ({
+    category: "telefon",
+    ownAccountId: null,
+    kost1Id,
+    description: "",
+    taxRate: 1900 as const,
+    net: 4_000,
+    tax: 760,
+    originalNet: null,
+  });
+  const vorschau = (kosten: string[], daten = data) => {
+    const z = {
+      positionen: positionenAusDetail(kosten.map(telefon), [], false, "netto"),
+      steuerLautBeleg: {},
+      zusatzSaetze: [],
+      verworfeneSaetze: [],
+      vorsteuerAnteile: {},
+      gesamt: "",
+    } as unknown as DocumentRows;
+    const zahlen = documentFigures(felder, z, daten, false);
+    const rows = zahlen.parsed.map((p, i) => ({ key: i, taxRate: p.taxRate, net: p.net, tax: p.tax, vorsteuerAnteil: "" }));
+    const props = { rows, beleg: zahlen.vorsteuerBeleg, privateShare: 0, asset: false, onChange() {}, onRateChange() {} };
+    return { html: renderToStaticMarkup(createElement(VorsteuerAnteil, props)), spalte: steuerSpalte(null, zahlen.vorsteuerBeleg, rows) };
+  };
+
+  it("Telefonbeleg je zur Hälfte in Photovoltaik und Lehrtätigkeit zeigt die halbe Vorsteuer wie „So wird gebucht“", () => {
+    const { html, spalte } = vorschau(["k-pv", "k-lehre"]);
+    expect(html).toMatch(/Abziehbare Vorsteuer <strong class="amount">7,60\s€/);
+    expect(html).toMatch(/Nicht abziehbare Steuer <span class="amount">7,60\s€/);
+    expect(html).toContain("Leer gilt je Position die Vorgabe ihres Betriebs.");
+    expect(spalte).toBe("Vorsteuer");
+  });
+
+  it("ein Beleg nur in der Lehrtätigkeit zeigt keine Vorsteuer und heißt Umsatzsteuer", () => {
+    const { html, spalte } = vorschau(["k-lehre"]);
+    expect(html).toMatch(/Abziehbare Vorsteuer <strong class="amount">0,00\s€/);
+    expect(html).toMatch(/Nicht abziehbare Steuer <span class="amount">7,60\s€/);
+    expect(html).toContain("Leer gilt die Vorgabe des Betriebs von 0 %.");
+    expect(spalte).toBe("Umsatzsteuer");
+  });
+
+  it("Firma ohne Abzug, Betrieb ausdrücklich mit: der Betrieb entscheidet, auch bei mehreren Betrieben mit Abzug", () => {
+    const arzt = {
+      ...data,
+      ohneVorsteuerabzug: true,
+      betriebe: [
+        { id: "b-pv", isFallback: true, ohneVorsteuerabzug: false },
+        { id: "b-lehre", isFallback: false, ohneVorsteuerabzug: false },
+      ],
+    } as unknown as Detail;
+    expect(vorschau(["k-pv"], arzt).html).toMatch(/Abziehbare Vorsteuer <strong class="amount">7,60\s€/);
+    expect(vorschau(["k-pv", "k-lehre"], arzt).html).toMatch(/Abziehbare Vorsteuer <strong class="amount">15,20\s€/);
+  });
+});
+
+// „Bezahlt am“ (#3625): optional bei „Privat bezahlt“, vorbelegt mit dem Belegdatum, leer = Belegdatum; nie davor
+describe("„Bezahlt am“ bei privat bezahlt (#3625)", () => {
+  const felder = (payment: "bank" | "privat" | "kasse", documentDate: string, paidAt: string) =>
+    ({
+      ...{ supplierName: "Beispiel Cloud Ltd.", supplierUstId: "", supplierContactId: null, invoiceNumber: "A-1", note: "" },
+      ...{ documentDate, dueDate: "", serviceFrom: "", serviceTo: "" },
+      ...{ payment, paidAt, vorsteuerAnteil: "", erstattetBezahltes: false, reverseCharge: null, teilleistungen13b: false },
+      ...{ exchangeRate: "", exchangeRateGeladen: null, exchangeRateDate: "" },
+    }) as unknown as DocumentFields;
+  const zahlen = { parsed: [], foreign: false, gross: 11_900, currencyCode: "EUR", category: "software", rest: null } as unknown as DocumentFigures;
+  const zeilen = { positionen: [], steuerLautBeleg: {}, zusatzSaetze: [], verworfeneSaetze: [], vorsteuerAnteile: {}, gesamt: "" } as unknown as DocumentRows;
+  const fehler = (payment: "bank" | "privat" | "kasse", documentDate: string, paidAt: string, today = "2027-01-05") =>
+    documentFieldErrors(felder(payment, documentDate, paidAt), zeilen, zahlen, today).paidAt;
+
+  it("schickt einen abweichenden Tag mit; leer oder das Belegdatum bleibt ohne Angabe", () => {
+    expect(documentInput(felder("privat", "2026-12-28", "2027-01-04"), zeilen, zahlen).paidAt).toBe("2027-01-04");
+    expect(documentInput(felder("privat", "2026-12-28", ""), zeilen, zahlen).paidAt).toBeNull();
+    expect(documentInput(felder("privat", "2026-12-28", "2026-12-28"), zeilen, zahlen).paidAt).toBeNull();
+    // Bei anderer Zahlungsart geht kein „Bezahlt am“ mit, auch wenn es noch im Zustand steht
+    expect(documentInput(felder("bank", "2026-12-28", "2027-01-04"), zeilen, zahlen).paidAt).toBeNull();
+  });
+
+  it("hält vor dem Belegdatum und am Tag in der Zukunft an und verlangt ein Belegdatum", () => {
+    expect(fehler("privat", "2026-12-28", "2026-12-27")).toBe("„Bezahlt am“ darf nicht vor dem Belegdatum liegen.");
+    expect(fehler("privat", "", "2027-01-04")).toBe("Trag zuerst das Belegdatum ein.");
+    expect(fehler("privat", "2026-12-28", "")).toBeNull();
+    expect(fehler("privat", "2026-12-28", "2026-12-28")).toBeNull();
+    expect(fehler("privat", "2026-12-28", "2027-01-04")).toBeNull();
+    expect(fehler("privat", "2026-12-28", "2027-01-06")).toBe("„Bezahlt am“ darf nicht in der Zukunft liegen.");
+    // Gleich dem Belegdatum geht nichts mit (documentInput): auch an einem Belegdatum in der Zukunft kein Fehler
+    expect(fehler("privat", "2027-01-10", "2027-01-10")).toBeNull();
+    expect(fehler("bank", "2026-12-28", "2026-12-27")).toBeNull();
   });
 });

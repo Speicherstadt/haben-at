@@ -1,4 +1,5 @@
-import { formatDuration } from "@haben/core";
+import { tabTitel } from "../../../lib/tab-titel.ts";
+import { discountLabel, formatDuration } from "@haben/core";
 import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
@@ -6,16 +7,22 @@ import { z } from "zod/mini";
 import { ContactForm } from "../../../components/ContactForm.tsx";
 import { ContactHistory } from "../../../components/ContactHistory.tsx";
 import { ContactPersonsCard } from "../../../components/ContactPersonsCard.tsx";
+import { DeleteContactButton } from "../../../components/DeleteContactButton.tsx";
 import { LieferanschriftenCard } from "../../../components/LieferanschriftenCard.tsx";
 import { MandateCard } from "../../../components/MandateCard.tsx";
 import { NoticeBanner } from "../../../components/NoticeBanner.tsx";
 import { NumberingCard } from "../../../components/NumberingCard.tsx";
+import { TagList } from "../../../components/TagList.tsx";
+import { TrimmedList } from "../../../components/TrimmedList.tsx";
 import { UstIdBestaetigungCard } from "../../../components/UstIdBestaetigungCard.tsx";
 import { formatDateTime } from "../../../lib/format.ts";
 import { ERSTES_JAHR, LETZTES_JAHR } from "../../../lib/jahre.ts";
 import { useAction } from "../../../lib/use-action.ts";
 import { useBereichAktiv } from "../../../lib/use-bereich.ts";
+import { getArticleDiscounts } from "../../../server/functions/articles.ts";
 import { getBankverbindungAuswahl } from "../../../server/functions/bankverbindungen.ts";
+import { getMarkenprofilAuswahl } from "../../../server/functions/markenprofile.ts";
+import { getKontaktVorgaben } from "../../../server/functions/company.ts";
 import { archiveContact, getContactDetail, getContactHistory } from "../../../server/functions/contacts.ts";
 import { getContactPersons } from "../../../server/functions/contact-persons.ts";
 import { getCustomerNumbering } from "../../../server/functions/invoices.ts";
@@ -34,7 +41,7 @@ export const Route = createFileRoute("/_app/kontakte/$id")({
   }),
   loaderDeps: ({ search }) => ({ jahr: search.jahr }),
   loader: async ({ params, deps }) => {
-    const [detail, mandates, personen, history, ustid, kreise, service, bankverbindungen] = await Promise.all([
+    const [detail, mandates, personen, history, ustid, kreise, service, bankverbindungen, rabatte, vorgaben, markenprofile] = await Promise.all([
       getContactDetail({ data: params.id }),
       getMandates({ data: params.id }),
       getContactPersons({ data: params.id }),
@@ -43,11 +50,14 @@ export const Route = createFileRoute("/_app/kontakte/$id")({
       getCustomerNumbering({ data: { contactId: params.id } }),
       getContactServiceSummary({ data: params.id }),
       getBankverbindungAuswahl(),
+      getArticleDiscounts({ data: params.id }),
+      getKontaktVorgaben(),
+      getMarkenprofilAuswahl(),
     ]);
-    return { ...detail, ...mandates, ...personen, history, ustid, kreise, service, bankverbindungen };
+    return { ...detail, ...mandates, ...personen, history, ustid, kreise, service, bankverbindungen, rabatte, ...vorgaben, markenprofile };
   },
   head: ({ loaderData }) => ({
-    meta: [{ title: `${loaderData?.contact.name ?? "Kontakt"} · Haben` }],
+    meta: [{ title: tabTitel(loaderData?.contact.name ?? "Kontakt") }],
     // Säulen je Jahr nutzen Achsen, Farben und Tooltip der Auswertungen
     links: [
       { rel: "stylesheet", href: chartStyles },
@@ -58,12 +68,12 @@ export const Route = createFileRoute("/_app/kontakte/$id")({
 });
 
 function ContactPage() {
-  const { contact, history, service, bankverbindungen } = Route.useLoaderData();
+  const { contact, deletable, tags, allTags, history, service, bankverbindungen, markenprofile, kleinunternehmer, firmenZahlungsziel } = Route.useLoaderData();
   const { bestaetigen } = Route.useSearch();
   const router = useRouter();
   const navigate = useNavigate({ from: Route.fullPath });
   const archive = useServerFn(archiveContact);
-  const { busy, notice, run } = useAction();
+  const { busy, notice, setNotice, run } = useAction();
   // Gerade gespeichert; das Formular entsteht danach mit dem neuen Stand neu (key) und zeigt die Meldung von hier
   const [saved, setSaved] = useState(false);
   // Nur das eigene Speichern baut das Formular neu auf, nicht jede neue Version: Speichert eine Karte daneben (Lieferanschriften,
@@ -87,6 +97,7 @@ function ContactPage() {
             <Link to="/kontakte">Kontakte</Link>
           </div>
           <h1>{contact.name}</h1>
+          <TagList tags={tags} />
         </div>
         <div className="actions">
           {/* Zeiteinträge bei Kunden und bei jedem Kontakt mit Einträgen (#1557); offene führen gleich zum Stand „offen“ */}
@@ -113,6 +124,7 @@ function ContactPage() {
           >
             {contact.archivedAt ? "Wiederherstellen" : "Archivieren"}
           </button>
+          {deletable && <DeleteContactButton contact={contact} busy={busy} run={run} setNotice={setNotice} />}
         </div>
       </div>
       <NoticeBanner notice={notice} />
@@ -122,6 +134,10 @@ function ContactPage() {
           contact={contact}
           saved={saved}
           bankverbindungen={bankverbindungen}
+          markenprofile={markenprofile}
+          kleinunternehmer={kleinunternehmer}
+          firmenZahlungsziel={firmenZahlungsziel}
+          tags={{ options: allTags, initial: tags.map((tag) => tag.name) }}
           onUpdated={() => {
             setSaved(true);
             setPruefen(true);
@@ -137,7 +153,8 @@ function ContactPage() {
 
 /** Karten neben dem Formular; nachSpeichern: nach dem Anlegen oder Speichern einmal beim BZSt nachfragen (#1385) */
 function ContactCards({ nachSpeichern, onNachSpeichernErledigt }: { nachSpeichern: boolean; onNachSpeichernErledigt: () => void }) {
-  const { contact, versions, mandates, persons, today, ustid, kreise } = Route.useLoaderData();
+  const { contact, versions, mandates, persons, today, ustid, kreise, rabatte } = Route.useLoaderData();
+  const artikel = useBereichAktiv("/artikel");
   return (
     <div className="stack">
       {/* Abgeschaltet wie vor #1385: ohne Karte, außer es gibt schon Antworten */}
@@ -150,6 +167,29 @@ function ContactCards({ nachSpeichern, onNachSpeichernErledigt }: { nachSpeicher
           nachSpeichern={nachSpeichern}
           onNachSpeichernErledigt={onNachSpeichernErledigt}
         />
+      )}
+      {artikel && rabatte.length > 0 && (
+        <section className="card stack" aria-label="Artikel mit Rabatt">
+          <h2>Artikel mit Rabatt</h2>
+          <TrimmedList
+            items={rabatte}
+            noun="Artikel"
+            title="Artikel mit Rabatt"
+            renderItem={(a) => (
+              <div className="history-row" key={a.id}>
+                <Link to="/artikel" search={{ bearbeiten: a.id, archiv: a.archivedAt ? true : undefined }}>
+                  {a.number && `${a.number} · `}
+                  {a.description}
+                  {a.archivedAt && " (archiviert)"}
+                </Link>
+                <span className="num">
+                  {discountLabel(a.discount)}
+                  {a.discount.kind === "betrag" && ` ${a.priceIncludesTax ? "brutto" : "netto"} je ${a.unit}`}
+                </span>
+              </div>
+            )}
+          />
+        </section>
       )}
       <ContactPersonsCard contactId={contact.id} persons={persons} />
       {contact.isCustomer && <LieferanschriftenCard contactId={contact.id} lieferanschriften={contact.lieferanschriften} />}

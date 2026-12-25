@@ -3,7 +3,7 @@ import { z } from "zod";
 import { openInvitation } from "../anmeldung.ts";
 import { openPasswordLink } from "../passwort-link.ts";
 import { env } from "../env.ts";
-import { exportYears } from "../modules/archiv/index.ts";
+import { archivJahre } from "../modules/archiv/index.ts";
 import {
   allowPasswordLogin,
   changesSinceLastVisit,
@@ -46,7 +46,7 @@ export const getZugaenge = createServerFn({ method: "GET" })
 
 const baseUrl = () => env().BETTER_AUTH_URL.replace(/\/$/, "");
 
-/** Neue Einladung für die Steuerberatung; der Link kommt nur in dieser Antwort vor */
+/** Neue Einladung für die Steuerberatung oder „vertrieb“; der Link kommt nur in dieser Antwort vor */
 export const createInvitationFn = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(invitationInputSchema)
@@ -104,7 +104,7 @@ export const checkInvitation = createServerFn({ method: "GET" })
     if (ssoOnly()) return { valid: false as const, unavailable: true as const };
     const invitation = await openInvitation(data);
     return invitation
-      ? { valid: true as const, label: invitation.label, expiresAt: invitation.expiresAt }
+      ? { valid: true as const, role: invitation.role, label: invitation.label, expiresAt: invitation.expiresAt }
       : { valid: false as const, unavailable: false as const };
   });
 
@@ -120,10 +120,10 @@ export const checkPasswordLink = createServerFn({ method: "GET" })
     return link ? { valid: true as const, email: link.email, expiresAt: link.expiresAt } : { valid: false as const, unavailable: false as const };
   });
 
-/** Startseite der Steuerberatung: was sich seit dem letzten Besuch geändert hat, und die Jahre für die Exporte */
+/** Startseite der Steuerberatung: was sich seit dem letzten Besuch geändert hat, und die Jahre für die Exporte; eine Auswahl für alle, deshalb die des Jahresarchivs */
 export const getSteuerberatungStart = createServerFn({ method: "GET" })
   .middleware([readMiddleware])
   .handler(async ({ context }) => {
-    const [aenderungen, years] = await Promise.all([changesSinceLastVisit(context.user.id), exportYears()]);
+    const [aenderungen, years] = await Promise.all([changesSinceLastVisit(context.user.id), archivJahre()]);
     return { aenderungen, years, role: context.user.role };
   });

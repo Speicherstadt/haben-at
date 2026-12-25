@@ -3,6 +3,7 @@ import type { schema, Tx } from "../../db/index.ts";
 import type { openBooks } from "../buchhaltung/index.ts";
 import { loadLetterhead, loadUnitCodes, withCustomLayout } from "../stammdaten/index.ts";
 import { deductedRefs } from "./advance-deductions.ts";
+import { belegSaetze } from "./beleg-markenprofil.ts";
 import { rechnungMitPlatzhaltern } from "./beleg-platzhalter.ts";
 import { eRechnungZuGross } from "./e-rechnung-groesse.ts";
 import { eRechnungUnterlagen } from "./e-rechnung-unterlagen.ts";
@@ -45,14 +46,18 @@ export async function renderFinal(
       await directDebitFor(invoice, company, tx),
       await loadUnitCodes(tx),
     ),
-    company,
+    await belegSaetze(tx, company, { ...invoice, seller }),
   );
-  const letterhead = await loadLetterhead();
+  // Gestaltung des Markenprofils, das der Verkäufer nennt (#245)
+  const letterhead = await loadLetterhead(tx, seller.profil?.id ?? invoice.letterheadProfileId);
   // Der Nachweis entsteht vor dem XML, damit er mit „Anhänge in die E-Rechnung“ hineinkommt (#1279)
   const timesheet = await renderTimesheet(tx, invoice.id, doc, letterhead);
   const supportingDocuments = invoice.attachmentsInEInvoice ? await eRechnungUnterlagen(tx, invoice.id, timesheet) : [];
-  const rendered = await withCustomLayout("rechnung", letterhead, (lh) =>
-    buildEInvoice({ ...doc, ...lh, ...(supportingDocuments.length > 0 ? { supportingDocuments } : {}) }),
+  const rendered = await withCustomLayout(
+    "rechnung",
+    letterhead,
+    (lh) => buildEInvoice({ ...doc, ...lh, ...(supportingDocuments.length > 0 ? { supportingDocuments } : {}) }),
+    tx,
   );
   const zuGross = eRechnungZuGross(Buffer.byteLength(rendered.xml, "utf8"));
   if (zuGross) throw new InvoiceError(zuGross);

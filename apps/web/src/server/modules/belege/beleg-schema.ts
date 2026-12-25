@@ -3,21 +3,31 @@ import {
   ASSET_METHOD_KEYS,
   CURRENCY_CODE,
   CUSTOM_RATE_MAX,
-  BELEGKATEGORIEN,
   parseExchangeRate,
   SELF_ASSESSED_TAX_KEYS,
   VOLLER_ABZUG,
+  MAX_BELEG_POSITIONEN,
   inBasisPoints,
   inCents,
-  inProzent,
-  MAX_BELEG_POSITIONEN,
   teilleistungenProblem,
 } from "@haben/core";
 import { z } from "zod";
-import { MAX_POSITIONEN, positionInputSchema, splitInputSchema } from "./splits.ts";
+import { steuersaetze } from "../../../lib/steuersaetze.ts";
+import { today } from "../../today.ts";
+import { MAX_POSITIONEN, positionInputSchema } from "./splits.ts";
 
 const isoDate = z.iso.date();
 const cents = inCents(z.number().int().min(-100_000_000_00).max(100_000_000_00));
+
+const ENTFALLEN = { error: "Kategorie, eigenes Konto, Kostenstellen und Privatanteil stehen in den Positionen. Lade die Seite neu und speichere noch einmal." };
+
+/** Angaben zu einer Anlage, die beim Buchen entsteht */
+const documentAssetSchema = z.object({
+  name: z.string().trim().min(1, "Bezeichnung der Anlage fehlt").max(200),
+  kind: z.enum(ASSET_KIND_KEYS),
+  method: z.enum(ASSET_METHOD_KEYS),
+  usefulLifeMonths: z.number().int().min(1).max(600).nullable(),
+});
 
 const documentFields = z.object({
   supplierName: z.string().trim().max(200),
@@ -31,21 +41,25 @@ const documentFields = z.object({
   serviceFrom: isoDate.nullable().default(null),
   serviceTo: isoDate.nullable().default(null),
   /**
-   * Kategorie des ganzen Belegs im bisherigen Formular (Übergang, #1975): Gespeichert wird sie als Position je Satz,
-   * nicht am Beleg. Leer mit `splits` oder `positions`.
+   * Kontierung am ganzen Beleg und die Aufteilung `splits` nimmt die Eingabe seit #1975 nicht mehr an; sie stehen in
+   * `positions`. Leer (null, 0, []) bleiben die Felder erlaubt, etwa aus einem offenen Tab von davor, mit Inhalt lehnt
+   * Haben sie ab, statt sie still fallen zu lassen. Gespeichert wird keins davon.
    */
-  category: z.enum(BELEGKATEGORIEN).nullable().default(null),
-  /** Eigenes Sachkonto (#270) der Kategorie; fehlt = das Konto der Kategorie. Mit Positionen stehen die Konten in den Positionen */
-  ownAccountId: z.uuid().nullable().default(null),
-  kost1Id: z.uuid().nullable().optional(),
-  kost2Id: z.uuid().nullable().optional(),
+  category: z.null(ENTFALLEN).optional(),
+  ownAccountId: z.null(ENTFALLEN).optional(),
+  kost1Id: z.null(ENTFALLEN).optional(),
+  kost2Id: z.null(ENTFALLEN).optional(),
+  privateShare: z.literal(0, ENTFALLEN).optional(),
+  splits: z.array(z.unknown()).max(0, ENTFALLEN).optional(),
   payment: z.enum(["bank", "privat", "kasse"]),
-  note: z.string().max(2000),
   /**
-   * Privatanteil in Prozent im bisherigen Formular, z. B. beim Handyvertrag: Gespeichert wird er je Satz als Position
-   * „Privatentnahme“ (#1975), nicht am Beleg
+   * „Bezahlt am“ bei „Privat bezahlt (Privateinlage)“ (#3625): der Tag des Abflusses (§ 11 Abs. 2 Satz 1 EStG), nicht
+   * vor dem Belegdatum und nicht in der Zukunft; null = Belegdatum wie bisher. Die Vorsteuer zählt im Monat des
+   * Belegdatums, soweit die Leistung bis dahin ausgeführt ist, sonst im Monat der Zahlung, wenn sie vor der Ausführung
+   * liegt.
    */
-  privateShare: inProzent(z.number().int().min(0).max(100)).default(0),
+  paidAt: isoDate.nullable().default(null),
+  note: z.string().max(2000),
   /** § 15 Abs. 4 UStG: wirtschaftlich zugeordneter Anteil in Basispunkten; null erbt die Firmendaten. */
   vorsteuerAnteil: inBasisPoints(z.number().int().min(0).max(VOLLER_ABZUG)).nullable().default(null),
   /**
@@ -66,13 +80,11 @@ const documentFields = z.object({
   /** § 13b oder innergemeinschaftlicher Erwerb: Steuer schuldest du selbst; die Beträge tragen die selbst berechnete Steuer */
   reverseCharge: z.enum(SELF_ASSESSED_TAX_KEYS).nullable().default(null),
   /** Nur bei Kategorie „anlage“ */
-  asset: z
-    .object({
-      name: z.string().trim().min(1, "Bezeichnung der Anlage fehlt").max(200),
-      kind: z.enum(ASSET_KIND_KEYS),
-      method: z.enum(ASSET_METHOD_KEYS),
-      usefulLifeMonths: z.number().int().min(1).max(600).nullable(),
-    })
+  asset: documentAssetSchema.nullable().default(null),
+  /** Weitere Anlagen desselben Belegs (#1469); die Positionen nennen ihre mit `assetNumber` */
+  furtherAssets: z
+    .array(documentAssetSchema)
+    .max(MAX_BELEG_POSITIONEN - 1)
     .nullable()
     .default(null),
   /** Währung des Belegs; bei Fremdwährung tragen die Zeilen die Originalbeträge, Euro rechnet Haben mit dem Kurs aus */
@@ -104,11 +116,8 @@ const documentFields = z.object({
         originalTax: cents.nullable().default(null),
       }),
     )
-    // 19, 7, 0 % und höchstens ein eigener Satz (#696)
-    .max(4)
+    .max(steuersaetze.hoechstensSaetze)
     .refine((rows) => new Set(rows.map((r) => r.taxRate)).size === rows.length, "Jeder Steuersatz nur einmal"),
-  /** Aufteilung auf mehrere Kategorien im bisherigen Formular (#271); leer = die Kategorie oben gilt für den ganzen Beleg */
-  splits: z.array(splitInputSchema).max(MAX_BELEG_POSITIONEN).default([]),
   /**
    * Positionen des Belegs (#1975): Kategorie, Beschreibung, Netto in Belegwährung, Satz und eigenes Konto. Die Beträge je
    * Satz folgen daraus; `amounts` nennt dann nur noch je Satz die Steuer laut Rechnung (falls abweichend), den
@@ -117,9 +126,24 @@ const documentFields = z.object({
   positions: z.array(positionInputSchema).max(MAX_POSITIONEN).default([]),
   /**
    * Gesamt laut Beleg in Belegwährung (#1975), nur zum Abgleich mit den Positionen; null = kein Abgleich. Fehlt das Feld,
-   * bleibt der gespeicherte Wert: Das bisherige Formular kennt es nicht und soll die Vorbelegung nicht löschen.
+   * bleibt der gespeicherte Wert, etwa die Vorbelegung aus der Auslesung.
    */
   statedGross: cents.nullable().optional(),
+  /**
+   * Abrechnung über einen Zeitraum (#3005): die drei Zeilen, die Summe der Kostenpositionen und der Betrag, den der Beleg
+   * trägt. Die Positionen sind dann die Aufstellung der Kosten; gebucht wird die Differenz, deren Aufteilung auf die
+   * Steuersätze der Server aus den Kostenpositionen rechnet. Fehlt das Feld (ältere Masken), bleibt der gespeicherte Wert.
+   */
+  abrechnung: z
+    .object({
+      aufwand: cents,
+      zahlungen: z.array(cents).max(24),
+      saldo: cents.nullable(),
+      kostensumme: cents,
+      betrag: cents,
+    })
+    .nullable()
+    .optional(),
   /**
    * Sätze, deren Steuer laut Beleg die Auslesung gelesen hat, ohne dass eine Position sie hat, und die im Formular
    * korrigiert oder entfernt sind (#1975, „Satz falsch ausgelesen“): Sie fallen aus `documents.extraction`
@@ -136,24 +160,33 @@ export const documentInputSchema = documentFields
     message: "Leistungszeitraum endet vor seinem Beginn",
     path: ["serviceTo"],
   })
+  // „Bezahlt am“ (#3625): nur bei privat bezahlt und nicht vor dem Belegdatum; leer heißt Belegdatum
+  .refine((d) => d.paidAt === null || d.payment === "privat", {
+    message: "„Bezahlt am“ gibt es nur bei „Privat bezahlt (Privateinlage)“",
+    path: ["paidAt"],
+  })
+  .refine((d) => d.paidAt === null || (d.documentDate !== null && d.paidAt >= d.documentDate), {
+    message: "„Bezahlt am“ darf nicht vor dem Belegdatum liegen",
+    path: ["paidAt"],
+  })
+  // Ein Tag in der Zukunft bucht die Zahlung sofort in ein künftiges Jahr und sperrt dort den Jahreswechsel (#3625)
+  .refine((d) => d.paidAt === null || d.paidAt <= today(), {
+    message: "„Bezahlt am“ darf nicht in der Zukunft liegen",
+    path: ["paidAt"],
+  })
   // Das Formular schickt das Häkchen nur, wo es gilt; ein gesetztes an einem Beleg, an dem es nichts ändern könnte, wäre ein Fehler
   .superRefine((d, ctx) => {
     const problem = d.teilleistungen13b ? teilleistungenProblem({ reverseCharge: d.reverseCharge, von: d.serviceFrom, bis: d.serviceTo }) : null;
     if (problem) ctx.addIssue({ code: "custom", message: problem, path: ["teilleistungen13b"] });
   })
-  // Mit Aufteilung ist ein Privatanteil eine Zeile „Privatentnahme“; am Beleg gespeichert wird er nicht mehr (#1975)
-  .refine((d) => d.splits.length === 0 || d.privateShare === 0, {
-    message: "Ein Privatanteil mit Aufteilung wird nicht unterstützt",
-    path: ["privateShare"],
-  })
-  .refine((d) => (d.splits.length === 0 && d.positions.length === 0) || (!d.kost1Id && !d.kost2Id), {
-    message: "Bei einer Aufteilung stehen die Kostenstellen an den Positionen.",
-    path: ["kost1Id"],
-  })
-  // Positionen tragen die ganze Kontierung; daneben gibt es keine Kategorie, Aufteilung oder Privatanteil am Beleg
-  .refine((d) => d.positions.length === 0 || (d.splits.length === 0 && d.category === null && d.ownAccountId === null && d.privateShare === 0), {
-    message: "Mit Positionen stehen Kategorie, eigenes Konto und Privatanteil in den Positionen",
-    path: ["positions"],
-  });
+  .transform(({ category: _c, ownAccountId: _o, kost1Id: _k1, kost2Id: _k2, privateShare: _p, splits: _s, ...beleg }) => beleg);
 
 export type DocumentInput = z.input<typeof documentInputSchema>;
+
+/**
+ * „Bezahlt am“ bleibt beim Neuauslesen eines Belegs nur, wo es gilt: privat bezahlt und nicht vor dem (neuen) Belegdatum;
+ * sonst fällt es auf das Belegdatum zurück, wie ohne Angabe (#3625)
+ */
+export function gueltigesBezahltAm(payment: "bank" | "privat" | "kasse", paidAt: string | null, documentDate: string | null): string | null {
+  return payment === "privat" && paidAt !== null && documentDate !== null && paidAt >= documentDate ? paidAt : null;
+}

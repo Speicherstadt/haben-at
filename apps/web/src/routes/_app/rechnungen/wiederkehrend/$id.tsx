@@ -1,8 +1,11 @@
+import { tabTitel } from "../../../../lib/tab-titel.ts";
 import { formatEuro, type ServicePeriodMode, type TaxTreatment, type UnitLabel } from "@haben/core";
 import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { MoreActionsMenu } from "../../../../components/MoreActionsMenu.tsx";
+import { useDocumentPreview } from "../../../../components/DocumentPreview.tsx";
+import { PreviewButton } from "../../../../components/PreviewButton.tsx";
 import { RECURRING_FORM_ID, RecurringForm } from "../../../../components/RecurringForm.tsx";
 import { RecurringInvoiceStatus } from "../../../../components/RecurringStatus.tsx";
 import { formatDate, formatDateTime } from "../../../../lib/format.ts";
@@ -13,17 +16,19 @@ import { ConfirmDialog } from "../../../../components/ConfirmDialog.tsx";
 
 export const Route = createFileRoute("/_app/rechnungen/wiederkehrend/$id")({
   loader: ({ params }) => getRecurringDetail({ data: params.id }),
-  head: ({ loaderData }) => ({ meta: [{ title: `${loaderData?.recurring.name ?? "Vorlage"} · Haben` }] }),
+  head: ({ loaderData }) => ({ meta: [{ title: tabTitel(loaderData?.recurring.name ?? "Vorlage") }] }),
   component: RecurringDetailPage,
 });
 
 function RecurringDetailPage() {
-  const { recurring, invoices, contacts, textBlocks, units, defaults, sevdesk, fastbill } = Route.useLoaderData();
+  const { recurring, invoices, contacts, textBlocks, units, articles, defaults, sevdesk, fastbill, moco, kostenstellen, markenprofile, contactPersons } =
+    Route.useLoaderData();
   const router = useRouter();
   const navigate = useNavigate();
   const save = useServerFn(saveRecurring);
   const remove = useServerFn(removeRecurring);
   const { busy, notice, run } = useAction();
+  const preview = useDocumentPreview();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   return (
@@ -41,6 +46,7 @@ function RecurringDetailPage() {
         {/* Wie im Rechnungseditor: Speichern oben, Löschen im ⋯ (DESIGN.md, Beleg-Editoren); löschen lässt sich nur eine
             Vorlage, aus der noch keine Rechnung entstanden ist, und nicht, solange sie speichert */}
         <div className="actions editor-actions">
+          <PreviewButton preview={preview} />
           <button type="submit" form={RECURRING_FORM_ID} className="btn btn-primary" disabled={busy}>
             Speichern
           </button>
@@ -95,13 +101,20 @@ function RecurringDetailPage() {
           mode: recurring.mode,
           sendByMail: recurring.sendByMail,
           paymentMethod: recurring.paymentMethod,
+          letterheadProfileId: recurring.letterheadProfileId,
+          contactPersonId: recurring.contactPersonId,
         }}
         contacts={contacts}
+        contactPersons={contactPersons}
         textBlocks={textBlocks}
         units={units}
+        articles={articles}
+        kostenstellen={kostenstellen}
+        markenprofile={markenprofile}
         kleinunternehmer={defaults.kleinunternehmer}
         busy={busy}
         run={run}
+        preview={preview}
         erfolg="Gespeichert."
         onSubmit={async (values) => {
           await save({ data: { id: recurring.id, recurring: values } });
@@ -110,7 +123,8 @@ function RecurringDetailPage() {
         seite={
           <>
             {sevdesk && <SevdeskOrigin origin={sevdesk} />}
-            {fastbill && <FastbillOrigin hints={fastbill.hints} />}
+            {fastbill && <ImportOrigin program="FastBill" stop="Stoppe die Vorlage vorher in FastBill" hints={fastbill.hints} />}
+            {moco && <ImportOrigin program="MOCO" stop="Beende die Zusatzleistungen vorher in MOCO" hints={moco.hints} />}
             <section className="card stack" aria-labelledby="history-heading">
               <h2 id="history-heading">Erzeugte Rechnungen</h2>
               {recurring.lastRunAt && (
@@ -182,13 +196,13 @@ function SevdeskOrigin({ origin }: { origin: SevdeskOriginData }) {
   );
 }
 
-/** Herkunft aus dem Umzug aus FastBill: was vor dem Aktivieren zu prüfen ist */
-function FastbillOrigin({ hints }: { hints: string[] }) {
+/** Herkunft aus dem Umzug aus FastBill oder MOCO: was vor dem Aktivieren zu prüfen ist */
+function ImportOrigin({ program, stop, hints }: { program: string; stop: string; hints: string[] }) {
   return (
-    <section className="card stack" aria-labelledby="fastbill-heading">
-      <h2 id="fastbill-heading">Aus FastBill übernommen</h2>
+    <section className="card stack" aria-labelledby="import-origin-heading">
+      <h2 id="import-origin-heading">Aus {program} übernommen</h2>
       <p className="small" style={{ margin: 0 }}>
-        Pausiert, bis du sie prüfst und aktivierst. Stoppe die Vorlage vorher in FastBill, sonst kommt die Rechnung doppelt.
+        Pausiert, bis du sie prüfst und aktivierst. {stop}, sonst kommt die Rechnung doppelt.
       </p>
       {hints.length > 0 && (
         <ul className="small" style={{ margin: 0, paddingLeft: 20 }}>

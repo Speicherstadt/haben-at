@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import type postgres from "postgres";
 import { testClient } from "./test-db-client.ts";
 import { captureVorlage, parseFastLeeren, readVorlageStand, tryFastReset } from "./test-db-vorlage.ts";
+import { databaseName, setTestEnv, testDatabaseUrl, withDatabase, workerDocumentsPath } from "./test-umgebung.ts";
+
+export { testDatabaseUrl };
 
 /*
  * Integrationstests laufen nur mit TEST_DATABASE_URL. Die Datenbank dort dient nur als Einstieg: Daneben legen die
@@ -15,7 +17,7 @@ import { captureVorlage, parseFastLeeren, readVorlageStand, tryFastReset } from 
  * Zwischen Testdateien auf demselben Worker leert `setupTestDb` die Worker-Datenbank per DELETE, stellt die Startzeilen
  * der Migrationen und alle Sequenzen wieder her, statt 700+ Mal DROP/CREATE DATABASE samt globalem Checkpoint
  * auszulösen. Weicht der Schema-Fingerabdruck (Tabellen, Spalten, Defaults, Constraints, Trigger, Funktionen, Policies,
- * Indizes, Rollen, Schemata, DB-Parameter, Migrationen) von der Vorlage ab oder fordert ein Test `{ freshDb: true }` an,
+ * Indizes, Rollen, Schemata samt Rechten, DB-Parameter, Migrationen) von der Vorlage ab oder fordert ein Test `{ freshDb: true }` an,
  * wird die Datenbank frisch geklont.
  */
 const baseUrl = process.env.TEST_DATABASE_URL;
@@ -27,24 +29,10 @@ export interface SetupTestDbOptions {
   echtePdf?: boolean;
 }
 
-/** Dieselbe Verbindung mit einer anderen Datenbank */
-function withDatabase(url: string, database: string): string {
-  const u = new URL(url);
-  u.pathname = `/${database}`;
-  return u.toString();
-}
-
-function databaseName(url: string): string {
-  return decodeURIComponent(new URL(url).pathname.slice(1));
-}
-
 /** Name der migrierten Vorlage, aus der jede Testdatei ihre Datenbank klont */
 function templateName(url: string): string {
   return `${databaseName(url)}_vorlage`;
 }
-
-/** Die Datenbank dieses Workers (VITEST_POOL_ID: 1 bis maxWorkers); ohne TEST_DATABASE_URL undefined */
-export const testDatabaseUrl = baseUrl && withDatabase(baseUrl, `${databaseName(baseUrl)}_${process.env.VITEST_POOL_ID ?? "1"}`);
 
 /*
  * Temp-Ordner der Tests: `setup` legt je Lauf $TMPDIR/haben-test-<PID>-… an und setzt TMPDIR, TMP und TEMP darauf. Worker und ihre
@@ -94,14 +82,14 @@ export function redirectTempDirs(dir: string): () => void {
  * bis zum Ende des Laufs an.
  */
 export function workerDocumentsDir(): string {
-  const dir = join(tmpdir(), `haben-belege-${process.env.VITEST_POOL_ID ?? "1"}`);
+  const dir = workerDocumentsPath();
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   return dir;
 }
 
 /** Wendet alle Migrationen auf die Datenbank hinter `url` an */
-async function migrateTestDb(url: string): Promise<void> {
+export async function migrateTestDb(url: string): Promise<void> {
   const sql = testClient(url);
   try {
     const { drizzle } = await import("drizzle-orm/postgres-js");
@@ -127,14 +115,9 @@ async function recreateDatabase(url: string, database: string, template?: string
 
 /** Setzt die Umgebung und bringt die Datenbank des Workers auf den Stand der Vorlage. */
 export async function setupTestDb(options: SetupTestDbOptions = {}): Promise<postgres.Sql> {
-  Object.assign(process.env, {
-    DATABASE_URL: testDatabaseUrl,
-    BETTER_AUTH_SECRET: "x".repeat(32),
-    BETTER_AUTH_URL: "http://localhost:3000",
-    HABEN_ENCRYPTION_KEY: process.env.HABEN_ENCRYPTION_KEY ?? randomBytes(32).toString("base64"),
-    DOCUMENTS_DIR: workerDocumentsDir(),
-    HABEN_TEST_STUB_PDF: options.echtePdf ? "" : "1",
-  });
+  setTestEnv();
+  workerDocumentsDir();
+  process.env.HABEN_TEST_STUB_PDF = options.echtePdf ? "" : "1";
   const vorlage = options.freshDb ? null : readVorlageStand();
   let sql = vorlage ? await tryFastReset(testDatabaseUrl!, vorlage) : null;
   if (!sql) {
@@ -188,6 +171,17 @@ export function leeren(sql: postgres.Sql) {
 }
 
 /**
+ * Dokument des Siegels einer Zeile (#2780): die Spalten der Zeile, Kindzeilen als Liste unter ihrer Tabelle; Binärdaten als
+ * SHA-256. null, wenn die Zeile kein Siegel hat.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: Aufbau je Art verschieden, die Tests greifen gezielt auf Felder zu
+export async function siegelDokument(sql: postgres.Sql | postgres.TransactionSql, tabelle: string, zeile: string): Promise<Record<string, any> | null> {
+  const [row] = await sql<{ dokument: Record<string, unknown> }[]>`select d.body::jsonb as dokument
+    from seals s join seal_documents d on d.seal_id = s.id where s.table_name = ${tabelle} and s.row_id = ${zeile}`;
+  return row?.dokument ?? null;
+}
+
+/**
  * Trägt jede Zeile der nur anhängbaren Tabellen ohne Eintrag ins Audit-Log ein (wie der Nachtrag in 0339), nach einem
  * geleerten `audit_log`. Der Stichtag der Hashes (`audit_hash_since`, 0356) beginnt dann wieder bei 0, mit eigenem
  * Eintrag, sonst meldete die Prüfung ihn als nicht belegt.
@@ -220,6 +214,15 @@ export async function auditNachtragen(tx: postgres.TransactionSql): Promise<void
         END IF;
       END LOOP;
     END $$`);
+  // Formate der Siegel (#2780) legt die Migration an; die Prüfung vergleicht sie mit ihrem Eintrag im Audit-Log
+  const [formate] = await tx<{ da: boolean }[]>`select to_regclass('seal_formats') is not null as da`;
+  if (formate?.da) {
+    await tx`insert into audit_log (actor, table_name, row_id, action, old_value, new_value)
+      select 'test:leeren', 'seal_formats', null, 'INSERT', null, to_jsonb(f) - haben_audit_omitted_columns()
+        from seal_formats f
+       where not exists (select 1 from audit_log a where a.table_name = 'seal_formats')
+       order by f.table_name, f.format`;
+  }
 }
 
 /**

@@ -6,6 +6,8 @@ import type { SettingsArea } from "../lib/settings-areas.ts";
 import { useBescheidAbhaken } from "../routes/_app/-uebersicht-abhaken.ts";
 import { TrimmedList } from "./TrimmedList.tsx";
 
+const todoSuche = (todo: Todo) => (todo.to === "/bank" ? { konto: todo.konto ?? "alle" } : todo.bereich ? { bereich: todo.bereich } : {});
+
 export interface Todo {
   /** Nur bei Einträgen aus Listen nötig; sonst ist der Titel eindeutig */
   id?: string;
@@ -24,12 +26,15 @@ export interface Todo {
     | "/finanzamt"
     | "/kontakte/$id"
     | "/auswertungen/liquiditaet"
-    | "/fristen";
+    | "/fristen"
+    | "/belege";
   /** Bereich der Einstellungen, wenn to „/einstellungen“ ist */
   bereich?: SettingsArea;
   /** Der Kontakt, wenn to „/kontakte/$id“ ist */
   kontakt?: string;
-  /** Pfad einer Seite, den der Server liefert (Link einer Frist); geht vor `to` */
+  /** Das Konto, wenn to „/bank“ ist; ohne Angabe alle, das Standardkonto versteckte sonst offene Umsätze anderer */
+  konto?: string;
+  /** Pfad einer Seite, den der Server liefert (Link einer Frist, gefilterte Belegliste); geht vor `to` */
   href?: string;
   /** Datum (JJJJ-MM-TT), bis zu dem es zu erledigen ist: Eine Frist in den nächsten zwei Wochen oder schon vorbei geht vor, die frühere zuerst */
   frist?: string;
@@ -82,6 +87,22 @@ export function fristAufgaben(fristen: { id: string; titel: string; datum: strin
   ];
 }
 
+/** Offene Belege (#3401): „N Belege zu prüfen“ führt zur Belegliste unter „Zu prüfen“ */
+export function belegeAufgaben(offen: number): Todo[] {
+  if (offen <= 0) return [];
+  return [
+    {
+      id: "belege-offen",
+      title: `${offen} ${offen === 1 ? "Beleg" : "Belege"} zu prüfen`,
+      detail: "Noch nicht gebucht",
+      action: "Öffnen",
+      tone: "neutral",
+      to: "/belege",
+      href: "/belege?status=pruefen",
+    },
+  ];
+}
+
 const DOT = { info: "var(--info-ink)", warn: "var(--warn-dot)", neutral: "var(--muted)" };
 
 const RANG = { warn: 0, info: 1, neutral: 2 };
@@ -115,7 +136,7 @@ function Eintrag({ todo, zeitraum, onErledigen }: { todo: Todo; zeitraum: string
       {inhalt}
     </Link>
   ) : (
-    <Link to={todo.to} params={{ zeitraum }} search={todo.bereich ? { bereich: todo.bereich } : {}} className="todo">
+    <Link to={todo.to} params={{ zeitraum }} search={todoSuche(todo)} className="todo">
       {inhalt}
     </Link>
   );

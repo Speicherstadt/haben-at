@@ -84,7 +84,7 @@ export function ustIdBestaetigungPruefen(getPage: () => Page, durchlauf: Durchla
       await expect(karte.getByText("Alle Abfragen (2)")).toBeVisible();
 
       // Die letzte Antwort als PDF (#1491)
-      const pdfLink = karte.getByRole("link", { name: /^PDF der Abfrage vom .*, mit Name und Anschrift$/ });
+      const pdfLink = karte.getByRole("link", { name: /^PDF der Abfrage vom .*, mit Name und Anschrift \(öffnet in neuem Tab\)$/ });
       const pdf = await page.request.get((await pdfLink.getAttribute("href")) ?? "");
       expect(pdf.headers()["content-type"]).toBe("application/pdf");
 
@@ -102,8 +102,8 @@ export function ustIdBestaetigungPruefen(getPage: () => Page, durchlauf: Durchla
       await expect(karte.getByText("Alle Abfragen (4)")).toBeVisible();
       expect(dienst.anfragen.at(-1)).toMatchObject({ strasse: "Hauptplatz 2" });
       await mitServerAufrufen(page, () => page.getByRole("button", { name: "Speichern", exact: true }).click());
-      // Die Karte zeigt daneben noch ihre eigene Meldung; gemeint ist die des Formulars
-      await expect(page.getByRole("form", { name: "Kontakt" }).getByRole("status")).toContainText("Gespeichert.");
+      // Die Karte zeigt daneben noch ihre eigene Meldung, und das Feld „Tags“ hat einen eigenen Status; gemeint ist die des Formulars
+      await expect(page.getByRole("form", { name: "Kontakt" }).getByRole("status").filter({ hasText: "Gespeichert." })).toBeVisible();
       expect(dienst.anfragen).toHaveLength(5);
 
       // Die Karte ohne axe-Verstöße, am Desktop und am Handy, in allen Themes. Ganz unten gerollt: Sonst stellt der Router
@@ -139,7 +139,7 @@ export function ustIdBestaetigungPruefen(getPage: () => Page, durchlauf: Durchla
       await page.getByRole("button", { name: "Kontakt anlegen" }).click();
       await expect(page.getByRole("heading", { name: "Versionen" })).toBeVisible();
       await page.getByRole("button", { name: "Speichern", exact: true }).click();
-      await expect(page.getByRole("form", { name: "Kontakt" }).getByRole("status")).toContainText("Gespeichert.");
+      await expect(page.getByRole("form", { name: "Kontakt" }).getByRole("status").filter({ hasText: "Gespeichert." })).toBeVisible();
       // In derselben Seite zum anderen Kontakt, über die Schnellsuche
       await page.getByRole("navigation", { name: "Hauptnavigation" }).getByRole("button", { name: "Suche", exact: true }).click();
       const palette = page.getByRole("dialog", { name: "Befehlspalette" });
@@ -314,7 +314,7 @@ export function ustIdBestaetigungPruefen(getPage: () => Page, durchlauf: Durchla
 
       // Nicht buchen: Beleg löschen, damit die folgenden Tests unverändert rechnen
       await belegLoeschen(page);
-      await page.waitForURL(/\/belege$/);
+      await page.waitForURL(/\/belege(\?.*)?$/);
     } finally {
       await sql.begin(async (tx) => {
         await tx`select set_config('haben.actor', 'e2e', true)`;

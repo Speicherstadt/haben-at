@@ -1,3 +1,4 @@
+import { tabTitel } from "../../../lib/tab-titel.ts";
 import { formatEuro } from "@haben/core";
 import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -10,12 +11,14 @@ import { PreviewLayout, useDocumentPreview } from "../../../components/DocumentP
 import { FundFormular, FundstellenAnbieter } from "../../../components/Fundstellen.tsx";
 import { IbanCheck } from "../../../components/IbanCheck.tsx";
 import { Icon } from "../../../components/Icon.tsx";
+import { KiIbanAnsage, KiIbanHinweis } from "../../../components/KiIbanHinweis.tsx";
 import { formatDate, formatDateTime } from "../../../lib/format.ts";
 import { rolltWaagrecht } from "../../../lib/rollbereich.ts";
 import { FILE_PREVIEW } from "../../../lib/vorschau.ts";
 import { getBelegFundstellen } from "../../../server/functions/belegseiten.ts";
 import { getDocumentDetail } from "../../../server/functions/documents.ts";
 import { ConfirmDialog, INPUT_SELECTOR, isDialogOpen } from "../../../components/ConfirmDialog.tsx";
+import { VerlassenNachfragen } from "../../../components/VerlassenNachfragen.tsx";
 import { BELEG_WECHSEL_GRUPPE } from "../../../lib/tastenkuerzel.ts";
 import { useTastenkuerzel } from "../../../lib/use-tastenkuerzel.ts";
 import type { BelegFormApi } from "./-beleg-aktionen.tsx";
@@ -33,7 +36,7 @@ export const Route = createFileRoute("/_app/belege/$id")({
   validateSearch: z.object({ geprueft: z.optional(z.boolean()), dupliziert: z.optional(z.string()), vorhanden: z.optional(z.boolean()) }),
   loader: ({ params }) => getDocumentDetail({ data: params.id }),
   head: ({ loaderData }) => ({
-    meta: [{ title: `${loaderData?.document.supplierName || "Beleg"} · Haben` }],
+    meta: [{ title: tabTitel(loaderData?.document.supplierName || "Beleg") }],
   }),
   component: DocumentPage,
 });
@@ -65,8 +68,11 @@ function DocumentPage() {
     return () => clearInterval(timer);
   }, [running, dirty, router]);
 
+  // ignoreBlocker: Wer hierher kommt, hat schon gefragt („Ohne Speichern wechseln?“) oder nichts zu verlieren; VerlassenNachfragen fragte sonst ein zweites Mal (#2763)
   const leaveTo = (id: string, ziel?: DuplikatZiel) =>
-    void (id === "liste" ? navigate({ to: "/belege" }) : navigate({ to: "/belege/$id", params: { id }, search: ziel }));
+    void (id === "liste"
+      ? navigate({ to: "/belege", ignoreBlocker: true })
+      : navigate({ to: "/belege/$id", params: { id }, search: ziel, ignoreBlocker: true }));
 
   /** Zu einem anderen Beleg oder ("liste") zurück zur Liste; bei ungespeicherten Änderungen erst nachfragen */
   function go(id: string | null) {
@@ -85,6 +91,8 @@ function DocumentPage() {
 
   return (
     <>
+      {/* Navigation, Zurück im Browser und Schnellsuche; den Wechsel zu einem anderen Beleg fragt `go` ab */}
+      <VerlassenNachfragen geaendert={dirty} />
       <BelegHead data={data} headState={headState} preview={preview} go={go} />
       {duplizieren.hinweise}
       <ConfirmDialog
@@ -166,6 +174,8 @@ function BelegMeldungen({ data, inhaber, geprueft }: { data: Detail; inhaber: bo
         booked={doc.lockedAt !== null}
         hasContact={doc.supplierContactId !== null}
       />
+      {/* key: Beim Wechsel zu einem anderen Beleg gilt der Hinweis als mitgeladen, die Seite springt nicht */}
+      <KiIbanHinweis key={doc.id} abweichung={data.kiIbanAbweichung} />
       {geprueft && doc.status === "gebucht" && (
         <div className="banner banner-ok" role="status">
           <Icon name="check" />
@@ -174,6 +184,7 @@ function BelegMeldungen({ data, inhaber, geprueft }: { data: Detail; inhaber: bo
           </span>
         </div>
       )}
+      <KiIbanAnsage key={`ansage-${doc.id}`} abweichung={data.kiIbanAbweichung} />
     </>
   );
 }

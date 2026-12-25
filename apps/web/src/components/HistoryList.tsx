@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
+import { EINGANG_BESTAETIGT } from "../lib/elster.ts";
 import { formatDateTime } from "../lib/format.ts";
 import { Status, type StatusEmphasis, type StatusTone } from "./Status.tsx";
 import { TrimmedList } from "./TrimmedList.tsx";
+import { NewTabLink } from "./NewTabLink.tsx";
 
 /** Status rechts an der Kante: kurzes Wort, der Zeitpunkt als Auskunft */
 export interface HistoryStatus {
@@ -34,9 +36,15 @@ export function outcomeStatus(ok: boolean, at: Date | string): HistoryStatus {
   return ok ? { label: "OK", tone: "ok", detail } : { label: "Fehler", tone: "danger", emphasis: "urgent", detail };
 }
 
-/** Fehlercode und Meldung eines fehlgeschlagenen Versuchs, sonst nichts */
+/** Fehlercode und Meldung eines fehlgeschlagenen Versuchs, sonst nichts; −1 heißt, dass kein Code von ERiC kam */
 export const outcomeError = (entry: { ok: boolean; code: number; message: string }): HistoryEntry["error"] =>
-  entry.ok ? undefined : { code: entry.code, message: entry.message };
+  entry.ok ? undefined : { ...(entry.code !== -1 && { code: entry.code }), message: entry.message };
+
+/** Womit eine Übermittlung belegt ist: das Transferticket oder, nach einer Klärung (#2941), der Nachweis des Eingangs */
+export function outcomeTicket({ ok, message, transferTicket }: { ok: boolean; message: string; transferTicket: string | null }): string | null {
+  if (transferTicket) return `Ticket ${transferTicket}`;
+  return ok && message.startsWith(EINGANG_BESTAETIGT) ? message : null;
+}
 
 /** Die Angaben unter dem Titel als ein Text; null, wenn keine da ist */
 export function factsText(facts: HistoryEntry["facts"]): string | null {
@@ -77,12 +85,7 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
         <div>{entry.title}</div>{" "}
         {(facts || entry.protocolHref) && (
           <span className="small muted verlauf-angaben">
-            {facts}{" "}
-            {entry.protocolHref && (
-              <a href={entry.protocolHref} target="_blank" rel="noreferrer">
-                Protokoll
-              </a>
-            )}
+            {facts} {entry.protocolHref && <NewTabLink href={entry.protocolHref}>Protokoll</NewTabLink>}
           </span>
         )}{" "}
         {entry.error && (

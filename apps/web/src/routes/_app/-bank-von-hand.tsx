@@ -2,23 +2,26 @@ import { useGbrPartnerFeld } from "../../components/GbrPartnerSelect.tsx";
 import { amountError, formatDecimal, formatEuro, parseEuro } from "@haben/core";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog.tsx";
 import { Field } from "../../components/Field.tsx";
 import { FormDialog } from "../../components/FormDialog.tsx";
+import type { ActionMenuItem } from "../../components/MoreActionsMenu.tsx";
 import { Select } from "../../components/Select.tsx";
-import { errorMessage, formatDate, formatDateTime } from "../../lib/format.ts";
+import { errorMessage, formatDate } from "../../lib/format.ts";
 import { fundstelleSetzenFn, umsatzEintragenFn, umsatzStornierenFn } from "../../server/functions/bank-von-hand.ts";
-import { today } from "../../server/today.ts";
+import { useHeute } from "../../lib/heute.ts";
 import type { Data, Detail } from "./-bank-daten.ts";
 import type { VonHandAktion } from "./-bank-kartenleiste.tsx";
+import type { Zuordnung } from "./-bank-zuordnung-zustand.ts";
 import { DatumFeld } from "../../components/DatumFeld.tsx";
 import { nachPruefung } from "../../lib/felder-pruefen.ts";
+import { type VonHandTexte, vonHandTexte, vorgewaehltesKonto } from "../../lib/von-hand.ts";
 
 /*
- * Umsätze von Hand (#1867): der Dialog „Umsatz eintragen“ für ein Bankkonto ohne Abruf und ohne externe Quelle, auch als
- * „Zahlung von Hand eintragen“ von Rechnung oder Beleg aus, und am gewählten Umsatz die Herkunft, die Fundstelle auf dem
- * Kontoauszug und das Storno.
+ * Umsätze von Hand (#1867): der Dialog „Umsatz eintragen“ für ein Konto ohne Abruf und ohne externe Quelle, beim Bankkonto
+ * wie beim Zahlungsdienstleister (#2914), auch als „Zahlung von Hand eintragen“ von Rechnung oder Beleg aus, und am
+ * gewählten Umsatz die Herkunft, die Fundstelle (Kontoauszug oder Kontoübersicht des Anbieters) und das Storno.
  */
 
 /**
@@ -38,7 +41,7 @@ export function useVonHand(data: Pick<Data, "accounts" | "gbrPartners" | "vonHan
       <UmsatzEintragenDialog
         partners={data.gbrPartners}
         konten={zahlungKonten}
-        kontoId={zahlungKonten.some((a) => a.id === data.accountId) ? data.accountId! : zahlungKonten[0]!.id}
+        kontoId={vorgewaehltesKonto(zahlungKonten, data.accountId)!}
         vorlage={vorlage}
         onClose={() => void navigate({ search: (prev) => ({ ...prev, rechnung: undefined, beleg: undefined }), replace: true })}
       />
@@ -76,6 +79,7 @@ function UmsatzEintragenDialog({
   const [kontoWahl, setKontoWahl] = useState(kontoId);
   const konto = konten.find((a) => a.id === kontoWahl) ?? konten[0]!;
   const partner = useGbrPartnerFeld(vorlage && konto.purpose === "privat" ? partners : null, { feldregeln: true });
+  const texte = vonHandTexte(konto.purpose);
   const [richtung, setRichtung] = useState<Richtung>(vorlage && vorlage.amount > 0 ? "eingang" : "ausgang");
   const [fehler, setFehler] = useState<{ betrag?: string; server?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -122,12 +126,11 @@ function UmsatzEintragenDialog({
         <p className="small muted" style={{ margin: 0 }}>
           {vorlage &&
             `Haben trägt die Zahlung als Umsatz auf dem Konto ein und ordnet sie ${vorlage.ziel.kind === "invoice" ? "der Rechnung" : "dem Beleg"} zu. `}
-          Der Kontoauszug bleibt der Beleg: Bewahre ihn auf, einen elektronischen im Format, in dem die Bank ihn geschickt hat. Einen eingetragenen Umsatz
-          änderst du nicht; einen Fehler hebst du mit Stornieren auf.
+          {texte.beleg} Einen eingetragenen Umsatz änderst du nicht; einen Fehler hebst du mit Stornieren auf.
         </p>
         <KontoUndRichtung vorlage={vorlage} konten={konten} konto={konto} setKonto={setKontoWahl} richtung={richtung} setRichtung={setRichtung} />
         {partner.feld}
-        <UmsatzFelder vorlage={vorlage} betragFehler={fehler.betrag} />
+        <UmsatzFelder vorlage={vorlage} betragFehler={fehler.betrag} texte={texte} />
         {fehler.server && (
           <p className="error" role="alert" style={{ margin: 0 }}>
             {fehler.server}
@@ -194,12 +197,11 @@ function KontoUndRichtung({
 }
 
 /** Buchungstag, Betrag, Gegenpartei, Verwendungszweck, IBAN und Fundstelle; mit Vorlage aus dem offenen Posten vorbelegt */
-function UmsatzFelder({ vorlage, betragFehler }: { vorlage: Vorlage | null; betragFehler: string | undefined }) {
+function UmsatzFelder({ vorlage, betragFehler, texte }: { vorlage: Vorlage | null; betragFehler: string | undefined; texte: VonHandTexte }) {
+  const heute = useHeute();
   return (
     <>
-      <Field label="Buchungstag">
-        {(control) => <DatumFeld {...control} name="datum" required max={today()} defaultValue={vorlage ? today() : undefined} />}
-      </Field>
+      <Field label="Buchungstag">{(control) => <DatumFeld {...control} name="datum" required max={heute} defaultValue={vorlage ? heute : undefined} />}</Field>
       <Field
         label="Betrag in €"
         error={betragFehler}
@@ -224,7 +226,7 @@ function UmsatzFelder({ vorlage, betragFehler }: { vorlage: Vorlage | null; betr
       <Field label="IBAN der Gegenpartei" hint="Optional">
         {(control) => <input {...control} name="iban" className="mono" spellCheck={false} autoCapitalize="off" defaultValue={vorlage?.counterpartyIban} />}
       </Field>
-      <Field label="Fundstelle auf dem Kontoauszug" hint="Optional, etwa „Auszug 3/2027, Blatt 2, Position 5“; lässt sich nachtragen.">
+      <Field label={texte.fundstelle} hint={texte.fundstelleHinweis}>
         {(control) => <input {...control} name="fundstelle" maxLength={200} />}
       </Field>
     </>
@@ -239,11 +241,13 @@ const betragText = (cents: number) => `${cents < 0 ? "−" : "+"}${formatEuro(Ma
 /** Neue Fundstelle; Speichern hängt eine Zeile an, die frühere bleibt im Verlauf */
 function FundstelleFormular({
   fundstelle,
+  label,
   busy,
   onSave,
   onCancel,
 }: {
   fundstelle: string;
+  label: string;
   busy: boolean;
   onSave: (reference: string) => void;
   onCancel: () => void;
@@ -252,14 +256,13 @@ function FundstelleFormular({
     <form
       noValidate
       aria-label="Fundstelle ändern"
+      className="stack"
       onSubmit={nachPruefung((e) => {
         e.preventDefault();
         onSave(String(new FormData(e.currentTarget).get("fundstelle")));
       })}
     >
-      <Field label="Fundstelle auf dem Kontoauszug">
-        {(control) => <input {...control} name="fundstelle" defaultValue={fundstelle} maxLength={200} autoFocus />}
-      </Field>
+      <Field label={label}>{(control) => <input {...control} name="fundstelle" defaultValue={fundstelle} maxLength={200} autoFocus />}</Field>
       <div className="actions">
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>
           Abbrechen
@@ -276,70 +279,62 @@ function FundstelleFormular({
  * Herkunft „von Hand“ am gewählten Umsatz: Fundstelle mit Ändern (eine neue Zeile, die frühere bleibt im Verlauf) und, solange nicht
  * storniert, Stornieren
  */
-export function VonHandAngaben({ detail }: { detail: Detail }) {
-  const router = useRouter();
+export function useVonHandAktionen(
+  { detail, busy, run }: Pick<Zuordnung, "detail" | "busy" | "run">,
+  fokusNach: (ziel: "pfeil") => void,
+): { punkte: ActionMenuItem[]; bereich: ReactNode; offen: boolean } {
   const stornieren = useServerFn(umsatzStornierenFn);
   const fundstelleSetzen = useServerFn(fundstelleSetzenFn);
   const [fragen, setFragen] = useState(false);
   const [aendern, setAendern] = useState(false);
-  const [fehler, setFehler] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const angaben = detail.vonHand;
-  if (!angaben) return null;
+  if (!angaben) return { punkte: [], bereich: null, offen: false };
   const tx = detail.transaction;
 
-  async function ausfuehren(aktion: () => Promise<unknown>) {
-    setBusy(true);
-    setFehler(null);
-    try {
+  const ausfuehren = (aktion: () => Promise<unknown>) =>
+    void run(async () => {
       await aktion();
+      fokusNach("pfeil");
       setAendern(false);
-      await router.invalidate();
-    } catch (error) {
-      setFehler(errorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
 
-  const herkunft = angaben.stornoVon ? "Storno, von Hand" : angaben.storniert ? "Von Hand eingetragen, storniert" : "Von Hand eingetragen";
-  return (
-    <div className="stack" style={{ gap: 8 }}>
-      <div className="section-label">Herkunft</div>
-      <div className="history-row">
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-          <span>
-            {herkunft} am {formatDateTime(angaben.createdAt)}
-          </span>
-          {!angaben.stornoVon && (
-            <span className="small muted" style={{ overflowWrap: "anywhere" }}>
-              Fundstelle: {angaben.reference || "noch nicht eingetragen"}
-            </span>
-          )}
-        </div>
-        {!angaben.stornoVon && !angaben.storniert && (
-          <button type="button" className="btn btn-sm btn-danger" onClick={() => setFragen(true)} disabled={busy}>
-            Stornieren
-          </button>
-        )}
-        {!aendern && !angaben.stornoVon && (
-          <button type="button" className="btn btn-sm" onClick={() => setAendern(true)} disabled={busy}>
-            Fundstelle ändern
-          </button>
-        )}
-      </div>
+  const punkte: ActionMenuItem[] = angaben.stornoVon
+    ? []
+    : [
+        {
+          key: "fundstelle",
+          label: angaben.reference ? "Fundstelle ändern" : "Fundstelle eintragen",
+          icon: "pencil",
+          disabled: busy,
+          onSelect: () => setAendern(true),
+        },
+        ...(angaben.storniert
+          ? []
+          : [
+              {
+                key: "storno",
+                label: "Umsatz stornieren",
+                icon: "close" as const,
+                trenner: true,
+                danger: true,
+                disabled: busy,
+                onSelect: () => setFragen(true),
+              },
+            ]),
+      ];
+  const bereich = (
+    <>
       {aendern && (
         <FundstelleFormular
           fundstelle={angaben.reference}
+          label={vonHandTexte(angaben.kontoZweck).fundstelle}
           busy={busy}
-          onSave={(reference) => void ausfuehren(() => fundstelleSetzen({ data: { transactionId: tx.id, reference } }))}
-          onCancel={() => setAendern(false)}
+          onSave={(reference) => ausfuehren(() => fundstelleSetzen({ data: { transactionId: tx.id, reference } }))}
+          onCancel={() => {
+            fokusNach("pfeil");
+            setAendern(false);
+          }}
         />
-      )}
-      {fehler && (
-        <p className="error" role="alert" style={{ margin: 0 }}>
-          {fehler}
-        </p>
       )}
       <ConfirmDialog
         open={fragen}
@@ -351,7 +346,7 @@ export function VonHandAngaben({ detail }: { detail: Detail }) {
           { label: "Gegenpartei", value: tx.counterpartyName || "–" },
           { label: "Betrag", value: betragText(tx.amount) },
         ]}
-        onConfirm={() => void ausfuehren(() => stornieren({ data: { transactionId: tx.id } }))}
+        onConfirm={() => ausfuehren(() => stornieren({ data: { transactionId: tx.id } }))}
         onClose={() => setFragen(false)}
       >
         <p>
@@ -359,6 +354,7 @@ export function VonHandAngaben({ detail }: { detail: Detail }) {
           zurücknehmen. Danach trägst du den Umsatz richtig neu ein.
         </p>
       </ConfirmDialog>
-    </div>
+    </>
   );
+  return { punkte, bereich, offen: aendern };
 }

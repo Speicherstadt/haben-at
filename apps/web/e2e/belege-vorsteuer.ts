@@ -6,8 +6,19 @@ import { currentDay } from "./daten.ts";
 import { type Durchlauf, databaseUrlFuer } from "./durchlaeufe.ts";
 import { bestaetigen, belegLoeschen, weitereAngabenOeffnen } from "./einrichtung.ts";
 import { pickTaxRate } from "./pick-tax-rate.ts";
-import { nettoEintragen, positionHinzufuegen, positionsKarte } from "./beleg-positionen.ts";
-import { gehe, warteAufHydrierung, warteAufSeite } from "./warten.ts";
+import {
+  aufBrutto,
+  aufNetto,
+  bruttoFeld,
+  kategorieFeld,
+  nettoEintragen,
+  nettoFeld,
+  positionHinzufuegen,
+  positionsKarte,
+  satzFeld,
+  steuerLautBeleg,
+} from "./beleg-positionen.ts";
+import { gehe, serverAufrufe, warteAufHydrierung, warteAufSeite } from "./warten.ts";
 
 const summen = (page: Page) => positionsKarte(page).locator(".summen-tabelle");
 
@@ -96,10 +107,68 @@ export function vorsteuerPruefen(getPage: () => Page, durchlauf: Durchlauf) {
   });
   steuerspaltePruefen(getPage);
   einfuhrumsatzsteuerPruefen(getPage, durchlauf);
+  einfuhrumsatzsteuerSammelbelegPruefen(getPage);
   privatanteilVorschauPruefen(getPage);
+  entnahmeNachSteuerLautBelegPruefen(getPage);
+  davonPrivatNachSteuerLautBelegPruefen(getPage);
 }
 
 function privatanteilVorschauPruefen(getPage: () => Page) {
+  test("Hardware mit mehr als 90 % Privatanteil hat keine Vorsteuer und lässt sich ganz privat erfassen (#2078)", async ({ browser }) => {
+    const page = getPage();
+    const route = await belegAnlegen(page, browser);
+    try {
+      const karte = positionsKarte(page);
+      const preview = page.getByRole("status", { name: "Vorsteuervorschau" });
+      await waehleKategorie(karte.getByLabel("Kategorie Position 1", { exact: true }), "hardware");
+      await karte.getByRole("button", { name: "Mehr zu Position 1", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Privatanteil abspalten", exact: true }).click();
+      const privat = karte.getByLabel("Prozent privat Position 1", { exact: true });
+      const ganz = karte.getByRole("button", { name: "Ganze Position als Privatentnahme" });
+      await privat.fill("90");
+      await expect(preview).toContainText("Abziehbare Vorsteuer 1,90");
+      await expect(ganz).toHaveCount(0);
+
+      // 90,01 % und 90 % ergeben beide 31,49 €. Auch „So wird gebucht“ darf aus den Cent keinen Abzug ableiten.
+      await nettoEintragen(page, "29,40");
+      await privat.fill("90,01");
+      const buchung = page.getByRole("region", { name: "So wird gebucht" });
+      await buchung.locator("summary").click();
+      await expect(buchung.getByRole("status")).toContainText("Rundung auf Cent");
+      await expect(buchung.locator(".so-wird-gebucht-inhalt")).toContainText("Rundung auf Cent");
+      await expect(buchung.getByRole("row")).toHaveCount(0);
+      await privat.fill("90");
+      await expect(buchung.getByRole("row").filter({ hasText: /Vorsteuer/ })).toContainText("0,56");
+      await nettoEintragen(page, "100,00");
+
+      // Ein Fehler am Satz darf die Vorschau nicht weiter sperren, wenn dort zwingend 0 % gelten.
+      await page.getByText("Abweichend je Steuersatz", { exact: true }).click();
+      const satz = page.getByLabel("Vorsteueranteil bei 19 % in %", { exact: true });
+      await satz.fill("110");
+      await expect(satz).toHaveAttribute("aria-invalid", "true");
+      await privat.fill("95");
+      await expect(satz).toBeDisabled();
+      await expect(satz).toHaveValue("0");
+      await expect(preview).toContainText("Abziehbare Vorsteuer 0,00");
+      await expect(preview).toContainText("Aufwand 5,95");
+      await expect(karte).toContainText("weniger als 10 %");
+      await page.locator(".page-head").getByRole("button", { name: "Speichern", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Musterbedarf GmbH", level: 1 })).toBeVisible();
+      await weitereAngabenOeffnen(page);
+      await expect(preview).toContainText("Abziehbare Vorsteuer 0,00");
+      await ganz.click();
+      await expect(privat).toHaveCount(0);
+      await expect(karte.getByLabel("Kategorie Position 1", { exact: true })).toHaveValue(/^Privatentnahme/);
+      await expect(bruttoFeld(page)).toHaveValue("119,00");
+      await aufNetto(page);
+      await expect(nettoFeld(page)).toHaveValue("100,00");
+      await expect(preview).toContainText("Aufwand 0,00");
+    } finally {
+      await belegLoeschen(page);
+      await page.waitForURL((url) => url.pathname !== route && /^\/belege(?:\/[0-9a-f-]{36})?$/.test(url.pathname));
+    }
+  });
+
   test("Privatanteil: ein ungültiger Anteil zeigt keine scheinbar gültige Vorsteuervorschau (#1221)", async ({ browser }) => {
     const page = getPage();
     const route = await belegAnlegen(page, browser);
@@ -121,6 +190,74 @@ function privatanteilVorschauPruefen(getPage: () => Page) {
       await page.waitForURL((url) => url.pathname !== route && /^\/belege(?:\/[0-9a-f-]{36})?$/.test(url.pathname));
     }
   });
+}
+
+function entnahmeNachSteuerLautBelegPruefen(getPage: () => Page) {
+  test("Privatentnahme als eigene Position folgt einer berichtigten Steuer laut Beleg", async ({ browser }) => {
+    const page = getPage();
+    const route = await belegAnlegen(page, browser);
+    const preview = page.getByRole("status", { name: "Vorsteuervorschau" });
+    try {
+      await positionHinzufuegen(page);
+      await waehleKategorie(positionsKarte(page).getByLabel("Kategorie Position 2", { exact: true }), "privatentnahme");
+      await nettoEintragen(page, "40,00", 2);
+      // 20,00 € laut Beleg auf 100,00 € betrieblich und 40,00 € privat: 14,29 € und 5,71 €
+      await steuerLautBeleg(page, "19").fill("20,00");
+      await expect(preview).toContainText("Abziehbare Vorsteuer 14,29");
+      await speichernUndNeuLaden(page);
+      await expect(preview).toContainText("Abziehbare Vorsteuer 14,29");
+      // Verlesen, richtig sind 26,60 €: 19,00 € und 7,60 €. Mit den gespeicherten 5,71 € wären es 20,89 € Vorsteuer
+      await steuerLautBeleg(page, "19").fill("26,60");
+      await expect(preview).toContainText("Abziehbare Vorsteuer 19,00");
+      await speichernUndNeuLaden(page);
+      await expect(preview).toContainText("Abziehbare Vorsteuer 19,00");
+    } finally {
+      await belegLoeschen(page);
+      await page.waitForURL((url) => url.pathname !== route && /^\/belege(?:\/[0-9a-f-]{36})?$/.test(url.pathname));
+    }
+  });
+}
+
+function davonPrivatNachSteuerLautBelegPruefen(getPage: () => Page) {
+  test("„davon privat“ teilt die Steuer laut Beleg und folgt ihrer Berichtigung", async ({ browser }) => {
+    const page = getPage();
+    const route = await belegAnlegen(page, browser);
+    const karte = positionsKarte(page);
+    const preview = page.getByRole("status", { name: "Vorsteuervorschau" });
+    const privat = karte.getByLabel("Privat brutto Position 1 in Euro", { exact: true });
+    try {
+      await aufBrutto(page);
+      await karte.getByRole("button", { name: "Mehr zu Position 1", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Privatanteil abspalten", exact: true }).click();
+      await karte.getByLabel("Prozent privat Position 1", { exact: true }).fill("40");
+      // 14,29 € laut Beleg auf 100,00 € netto: 40 % von 114,29 € sind 45,72 €, darin 5,72 € Steuer
+      await steuerLautBeleg(page, "19").fill("14,29");
+      await expect(privat).toHaveValue("45,72");
+      await expect(preview).toContainText("Abziehbare Vorsteuer 8,57");
+      await speichernUndNeuLaden(page);
+      await expect(privat).toHaveValue("45,72");
+      await expect(preview).toContainText("Abziehbare Vorsteuer 8,57");
+      // Verlesen, richtig sind 19,00 €: 11,40 € und 7,60 €. Mit den gespeicherten 5,72 € wären es 13,28 € Vorsteuer
+      await steuerLautBeleg(page, "19").fill("19,00");
+      await expect(privat).toHaveValue("47,60");
+      await expect(preview).toContainText("Abziehbare Vorsteuer 11,40");
+      await speichernUndNeuLaden(page);
+      await expect(privat).toHaveValue("47,60");
+      await expect(preview).toContainText("Abziehbare Vorsteuer 11,40");
+    } finally {
+      await belegLoeschen(page);
+      await page.waitForURL((url) => url.pathname !== route && /^\/belege(?:\/[0-9a-f-]{36})?$/.test(url.pathname));
+    }
+  });
+}
+
+async function speichernUndNeuLaden(page: Page) {
+  const speichern = serverAufrufe(page);
+  await page.locator(".page-head").getByRole("button", { name: "Speichern", exact: true }).click();
+  await speichern.fertig();
+  await page.reload();
+  await warteAufSeite(page);
+  await weitereAngabenOeffnen(page);
 }
 
 function einfuhrumsatzsteuerPruefen(getPage: () => Page, durchlauf: Durchlauf) {
@@ -154,6 +291,34 @@ function einfuhrumsatzsteuerPruefen(getPage: () => Page, durchlauf: Durchlauf) {
       } finally {
         await sql.end();
       }
+    }
+  });
+}
+
+function einfuhrumsatzsteuerSammelbelegPruefen(getPage: () => Page) {
+  test("Einfuhrumsatzsteuer, Zoll und Gebühr stehen auf einem Beleg und werden je Position gebucht (#3648)", async ({ browser }) => {
+    const page = getPage();
+    const route = await belegAnlegen(page, browser);
+    try {
+      // Position 1: die Gebühr des Frachtführers mit Umsatzsteuer; dazu der Bescheid und der Zoll zu 0 %
+      await positionHinzufuegen(page);
+      await waehleKategorie(kategorieFeld(page, 2), "einfuhrumsatzsteuer");
+      await pickTaxRate(satzFeld(page, 2), "0");
+      await nettoEintragen(page, "380,00", 2);
+      await positionHinzufuegen(page);
+      await waehleKategorie(kategorieFeld(page, 3), "zoelle");
+      await pickTaxRate(satzFeld(page, 3), "0");
+      await nettoEintragen(page, "45,00", 3);
+      await expect(page.getByText(/nicht mit anderen Kategorien aufteilen/)).toHaveCount(0);
+      // „So wird gebucht“ rechnet aus dem Stand des Formulars: die Einfuhrumsatzsteuer eigens, die Vorsteuer nur auf die Gebühr
+      const buchung = page.getByRole("region", { name: "So wird gebucht" });
+      await buchung.locator("summary").click();
+      await expect(buchung.getByRole("row", { name: /Einfuhrumsatzsteuer/ })).toContainText("380,00");
+      await expect(buchung.getByRole("row", { name: /Vorsteuer 19\s%/ })).toContainText("19,00");
+      await expect(buchung.getByRole("row", { name: /Verbindlichkeiten/ })).toContainText("544,00");
+    } finally {
+      await belegLoeschen(page);
+      await page.waitForURL((url) => url.pathname !== route && /^\/belege(?:\/[0-9a-f-]{36})?$/.test(url.pathname));
     }
   });
 }

@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { de } from "zod/locales";
 import { fileResponse } from "../../file-response.ts";
 import { MAX_DOCUMENT_SIZE, type FileProblem } from "../../grenzen.ts";
+import type { TokenScope } from "../mcp/index.ts";
 import type { ErrorCode } from "./schemas.ts";
 
 /*
@@ -40,8 +41,13 @@ export interface ApiRequest {
   baseUrl: string;
   /** Heutiges Datum in Deutschland, JJJJ-MM-TT */
   today: string;
-  /** Externe Quelle, deren Entwürfe das Token festschreiben darf (rechnungen:festschreiben), sonst null */
+  /** Externe Quelle, für deren Belege das Token die Rechte aus QUELLEN_RECHTE hat (festschreiben, mahnen), sonst null */
   finalizeSource: string | null;
+  /** Schalter am Token: auch Entwürfe festschreiben, die nicht „Bereits bezahlt“ sind */
+  finalizeUnpaid: boolean;
+  /** Das Token selbst: Webhooks gehören dem Token, das sie anlegt, und abonnieren nur, was seine Rechte lesen */
+  tokenId: string;
+  scopes: TokenScope[];
 }
 
 export type Handler = (request: ApiRequest) => Promise<ApiResult>;
@@ -97,9 +103,21 @@ export function validate<T extends z.ZodType>(schema: T, value: unknown): { data
   return parsed.success ? { data: parsed.data } : { failure: validationFailed(parsed.error) };
 }
 
+/** Die Fehler einer abgelehnten Eingabe, wenn alle an diesen Feldern liegen, sonst null */
+export function issuesOnlyAt(failure: ApiResult, fields: readonly string[]): Issue[] | null {
+  const issues = (failure.body as { error?: { issues?: Issue[] } } | undefined)?.error?.issues ?? [];
+  const matches = (issue: Issue) => fields.some((field) => issue.path === field || issue.path.startsWith(`${field}.`));
+  return issues.length > 0 && issues.every(matches) ? issues : null;
+}
+
 export function toResponse(result: ApiResult): Response {
   if (result instanceof Response) return result;
-  if (result.file) return fileResponse(result.file.bytes, result.file, true);
+  if (result.file) {
+    const response = fileResponse(result.file.bytes, result.file, true);
+    // fileResponse zeigt XML dem Browser als text/plain; ein Programm bekommt den Typ, den der Handler nennt
+    response.headers.set("Content-Type", result.file.mimeType);
+    return response;
+  }
   const headers = {
     "Cache-Control": "no-store",
     ...(result.body === undefined ? {} : { "Content-Type": "application/json; charset=utf-8" }),

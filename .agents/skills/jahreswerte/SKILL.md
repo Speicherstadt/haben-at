@@ -11,19 +11,20 @@ Was der Workflow „Jahreswerte prüfen“ beobachtet und warum, steht in `docs/
 
 Befunde `pap-<Jahr>`, `pap-<Jahr>-geaendert`, im Dezember `pap-<Jahr>-fehlt`. Ist bei `pap-<Jahr>-fehlt` nur ein Entwurf des BMF da, nichts nachziehen: Das Issue bleibt offen, bis der PAP beim BMF-Steuerrechner steht. Code in `packages/core/src/lohnsteuer/`.
 
-1. Das PAP-XML vom [BMF-Steuerrechner](https://www.bmf-steuerrechner.de/) laden (`/javax.faces.resource/daten/xmls/Lohnsteuer<Jahr>.xml.xhtml`) und unverändert als `Lohnsteuer<Jahr>.xml` neben `pap.ts` legen.
+Warnt der Lauf „PAP <Jahr>: in Haben hinterlegt, aber … nicht gefunden“, hat der BMF-Steuerrechner vermutlich die Adresse geändert (zuletzt `javax` → `jakarta`, 15.12.2026): die Adresse im Browser prüfen und `papUrl` in `scripts/jahreswerte/lohnsteuer.ts` nachziehen; den hinterlegten PAP nicht löschen.
+
+1. Das PAP-XML vom [BMF-Steuerrechner](https://www.bmf-steuerrechner.de/) laden (`/jakarta.faces.resource/daten/xmls/Lohnsteuer<Jahr>.xml.xhtml`) und unverändert als `Lohnsteuer<Jahr>.xml` neben `pap.ts` legen.
 2. Mit dem XML des Vorjahres vergleichen (`diff`). Ändern sich nur Zahlen, reicht `pap-<Jahr>.ts` nach dem Muster von `pap-2026.ts` mit Version, Stand und SHA-256 der Datei. Ändert sich der Ablauf einer Methode, die `pap.ts` überträgt (MPARA, MRE4JL, MRE4ABZ, MBERECH, MZTABFB, MLSTJAHR, UPEVP, MVSPKVPV, MVSPHB, UPMLST, MST5_6, UP5_6, UPTAB, MSOLZ, UPANTEIL), bekommt das neue Jahr eine eigene Übertragung; die alte bleibt für Korrekturen früherer Jahre.
-3. Das Jahr in `PAP_JAHRE` in `index.ts` eintragen, Test nach dem Muster von `pap-2026.test.ts`, der jeden Wert mit dem XML abgleicht.
-4. Prüffälle von der externen Schnittstelle des BMF-Steuerrechners (`/interface/<Jahr>Version1.xhtml?code=LSt<Jahr>ext`) abrufen, mindestens Steuerklassen I bis VI in allen Lohnzahlungszeiträumen, mit Kindern, privat versichert und ohne Rentenversicherungspflicht, als `packages/core/test-fixtures/lohnsteuer/bmf-<Jahr>.json`.
+3. Das Jahr in `PAP_JAHRE` in `index.ts` eintragen, in `pap-xml.test.ts` jeden Wert mit dem XML abgleichen.
+4. Prüffälle von der externen Schnittstelle des BMF-Steuerrechners (`/interface/<Jahr>Version1.xhtml`) mit dem [aktuell gültigen Code](https://www.bmf-steuerrechner.de/interface/einganginterface.xhtml) für alle Jahre abrufen, mindestens Steuerklassen I bis VI in allen Lohnzahlungszeiträumen, mit Kindern, privat versichert und ohne Rentenversicherungspflicht, als `packages/core/test-fixtures/lohnsteuer/bmf-<Jahr>.json`.
 
 ## Sozialversicherung
 
-Befunde `sv-<Jahr>`, im Dezember `sv-<Jahr>-fehlt`. Ein Wert, der noch nicht bekannt gemacht ist (etwa der Faktor F), bleibt offen, und `SV_<Jahr>` kommt erst mit allen Werten. Code in `packages/core/src/sozialversicherung/`.
+Befunde `sv-<Jahr>`, im Dezember `sv-<Jahr>-fehlt`. Die Veröffentlichung der jährlichen Verordnung ist der Anlass zur Prüfung. Haben braucht hier nur Werte für gewerbliche Minijobs.
 
-1. Die Werte sammeln, jeden mit Quelle: Sozialversicherungsrechengrößen-Verordnung (BBG KV/PV und RV/AV), Beitragssatz der Rentenversicherung, durchschnittlicher Zusatzbeitrag (BMG, Bundesanzeiger), Geringfügigkeitsgrenze und Faktor F (BMAS, Bundesanzeiger), Pflege- und Arbeitslosenversicherung, Insolvenzgeldumlage, Pauschalen und Umlagen der Minijob-Zentrale. Gesetze bei gesetze-im-internet.de, Bekanntmachungen im Bundesanzeiger, keine Ratgeber.
-2. In `werte.ts` `SV_<Jahr>` nach dem Muster von `SV_2026` anlegen, mit Quelle je Wert, und in `SV_JAHRE` in `index.ts` eintragen. `werte.test.ts` prüft Quellen, Faktor F und den Abgleich mit dem PAP desselben Jahres.
-3. Beispielrechnungen des Jahres als Tests (Beratungsblatt der TK zum Übergangsbereich, Häufige Fragen der Minijob-Zentrale), mit Quelle und Link am Erwartungswert.
-4. Ändert sich eine Regel (Formel des Übergangsbereichs, Rundung, Pauschalen), bekommt das neue Jahr eine eigene Rechnung; die alte bleibt.
+1. Geringfügigkeitsgrenze, Rentenbeitragssatz und Mindestbemessung, Pauschalbeiträge zur Kranken- und Rentenversicherung, Pauschsteuer, U1, U2 und Insolvenzgeldumlage für das Jahr belegen. Gesetze bei gesetze-im-internet.de, Bekanntmachungen im Bundesanzeiger und die Abgabentabelle der Minijob-Zentrale heranziehen.
+2. Sobald alle Werte vorliegen, in `packages/core/src/sozialversicherung/werte.ts` nach dem Muster von `SV_2026` mit Quelle je Wert eintragen und in `SV_JAHRE` in `index.ts` aufnehmen. `werte.test.ts` prüft die Quellen und den Rentenbeitragssatz gegen den PAP desselben Jahres.
+3. Beispielrechnungen der Minijob-Zentrale als Tests mit Quelle und Link am Erwartungswert aufnehmen. Bei geänderten Regeln den bisherigen Rechenweg für frühere Jahre erhalten.
 
 ## ERiC heben
 
@@ -31,7 +32,7 @@ Befunde `eric`, `eric-<Version>-entfernt`.
 
 1. Pakete unter `https://download.elster.de/download/eric/eric_<Hauptversion>/ERiC-<Version>-Linux-x86_64.jar`, die Dokumentation daneben als `ERiC-<Version>-Dokumentation.zip`. Ein `.x.1` im Herbst ist BETA (Senden nur mit Testmerker).
 2. Neben dem bisherigen installieren: `ERIC_DIR=/var/tmp/eric-<Version> bun packages/elster/src/install-cli.ts --lizenz-akzeptiert <Version>`.
-3. In der Dokumentation `ERiC-Releasenotes.pdf`, `Datenartversionmatrix.ods` und die Schemas unter `Datenarten/` lesen; `include/` mit der alten Version vergleichen (`diff -r`). Entfallene Datenart-Versionen und geänderte Signaturen in `packages/elster` anpassen, neue Jahre in `KAPESTA_JAHRE`, `LSTA_JAHRE`, `GEWST_JAHRE`, `KST_JAHRE`, `EBILANZ_TAXONOMIEN`, `LSTB_SCHNITTSTELLEN`. `lstb.test.ts` prüft die Nutzdaten von ElsterLohn gegen die Schemas, wenn `ERIC_DOKU` auf `Dokumentation` des entpackten Pakets zeigt (braucht `java`).
+3. In der Dokumentation `ERiC-Releasenotes.pdf`, `Datenartversionmatrix.ods` und die Schemas unter `Datenarten/` lesen; `include/` mit der alten Version vergleichen (`diff -r`). Entfallene Datenart-Versionen und geänderte Signaturen in `packages/elster` anpassen, neue Jahre in `KAPESTA_JAHRE`, `LSTA_JAHRE`, `GEWST_JAHRE`, `KST_JAHRE`, `EBILANZ_TAXONOMIEN`, `LSTB_SCHNITTSTELLEN`. Neue Codes in `eric_fehlercodes.h`, nach denen ELSTER die Daten sicher nicht angenommen hat, in `packages/elster/src/ausgang.ts` nachtragen; ohne Eintrag wird die Übermittlung unklar. `lstb.test.ts` prüft die Nutzdaten von ElsterLohn gegen die Schemas, wenn `ERIC_DOKU` auf `Dokumentation` des entpackten Pakets zeigt (braucht `java`).
 4. Die Tests mit dem neuen ERiC laufen lassen (`docs/entwicklung.md`, „Tests mit echtem ERiC“), auch die neuen Jahre in `eric-echt.test.ts`, und mit dem alten gegenprüfen.
 5. `DEFAULT_ERIC_VERSION` in `packages/elster/src/install.ts` nur auf eine für Echtfälle freigegebene Version heben, nach einer geglückten Testübermittlung (die macht der Maintainer), und die Tabelle in `docs/einrichtung-elster.md` („Welche ERiC-Version“) nachziehen.
 

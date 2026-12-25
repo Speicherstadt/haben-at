@@ -3,7 +3,7 @@
 // sys.inputs.data (Feldvertrag v1, packages/dokumente/src/layout-schema.ts). Hier wird nichts berechnet.
 
 #import "entwurf.typ": entwurf-vermerk, girocode-feld
-#import "footer-format.typ": footer-wrap, footer-layout-col, umbrechbar, zellentext, nummernfeld
+#import "footer-format.typ": footer-wrap, fussspalten, umbrechbar, zellentext, nummernfeld
 #import "text-bloecke.typ": zellenbloecke
 #import "angebot-zeile.typ": angebots-zeile
 #import "barrierefreiheit.typ": logo-bild, titel-h1
@@ -37,22 +37,19 @@
   for run in runs { run-style(run, text(run.text)) }
 }
 
+// Firmenname groß im Briefkopf, der Namenszusatz (authorAddition, #1361) klein darunter; ohne Zusatz nur der Name
+// `breite` begrenzt nur den Zusatz: Neben einem Logo links bricht er um, statt darüber zu laufen
+#let kopf-name(name, breite: auto) = {
+  let zusatz = d.at("authorAddition", default: none)
+  if zusatz == none { name } else { stack(spacing: 3mm, name, box(width: breite, text(size: 8.5pt, fill: muted, zusatz))) }
+}
+
 // Satzspiegel: 25 mm links, 20 mm rechts, Anschriftfeld und Infoblock nach DIN 5008 Form B
 #let links = 25mm
 #let rechts = 20mm
 #let oben = 20mm
 #let satzbreite = 210mm - links - rechts
 
-#let footer-col(lines, breite) = {
-  set text(size: 7pt, fill: muted)
-  set par(leading: 0.45em)
-  context lines.map(zeile => umbrechbar(zeile, breite)).join(linebreak())
-}
-#let footer-col-formatted(lines, breite) = {
-  set text(size: 7pt, fill: muted)
-  set par(leading: 0.45em)
-  context lines.map(runs => footer-wrap(runs, breite, run-style)).join(linebreak())
-}
 // Unter den Spalten nur noch, wenn ein Layout es so will (legal-unten); die Basis setzt die Zeile im Fuß selbst (legal-zeile)
 #let legal-foot = none
 
@@ -77,26 +74,10 @@
 // Fuß: Spalten aus d.footer (oder d.footerFormatted), darunter die Angaben nach § 35a GmbHG; leer, wenn das Briefpapier ihn trägt
 #let fuss(linie: true, linie-farbe: rule) = if d.footer.len() == 0 { none } else {
   let legal-als-zeile = legal != none and look.at("legalPosition", default: "layout") == "zeile"
-  let legal-zeilen = if legal == none or legal-als-zeile { () } else { legal.split(" · ") }
-  let spalten = d.footer.len() + if legal-zeilen.len() > 0 { 1 } else { 0 }
-  let breite = (satzbreite - 6mm * (spalten - 1)) / spalten
   set block(spacing: 0pt)
   if linie { line(length: 100%, stroke: 0.4pt + linie-farbe) }
   v(3mm)
-  grid(
-    columns: range(spalten).map(_ => 1fr),
-    column-gutter: 6mm,
-    // Mit look.footerAlign „unten“ stehen die letzten Zeilen auf einer Linie (#2046)
-    align: if look.at("footerAlign", default: "oben") == "unten" { bottom } else { top },
-    ..if d.at("footerRows", default: none) != none { d.footerRows.map(zeilen => {
-      set text(size: 7pt, fill: muted)
-      set par(leading: 0.45em)
-      footer-layout-col(zeilen, breite, run-style)
-    }) } else if d.at("footerFormatted", default: none) != none {
-      d.footerFormatted.map(zeilen => footer-col-formatted(zeilen, breite))
-    } else { d.footer.map(zeilen => footer-col(zeilen, breite)) },
-    ..if legal-zeilen.len() > 0 { (footer-col(legal-zeilen, breite),) },
-  )
+  fussspalten(d, satzbreite, muted, run-style, register: if legal == none or legal-als-zeile { () } else { legal.split(" · ") })
   if legal-als-zeile { legal-zeile(linie: linie, linie-farbe: linie-farbe) }
 }
 
@@ -351,12 +332,16 @@
 
 // Überschrift als eigene Zeile über die ganze Breite, Zwischensumme als eigene Zeile mit dem Betrag in der letzten Spalte
 // (#2084); ohne die Felder bleibt eine Position eine Zeile. Über der Überschrift steht mehr Luft und unter ihr keine Linie,
-// damit sie ihre Gruppe beginnt und nicht wie eine weitere Position wirkt (#2259)
+// damit sie ihre Gruppe beginnt und nicht wie eine weitere Position wirkt (#2259). Eine Textzeile (#1210) steht zwischen ihrer
+// Position und der Zwischensumme und beginnt wie diese in der Spalte nach „Pos.“, mit Artikelnummern also unter „Art.-Nr.“
 #let ueberschrift-zelle(n, inhalt) = table.cell(colspan: n, stroke: (bottom: none), pad(top: 3mm, inhalt))
 #let gegliedert(l, zeile, n, ueber: medium, summe: medium, vor: ()) = {
   let ueberschrift = l.at("heading", default: none)
   let zwischen = l.at("subtotal", default: none)
+  let textzeile = l.at("textAfterBlocks", default: none)
   (if ueberschrift != none { (ueberschrift-zelle(n, ueber(zellentext(ueberschrift))),) } else { () }) + zeile + (
+    if textzeile != none { vor + (table.cell(colspan: n - vor.len(), align: left, zellenbloecke(textzeile, footer-wrap, run-style)),) } else { () }
+  ) + (
     if zwischen != none { vor + (table.cell(colspan: n - 1 - vor.len(), summe(zwischen.label)), summe(zwischen.value)) } else { () }
   )
 }
@@ -519,7 +504,7 @@
   }
 }
 
-// Mahnung: Anrede, Einleitung, gemahnte Rechnungen, Forderung, Zahlung mit GiroCode, Schluss und Gruß
+// Mahnung: Einleitung mit Anrede, gemahnte Rechnungen, Forderung, Zahlung mit GiroCode, Schluss und Gruß
 #let mahnung-inhalt(
   kopf: body => medium(text(size: 8pt, fill: accent, body)),
   stroke: (x, y) => if y == 0 { (bottom: 0.6pt + accent) } else { (bottom: 0.4pt + rule) },
@@ -527,8 +512,8 @@
   summen-stil: "linie",
   haengend: auto,
 ) = {
-  d.salutation
-  parbreak()
+  let titel = d.at("invoiceLabels", default: (number: "Rechnung", date: "Rechnungsdatum"))
+  if d.salutation != "" { d.salutation + parbreak() }
   zellenbloecke(d.introBlocks, footer-wrap, run-style)
   v(3mm)
   satz-tabelle(
@@ -538,7 +523,7 @@
     stroke: stroke,
     fill: fill,
     inset: (x: 1.6mm, y: 2.2mm),
-    table.header(kopf[Rechnung], kopf[Rechnungsdatum], kopf[Fällig seit], kopf[Offen]),
+    table.header(kopf(titel.number), kopf(titel.date), kopf[Fällig seit], kopf[Offen]),
     ..d.invoices.map(i => (zellentext(i.number), i.date, i.due, i.open)).flatten()
   )
   v(3mm)

@@ -11,6 +11,7 @@ import { kontenText, verbundenText, zugangArt } from "../../lib/psp-einrichtung.
 import { wegText, wegeVon } from "../../lib/psp-wege.ts";
 import type { Data } from "./-bank-daten.ts";
 import { nachPruefung } from "../../lib/felder-pruefen.ts";
+import { NewTabLink } from "../../components/NewTabLink.tsx";
 
 /*
  * „Konto verbinden ▾“ im Kopf der Bankseite (#1951): ein Menü für Bank, Zahlungsdienstleister und ein Konto ohne Abruf.
@@ -32,8 +33,8 @@ const EINSTELLUNGEN_BANK = (
   </Link>
 );
 
-/** Wege zur Bank; FinTS wartet wie bisher auf einen offenen Schritt oder Abruf an einer Zeile (#1647, #1660) */
-export function bankWege(data: Pick<Data, "sync" | "fints">, fintsZustand: Pick<FintsZustand, "offen" | "busy">): Wahl<BankWeg | "vivid">[] {
+/** Wege zur Bank; FinTS wartet auf „Alle abrufen“ (#3863) und einen offenen Schritt oder Abruf an einer Zeile (#1647, #1660) */
+export function bankWege(data: Pick<Data, "sync" | "fints">, fintsZustand: Pick<FintsZustand, "offen" | "busy" | "alleLaeuft">): Wahl<BankWeg | "vivid">[] {
   const sobald = wartetAuf(data.fints.connections, fintsZustand);
   return [
     {
@@ -48,11 +49,7 @@ export function bankWege(data: Pick<Data, "sync" | "fints">, fintsZustand: Pick<
       hint: "Vor allem für Sparkassen, Volks- und Raiffeisenbanken: Haben meldet sich mit Anmeldename und PIN an.",
       gesperrt: !data.fints.configured ? (
         <>
-          Braucht das offizielle Image oder eine eigene Registrierungsnummer (FINTS_PRODUKT_ID);{" "}
-          <a href={FINTS_ANLEITUNG} target="_blank" rel="noreferrer">
-            Anleitung
-          </a>
-          .
+          Braucht das offizielle Image oder eine eigene Registrierungsnummer (FINTS_PRODUKT_ID); <NewTabLink href={FINTS_ANLEITUNG}>Anleitung</NewTabLink>.
         </>
       ) : sobald ? (
         `„Über FinTS verbinden“ geht wieder, sobald ${sobald}.`
@@ -231,7 +228,7 @@ export function KontoVerbinden({
   setDialog: setGesteuert,
 }: {
   data: Pick<Data, "sync" | "fints" | "zahlungsdienstleister">;
-  fintsZustand: Pick<FintsZustand, "offen" | "busy">;
+  fintsZustand: Pick<FintsZustand, "offen" | "busy" | "alleLaeuft">;
   onBankWeg: (weg: BankWeg) => void;
   onOhneAbruf: () => void;
   primary?: boolean;

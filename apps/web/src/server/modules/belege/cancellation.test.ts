@@ -1,6 +1,7 @@
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+import { alsBeleg, mitKontierung } from "./test-kontierung.ts";
 
 /*
  * Storno gebuchter Belege (#237): Gegenbuchung im noch nicht gemeldeten Zeitraum der Belegbuchung, sonst am Tag des
@@ -22,7 +23,6 @@ const KONTEN = {
 describe.skipIf(!testDatabaseUrl)("Beleg stornieren (Postgres)", () => {
   let documents: typeof import("./documents.ts");
   let belegliste: typeof import("./belegliste.ts");
-  let eingabe: typeof import("./beleg-eingabe.ts");
   let cancellation: typeof import("./cancellation.ts");
   let vat: typeof import("../umsatzsteuer/vat-figures.ts");
   let reports: typeof import("../auswertungen/reports.ts");
@@ -37,7 +37,6 @@ describe.skipIf(!testDatabaseUrl)("Beleg stornieren (Postgres)", () => {
     sql = await setupTestDb();
     documents = await import("./documents.ts");
     belegliste = await import("./belegliste.ts");
-    eingabe = await import("./beleg-eingabe.ts");
     cancellation = await import("./cancellation.ts");
     vat = await import("../umsatzsteuer/vat-figures.ts");
     reports = await import("../auswertungen/reports.ts");
@@ -61,6 +60,8 @@ describe.skipIf(!testDatabaseUrl)("Beleg stornieren (Postgres)", () => {
   async function bookedDocument(options: {
     date?: string;
     payment?: "bank" | "privat" | "kasse";
+    /** „Bezahlt am“ bei privat bezahlt (#3625) */
+    paidAt?: string;
     net?: number;
     tax?: number;
     privateShare?: number;
@@ -70,27 +71,32 @@ describe.skipIf(!testDatabaseUrl)("Beleg stornieren (Postgres)", () => {
     fileSeq++;
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, fileSeq % 256, Math.floor(fileSeq / 256), 37]);
     const { id } = await documents.uploadDocument(actor, { bytes, filename: `beleg-${fileSeq}.jpg` });
-    await documents.updateDocument(actor, id, {
-      supplierName: "JetBrains s.r.o.",
-      supplierUstId: "",
-      invoiceNumber: `R-${fileSeq}`,
-      documentDate: options.date ?? "2026-09-15",
-      dueDate: null,
-      category: options.category ?? "software",
-      payment: options.payment ?? "bank",
-      note: "",
-      privateShare: options.privateShare ?? 0,
-      reverseCharge: options.reverseCharge ?? null,
-      asset: options.category === "anlage" ? { name: "Notebook", kind: "edv", method: "digital", usefulLifeMonths: null } : null,
-      amounts: [{ taxRate: 1900, net: options.net ?? 11_900, tax: options.tax ?? 2_261 }],
-    });
+    await documents.updateDocument(
+      actor,
+      id,
+      mitKontierung({
+        supplierName: "JetBrains s.r.o.",
+        supplierUstId: "",
+        invoiceNumber: `R-${fileSeq}`,
+        documentDate: options.date ?? "2026-09-15",
+        dueDate: null,
+        category: options.category ?? "software",
+        payment: options.payment ?? "bank",
+        paidAt: options.paidAt ?? null,
+        note: "",
+        privateShare: options.privateShare ?? 0,
+        reverseCharge: options.reverseCharge ?? null,
+        asset: options.category === "anlage" ? { name: "Notebook", kind: "edv", method: "digital", usefulLifeMonths: null } : null,
+        amounts: [{ taxRate: 1900, net: options.net ?? 11_900, tax: options.tax ?? 2_261 }],
+      }),
+    );
     await documents.bookDocument(actor, id);
     return { id, bytes };
   }
 
   it("nennt bei übernommenen Belegen keine fälschlich fest vorgegebene Herkunft", () => {
     expect(cancellation.cancellationIssues({ lockedAt: new Date(), lexofficeVoucherId: crypto.randomUUID() }, [])).toEqual([
-      "Aus einem Umzug übernommene Belege sind im bisherigen Programm angemeldet und lassen sich hier nicht stornieren.",
+      "Aus einem Umzug übernommene Belege sind im bisherigen Programm gebucht und lassen sich hier nicht stornieren.",
     ]);
   });
 
@@ -352,6 +358,21 @@ describe.skipIf(!testDatabaseUrl)("Beleg stornieren (Postgres)", () => {
     expect(await sql`select count(*)::int as n from document_cancellations`).toEqual([{ n: 0 }]);
   });
 
+  it("privat bezahlt mit „Bezahlt am“: Storno nimmt die Zahlung nie vor ihrem Tag zurück, Neuerfassung trägt ihn (#3625)", async () => {
+    await reset("SKR03", "soll");
+    const { id } = await bookedDocument({ payment: "privat", paidAt: "2026-10-10" });
+    // Beleg vom 15.09., Zahlung am 10.10.: Der Storno am 05.10. lässt die Zahlung bis zu ihrem Tag stehen
+    await cancellation.cancelDocument(actor, id, {}, "2026-10-05");
+    const stornos = await sql<{ date: string }[]>`select e.date::text as date from journal_entries e
+      join journal_entries orig on orig.id = e.reverses_id
+     where orig.source_type = 'belegzahlung' and orig.source_id = ${id}`;
+    expect(stornos.map((z) => z.date)).toEqual(["2026-10-10"]);
+    // Die Neuerfassung bucht dieselbe Zahlung wie der stornierte Beleg
+    const reentry = await cancellation.reenterDocument(actor, id);
+    const copy = (await documents.getDocument(reentry))!;
+    expect({ payment: copy.document.payment, paidAt: copy.document.paidAt }).toEqual({ payment: "privat", paidAt: "2026-10-10" });
+  });
+
   it("Neu erfassen: Entwurf mit derselben Datei und denselben Feldern, einmal je Storno; derselbe Upload landet dort", async () => {
     await reset("SKR03", "soll");
     const { id, bytes } = await bookedDocument({});
@@ -361,7 +382,7 @@ describe.skipIf(!testDatabaseUrl)("Beleg stornieren (Postgres)", () => {
     const reentry = await cancellation.reenterDocument(actor, id);
     expect(await cancellation.reenterDocument(actor, id)).toBe(reentry);
     const [original, copy] = [(await documents.getDocument(id))!, (await documents.getDocument(reentry))!];
-    expect(eingabe.formularansicht(copy.document, copy.positionen).document).toMatchObject({
+    expect(alsBeleg(copy)).toMatchObject({
       status: "neu",
       lockedAt: null,
       sha256: original.document.sha256,
@@ -376,17 +397,21 @@ describe.skipIf(!testDatabaseUrl)("Beleg stornieren (Postgres)", () => {
     expect(await documents.uploadDocument(actor, { bytes, filename: "nochmal.jpg" })).toEqual({ id: reentry, duplicate: true });
 
     // Richtig erfasst und gebucht: September noch nicht gemeldet, also stehen Beleg, Storno und Neuerfassung dort
-    await documents.updateDocument(actor, reentry, {
-      supplierName: copy.document.supplierName,
-      supplierUstId: "",
-      invoiceNumber: copy.document.invoiceNumber,
-      documentDate: "2026-09-15",
-      dueDate: null,
-      category: "software",
-      payment: "bank",
-      note: "",
-      amounts: [{ taxRate: 1900, net: 10_000, tax: 1_900 }],
-    });
+    await documents.updateDocument(
+      actor,
+      reentry,
+      mitKontierung({
+        supplierName: copy.document.supplierName,
+        supplierUstId: "",
+        invoiceNumber: copy.document.invoiceNumber,
+        documentDate: "2026-09-15",
+        dueDate: null,
+        category: "software",
+        payment: "bank",
+        note: "",
+        amounts: [{ taxRate: 1900, net: 10_000, tax: 1_900 }],
+      }),
+    );
     await documents.bookDocument(actor, reentry);
     expect((await vat.computeVatFigures({ year: 2026, month: 9 })).kz66).toBe(1_900);
     expect((await vat.computeVatFigures({ year: 2026, month: 10 })).kz66).toBe(0);

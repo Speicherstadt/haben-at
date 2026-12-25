@@ -5,12 +5,37 @@
  * 70000–99999 Kreditoren). Andere Längen lehnt Haben ab, statt Nummern zu kürzen.
  */
 
+import { ACCOUNTS, type Kontenrahmen } from "./kontenplan.ts";
+
 export type PersonenkontoRolle = "debitor" | "kreditor";
 
 export const PERSONENKONTO_BEREICH: Record<PersonenkontoRolle, { von: number; bis: number }> = {
   debitor: { von: 10000, bis: 69999 },
   kreditor: { von: 70000, bis: 99999 },
 };
+
+/**
+ * Rolle eines fünfstelligen Personenkontos nach seinem Bereich; null = kein Personenkonto. Im Journal kommt es nur aus
+ * einem Belegimport (#2777): Haben selbst bucht auf die Sammelkonten und setzt Personenkonten erst im DATEV-Export ein.
+ */
+export function personenkontoRolle(account: string): PersonenkontoRolle | null {
+  if (!/^\d{5}$/.test(account)) return null;
+  const nr = Number(account);
+  return (["debitor", "kreditor"] as const).find((rolle) => nr >= PERSONENKONTO_BEREICH[rolle].von && nr <= PERSONENKONTO_BEREICH[rolle].bis) ?? null;
+}
+
+export const istPersonenkonto = (account: string): boolean => personenkontoRolle(account) !== null;
+
+/**
+ * Konto eines offenen Postens: Forderungen und Verbindlichkeiten aus Lieferungen und Leistungen oder ein Personenkonto,
+ * das deren Teil je Kunde bzw. Lieferant ist. Eine Rechnung darauf wirkt in der EÜR erst mit der Zahlung (§ 11 EStG).
+ */
+export const istOffenerPostenKonto = (kontenrahmen: Kontenrahmen, account: string): boolean =>
+  account === ACCOUNTS[kontenrahmen].forderungen || account === ACCOUNTS[kontenrahmen].verbindlichkeiten || istPersonenkonto(account);
+
+/** Forderung aus Lieferungen und Leistungen: das Sammelkonto oder ein Debitor */
+export const istForderungskonto = (kontenrahmen: Kontenrahmen, account: string): boolean =>
+  account === ACCOUNTS[kontenrahmen].forderungen || personenkontoRolle(account) === "debitor";
 
 export const PERSONENKONTO_LABEL: Record<PersonenkontoRolle, string> = { debitor: "Debitor", kreditor: "Kreditor" };
 
@@ -44,14 +69,39 @@ export function personenkontenBetroffen(alt: number | null, neu: number | null, 
 }
 
 /**
- * Nummer für einen Kontakt ohne Personenkonto: nach der höchsten je vergebenen Nummer der Rolle, am Ende des Bereichs
- * die erste nie vergebene; null = Bereich voll. `vergeben` enthält alle Nummern, die je an einem Kontakt standen oder
- * exportiert wurden, damit keine wiederverwendet wird.
+ * Jahre mit Buchungen bis heute, deren Stapel eine Änderung des Sammelkreditors für Belege ohne Lieferant (#1439) von `alt`
+ * auf `neu` anders aussehen ließe, bei Personenkonten ab `ab`. Das erste Eintragen trifft nur die Jahre in `stornoJahre`:
+ * Ohne Sammelkreditor lehnte der Export einen Stapel mit einem Beleg ohne Lieferanten ab, außer Buchung und Storno
+ * (Storno-Paar, #452); sie standen auf dem Sammelkonto und gehen danach auf den Sammelkreditor. Ändern und Leeren
+ * treffen jedes gebuchte Jahr mit Personenkonten. Der Aufrufer fragt wie beim Schalter nach einer Bestätigung; soll die
+ * Nummer ab dem ersten Export fest sein, lehnt er stattdessen ab, sobald diese Liste nicht leer ist.
  */
-export function naechstesPersonenkonto(rolle: PersonenkontoRolle, vergeben: Iterable<number>): number | null {
+export function sammelkreditorBetroffen(
+  alt: number | null,
+  neu: number | null,
+  ab: number | null,
+  gebuchteJahre: readonly number[],
+  heute: number,
+  /** Wirtschaftsjahre mit Buchung oder Storno eines stornierten Belegs ohne Lieferanten */
+  stornoJahre: readonly number[],
+): number[] {
+  if (alt === neu) return [];
+  return [...new Set(alt === null ? stornoJahre : gebuchteJahre)].filter((year) => year <= heute && personenkontenIm(ab, year)).sort((a, b) => a - b);
+}
+
+/**
+ * Nummer für einen Kontakt ohne Personenkonto: nach der höchsten je vergebenen Nummer der Rolle, am Ende des Bereichs
+ * die erste nie vergebene; null = Bereich voll. `vergeben` enthält alle Nummern, die je an einem Kontakt standen, exportiert
+ * wurden, für einen gelöschten Kontakt aus einem Umzug freigehalten sind oder im Journal stehen, damit keine wiederverwendet
+ * wird. `uebersprungen` sind freigehaltene Nummern, die nie an einem Kontakt standen, etwa der Sammelkreditor des
+ * DATEV-Exports (#1439): Sie bekommt kein Kontakt, die Folge der Kontakte zählt aber nicht nach ihnen weiter.
+ */
+export function naechstesPersonenkonto(rolle: PersonenkontoRolle, vergeben: Iterable<number>, uebersprungen: Iterable<number> = []): number | null {
   const { von, bis } = PERSONENKONTO_BEREICH[rolle];
   const belegt = new Set([...vergeben].filter((nr) => nr >= von && nr <= bis));
+  const aus = new Set(uebersprungen);
   const hoechste = Math.max(von - 1, ...belegt);
-  if (hoechste < bis) return hoechste + 1;
-  return Array.from({ length: bis - von + 1 }, (_, i) => von + i).find((nr) => !belegt.has(nr)) ?? null;
+  const danach = Array.from({ length: bis - hoechste }, (_, i) => hoechste + 1 + i).find((nr) => !aus.has(nr));
+  if (danach !== undefined) return danach;
+  return Array.from({ length: bis - von + 1 }, (_, i) => von + i).find((nr) => !belegt.has(nr) && !aus.has(nr)) ?? null;
 }

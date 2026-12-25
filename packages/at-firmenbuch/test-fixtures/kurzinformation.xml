@@ -1,0 +1,69 @@
+<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">
+   <env:Header/>
+   <env:Body>
+      <ns6:AUSZUG_V2_RESPONSE ns6:ABFRAGEZEITPUNKT="2026-12-18T11:00:00.000+01:00" ns6:FNR="123456 a" ns6:PRUEFSUMME="00000000000000000000000000000000" ns6:STICHTAG="2026-12-18" ns6:UMFANG="Kurzinformation" xmlns:ns6="ns://firmenbuch.justiz.gv.at/Abfrage/v2/AuszugResponse">
+         <ns6:FIRMA>
+            <ns6:FI_DKZ02 ns6:AUFRECHT="false" ns6:VNR="001">
+               <ns6:BEZEICHNUNG>Beispiel Planung GmbH</ns6:BEZEICHNUNG>
+            </ns6:FI_DKZ02>
+            <ns6:FI_DKZ02 ns6:AUFRECHT="true" ns6:VNR="004">
+               <ns6:BEZEICHNUNG>Beispiel Ziviltechniker</ns6:BEZEICHNUNG>
+               <ns6:BEZEICHNUNG>Gesellschaft m.b.H.</ns6:BEZEICHNUNG>
+            </ns6:FI_DKZ02>
+            <ns6:FI_DKZ03 ns6:AUFRECHT="false" ns6:VNR="001">
+               <ns6:STELLE>Altgasse 1</ns6:STELLE>
+               <ns6:STAAT>AUT</ns6:STAAT>
+               <ns6:PLZ>8010</ns6:PLZ>
+               <ns6:ORT>Graz</ns6:ORT>
+               <ns6:ZUSTELLBAR>true</ns6:ZUSTELLBAR>
+            </ns6:FI_DKZ03>
+            <ns6:FI_DKZ03 ns6:AUFRECHT="true" ns6:VNR="003">
+               <ns6:STRASSE>Musterstraße</ns6:STRASSE>
+               <ns6:HAUSNUMMER>12</ns6:HAUSNUMMER>
+               <ns6:STIEGE>2</ns6:STIEGE>
+               <ns6:TUERNUMMER>7</ns6:TUERNUMMER>
+               <ns6:STAAT>AUT</ns6:STAAT>
+               <ns6:PLZ>8020</ns6:PLZ>
+               <ns6:ORT>Graz</ns6:ORT>
+               <ns6:ZUSTELLBAR>true</ns6:ZUSTELLBAR>
+            </ns6:FI_DKZ03>
+            <ns6:FI_DKZ06 ns6:AUFRECHT="true" ns6:VNR="001">
+               <ns6:ORTNR>
+                  <ns6:CODE>60101</ns6:CODE>
+                  <ns6:TEXT>Graz</ns6:TEXT>
+               </ns6:ORTNR>
+               <ns6:SITZ>politische Gemeinde Graz</ns6:SITZ>
+            </ns6:FI_DKZ06>
+            <ns6:FI_DKZ07 ns6:AUFRECHT="true" ns6:VNR="001">
+               <ns6:RECHTSFORM>
+                  <ns6:CODE>GES</ns6:CODE>
+                  <ns6:TEXT>Gesellschaft mit beschränkter Haftung</ns6:TEXT>
+               </ns6:RECHTSFORM>
+            </ns6:FI_DKZ07>
+         </ns6:FIRMA>
+         <ns6:FUN ns6:PNR="A" ns6:FKEN="GF" ns6:FKENTEXT="GESCHÄFTSFÜHRER/IN (handelsrechtlich)">
+            <ns6:FU_DKZ10 ns6:AUFRECHT="true" ns6:VNR="001">
+               <ns6:DATVON>2020-01-01</ns6:DATVON>
+               <ns6:TEXT>vertritt seit 01.01.2020 selbständig</ns6:TEXT>
+            </ns6:FU_DKZ10>
+         </ns6:FUN>
+         <ns6:PER ns6:PNR="A">
+            <ns6:PE_DKZ02 ns6:AUFRECHT="true" ns6:VNR="001">
+               <ns6:NACHNAME>Erika Musterfrau</ns6:NACHNAME>
+               <ns6:GEBURTSDATUM>1980-01-01</ns6:GEBURTSDATUM>
+            </ns6:PE_DKZ02>
+         </ns6:PER>
+         <ns6:VOLLZ ns6:VNR="004">
+            <ns6:VOLLZUGSDATUM>2024-05-02</ns6:VOLLZUGSDATUM>
+         </ns6:VOLLZ>
+         <ns6:EUID>
+            <ns6:ZNR>001</ns6:ZNR>
+            <ns6:EUID>ATBRA.123456a-001</ns6:EUID>
+         </ns6:EUID>
+         <ns6:EUID>
+            <ns6:ZNR>000</ns6:ZNR>
+            <ns6:EUID>ATBRA.123456a</ns6:EUID>
+         </ns6:EUID>
+      </ns6:AUSZUG_V2_RESPONSE>
+   </env:Body>
+</env:Envelope>

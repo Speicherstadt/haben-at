@@ -1,7 +1,9 @@
-import { DUNNING_LEVELS, formatEuro, type DunningLevel } from "@haben/core";
+import { belegartWorte, DUNNING_LEVELS, formatEuro, positionNumbers, type DunningLevel } from "@haben/core";
 import { Link, useNavigate, useRouter, getRouteApi } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
+import { DeliveryNotesCard } from "../../../components/DeliveryNotesCard.tsx";
+import { AttachmentNames } from "../../../components/AttachmentNames.tsx";
 import { InvoiceAttachments } from "../../../components/InvoiceAttachments.tsx";
 import { RechnungVerrechnung } from "../../../components/RechnungVerrechnung.tsx";
 import { SendMailForm } from "../../../components/SendMail.tsx";
@@ -10,6 +12,7 @@ import { zeigtZahlungskarte } from "../../../lib/invoice.ts";
 import { NoticeBanner } from "../../../components/NoticeBanner.tsx";
 import { useAction } from "../../../lib/use-action.ts";
 import { useBereichAktiv } from "../../../lib/use-bereich.ts";
+import type { CorrectionSelection } from "../../../server/modules/rechnungen/index.ts";
 import { cancelFinalInvoice, correctFinalInvoice } from "../../../server/functions/invoices.ts";
 import { ConfirmDialog } from "../../../components/ConfirmDialog.tsx";
 import { KorrekturAktionen } from "../../../components/KorrekturAktionen.tsx";
@@ -20,6 +23,7 @@ import { beimKunden, type Detail, naechsterSchritt, titleOf, versendet } from ".
 import { Korrekturen } from "./-rechnung-korrekturen.tsx";
 import { RechnungKopf } from "./-rechnung-kopf.tsx";
 import { RechnungAngaben } from "./-rechnung-angaben.tsx";
+import { NewTabLink } from "../../../components/NewTabLink.tsx";
 
 const route = getRouteApi("/_app/rechnungen/$id");
 
@@ -28,6 +32,10 @@ export function FinalInvoice({ data }: { data: Detail }) {
   // Die Steuerberatung sieht die Rechnung, ändert und versendet aber nichts
   const inhaber = route.useRouteContext().user.role === "inhaber";
   const mahnwesen = useBereichAktiv("mahnwesen");
+  // Ausgeblendete Lieferscheine (Einstellungen › Bereiche) nehmen Karte und Knopf mit; vorhandene bleiben sichtbar
+  const lieferscheine = useBereichAktiv("/lieferscheine");
+  // Ohne Kasse im Menü auch kein Weg zur Barzahlung; gebuchte Barzahlungen bleiben in der Liste
+  const kasse = useBereichAktiv("/kasse");
   const router = useRouter();
   const { busy, notice, run } = useAction();
   /** Was gerade per E-Mail versendet wird: die Rechnung oder eine Mahnung */
@@ -45,7 +53,7 @@ export function FinalInvoice({ data }: { data: Detail }) {
   const cancelled = correctedBy.find((c) => c.kind === "storno" && c.status === "final");
   const canAmend = inhaber && invoice.kind === "rechnung" && !cancelled;
   // Die Steuerberatung hat keinen nächsten Schritt: Sie sendet und mahnt nicht
-  const schritt = inhaber ? naechsterSchritt({ listStatus: data.listStatus, beimKunden: beimKunden(data), mahnwesen }) : null;
+  const schritt = inhaber ? naechsterSchritt({ listStatus: data.listStatus, beimKunden: beimKunden(data), mahnwesen: mahnwesen && !invoice.factoring }) : null;
 
   return (
     <>
@@ -53,11 +61,11 @@ export function FinalInvoice({ data }: { data: Detail }) {
       <NoticeBanner notice={notice} />
 
       <div className="grid-main">
-        <PdfVorschau src={`/api/rechnung/${invoice.id}/pdf`} title={`PDF der Rechnung ${invoice.number}`} />
+        <PdfVorschau src={`/api/rechnung/${invoice.id}/pdf`} title={`PDF der ${belegartWorte(invoice.documentType).wort} ${invoice.number}`} />
         <div className="stack">
           <RechnungAngaben data={data} cancelled={cancelled} />
 
-          <InvoiceAttachments ownerId={invoice.id} attachments={data.attachments} editable={false} />
+          <InvoiceAttachments art={invoice.documentType} ownerId={invoice.id} attachments={data.attachments} editable={false} canAdd={inhaber} />
 
           <MailKarte
             data={data}
@@ -84,16 +92,23 @@ export function FinalInvoice({ data }: { data: Detail }) {
               invoiceId={invoice.id}
               payments={data.payments}
               open={data.open}
-              cashable={invoice.kind !== "storno" && invoice.currency === "EUR"}
+              cashable={kasse && invoice.kind !== "storno" && invoice.currency === "EUR"}
               zahlungVonHand={data.zahlungVonHand}
             />
           )}
 
           {inhaber && invoice.kind !== "storno" && (data.open > 0 || data.writeOffs.length > 0) && (
-            <WriteOffs invoiceId={invoice.id} open={data.open} ausbuchbar={data.ausbuchbar} writeOffs={data.writeOffs} today={data.today} />
+            <WriteOffs invoiceId={invoice.id} open={data.open} ausbuchbar={data.ausbuchbar} writeOffs={data.writeOffs} />
           )}
 
-          {invoice.status === "final" && invoice.kind !== "storno" && <RechnungVerrechnung invoiceId={invoice.id} readOnly={!inhaber} />}
+          {invoice.status === "final" && invoice.kind !== "storno" && (
+            <RechnungVerrechnung invoiceId={invoice.id} art={invoice.documentType ?? data.corrects?.documentType} readOnly={!inhaber} />
+          )}
+
+          {/* Lieferscheine aus der Rechnung (#2995), nur für den Inhaber wie die Seiten der Lieferscheine */}
+          {inhaber && invoice.kind === "rechnung" && (lieferscheine || data.deliveryNotes.length > 0) && (
+            <DeliveryNotesCard notes={data.deliveryNotes} quelle={{ invoiceId: invoice.id, art: invoice.documentType }} canCreate={lieferscheine} />
+          )}
 
           {correctedBy.length > 0 && <Korrekturen correctedBy={correctedBy} />}
 
@@ -129,7 +144,7 @@ function MailKarte({
       {data.mails.length > 0 ? (
         data.mails.map((m) => (
           <div key={m.id} className="history-row">
-            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+            <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
               {m.kind === "mahnung" ? "Mahnung" : titleOf(invoice)} an {m.recipient}
               <span className="small muted" style={{ display: "block" }}>
                 {formatDateTime(m.createdAt)}
@@ -137,12 +152,8 @@ function MailKarte({
                 {m.ok && m.sentFolder && ` · abgelegt in „${m.sentFolder}“`}
                 {m.ok && m.sentFolderError && ` · ${m.sentFolderError}`}
               </span>
-              {m.attachments.length > 0 && (
-                <span className="small muted" style={{ display: "block" }}>
-                  Anhang: {m.attachments.join(", ")}
-                </span>
-              )}
-            </span>
+              <AttachmentNames names={m.attachments} />
+            </div>
             <OutcomeStatus ok={m.ok}>{m.ok ? "Gesendet" : "Fehlgeschlagen"}</OutcomeStatus>
           </div>
         ))
@@ -157,7 +168,7 @@ function MailKarte({
         </div>
       )}
       {!inhaber ? null : formOffen ? (
-        <SendMailForm kind="rechnung" id={invoice.id} onDone={onDone} />
+        <SendMailForm kind="rechnung" art={invoice.documentType} id={invoice.id} onDone={onDone} />
       ) : (
         <div className="actions">
           <button type="button" className={primaer ? "btn btn-primary" : "btn"} onClick={onSend}>
@@ -172,6 +183,7 @@ function MailKarte({
 /** Storno oder Rechnungskorrektur; das Storno erst nach der Rückfrage mit Nummer, Kunde und Betrag. Danach geht es zum neuen Beleg */
 function Korrigieren({ data, action }: { data: Detail; action: Pick<ReturnType<typeof useAction>, "busy" | "run"> }) {
   const { invoice, correctedBy } = data;
+  const { wort, mehrzahl } = belegartWorte(invoice.documentType);
   const router = useRouter();
   const navigate = useNavigate();
   const cancel = useServerFn(cancelFinalInvoice);
@@ -184,22 +196,23 @@ function Korrigieren({ data, action }: { data: Detail; action: Pick<ReturnType<t
       await navigate({ to: "/rechnungen/$id", params: { id: storno.id } });
     });
   };
-  const onCorrect = () =>
+  const onCorrect = (selection?: CorrectionSelection) =>
     action.run(async () => {
-      const draft = await correct({ data: invoice.id });
+      const draft = await correct({ data: { id: invoice.id, selection } });
       await navigate({ to: "/rechnungen/$id", params: { id: draft.id } });
     });
   const buyer = invoice.buyer as { name: string } | null;
+  const nummern = positionNumbers(data.lines, invoice.groupedNumbering);
   const hatKorrekturen = correctedBy.some((c) => c.kind === "korrektur" && c.status === "final");
   return (
     <section className="card" aria-labelledby="amend-heading">
       <h2 id="amend-heading">Korrigieren</h2>
       <p className="small muted" style={{ margin: 0 }}>
-        Festgeschriebene Rechnungen bleiben unverändert.
+        Festgeschriebene {mehrzahl} bleiben unverändert.
       </p>
       <ConfirmDialog
         open={confirming}
-        title="Rechnung stornieren?"
+        title={`${wort} stornieren?`}
         facts={[
           { label: "Nummer", value: invoice.number ?? "–" },
           ...(buyer ? [{ label: "Kunde", value: buyer.name }] : []),
@@ -215,7 +228,16 @@ function Korrigieren({ data, action }: { data: Detail; action: Pick<ReturnType<t
           {hatKorrekturen && " Jede festgeschriebene Korrektur bekommt ein eigenes Storno."}
         </p>
       </ConfirmDialog>
-      <KorrekturAktionen busy={action.busy} onCancel={() => setConfirming(true)} onCorrect={onCorrect} />
+      <KorrekturAktionen
+        art={invoice.documentType}
+        busy={action.busy}
+        positionen={data.lines.flatMap((line, i) => (line.deductionOf ? [] : [{ ...line, nummer: nummern[i]! }]))}
+        waehrung={invoice.currency}
+        preise={invoice.priceMode}
+        rest={data.correctionRemainder}
+        onCancel={() => setConfirming(true)}
+        onCorrect={onCorrect}
+      />
     </section>
   );
 }
@@ -244,9 +266,9 @@ function Mahnverlauf({
       <h2 id="dunning-heading">Mahnungen</h2>
       {data.dunnings.map((d) => (
         <div key={d.id} className="history-row">
-          <a href={`/api/mahnung/${d.id}`} target="_blank" rel="noreferrer">
+          <NewTabLink href={`/api/mahnung/${d.id}`}>
             {DUNNING_LEVELS[d.level as DunningLevel].label} vom {formatDate(d.date)}
-          </a>
+          </NewTabLink>
           <span className="small muted">
             {formatEuro(d.total)} bis {formatDate(d.dueDate)}{" "}
             {inhaber && mahnwesen && (
@@ -258,7 +280,10 @@ function Mahnverlauf({
         </div>
       ))}
       {mahnwesen && mailingId && <SendMailForm key={mailingId} kind="mahnung" id={mailingId} onDone={onMailDone} />}
-      {inhaber && mahnwesen && data.overdue && (
+      {inhaber && mahnwesen && data.overdue && data.invoice.factoring && (
+        <p className="small muted">Die Forderung ist abgetreten. Kläre die Mahnung mit dem Zahlungsempfänger.</p>
+      )}
+      {inhaber && mahnwesen && data.overdue && !data.invoice.factoring && (
         <div className="actions">
           <Link to="/rechnungen/mahnwesen/$id" params={{ id: data.invoice.id }} className={primaer ? "btn btn-primary" : "btn"}>
             {data.dunnings.length === 0 ? "Zahlungserinnerung erstellen" : "Nächste Mahnstufe"}

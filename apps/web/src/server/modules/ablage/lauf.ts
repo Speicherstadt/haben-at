@@ -1,9 +1,11 @@
-import { fileSafe } from "@haben/dokumente";
+import { companyFilename, type Seller } from "@haben/dokumente";
 import { and, asc, eq, gte, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { invoiceTitle } from "../../../lib/invoice.ts";
 import { withActor } from "../../db/actor.ts";
 import { db, schema } from "../../db/index.ts";
 import { archiveTargetSummary, headerOf, loadArchiveTarget, type ArchiveTarget } from "./einstellungen.ts";
 import { fillPlaceholders, sendFile } from "./senden.ts";
+import { generatedPdf } from "../../erzeugtes-pdf.ts";
 
 /*
  * Ablage festgeschriebener Rechnungen: Haben schickt jede ab `since` festgeschriebene Rechnung, Stornorechnung und
@@ -20,38 +22,45 @@ const MAX_JE_LAUF = 50;
 /** Nach so vielen Fehlversuchen wiederholt der stündliche Lauf nicht mehr; „Jetzt übertragen“ und Speichern schon */
 export const MAX_VERSUCHE = 24;
 
-const TITEL = { rechnung: "Rechnung", storno: "Stornorechnung", korrektur: "Rechnungskorrektur" } as const;
-const VARIANTE = { abschlag: "Abschlagsrechnung", schluss: "Schlussrechnung" } as const;
-
-type Kandidat = {
-  id: string;
+type Kandidat = Pick<typeof schema.invoices.$inferSelect, "id" | "kind" | "variant" | "documentType" | "issueDate"> & {
   number: string;
-  kind: keyof typeof TITEL;
-  variant: keyof typeof VARIANTE | null;
-  issueDate: string;
   buyer: { name: string } | null;
   format: string;
   pdf: Buffer | null;
   pdfSha256: string | null;
   xml: string | null;
   xmlSha256: string | null;
+  /** Verkäufer, wie er auf der Rechnung steht */
+  seller: Pick<Seller, "name"> | null;
+  /** Datei des letzten Fehlversuchs an diese Adresse */
+  previous: { filename: string; sha256: string } | null;
 };
 
-/** Datei, die an das Archiv geht: die E-Rechnung wie festgeschrieben oder auf Wunsch immer das PDF */
-export function fileFor(invoice: Kandidat, choice: ArchiveTarget["file"]) {
-  // Bleibt „Rechnung-“ in jeder Sprache: Regeln im Archiv können am Namen hängen (#2400)
-  const name = `Rechnung-${fileSafe(invoice.number)}`;
-  const xmlOriginal = invoice.format !== "zugferd" && choice === "original";
-  if (xmlOriginal && invoice.xml && invoice.xmlSha256) {
-    const suffix = invoice.format === "xrechnung-ubl" ? "ubl" : "cii";
-    return { bytes: new TextEncoder().encode(invoice.xml), filename: `${name}-${suffix}.xml`, mimeType: "application/xml", sha256: invoice.xmlSha256 };
-  }
-  if (invoice.pdf && invoice.pdfSha256)
-    return { bytes: new Uint8Array(invoice.pdf), filename: `${name}.pdf`, mimeType: "application/pdf", sha256: invoice.pdfSha256 };
-  return null;
+/** Fehlertext an der Rechnung, wenn ihr PDF nicht lesbar ist; die Meldung des Speichers nennt Pfade des Servers */
+const PDF_UNLESBAR = "PDF fehlt im Dokumentenspeicher oder ist beschädigt";
+
+/**
+ * Bleibt „Rechnung-“ in jeder Sprache: Regeln im Archiv können am Namen hängen (#2400). Dieselbe Datei behält nach einem
+ * Fehlversuch ihren Namen: Ging nur die Antwort verloren, hat das Archiv sie schon und erkennt sie am Namen wieder (#2535).
+ */
+function dateiname(invoice: Kandidat, sha256: string | null, extension: "pdf" | "xml"): string {
+  if (invoice.previous?.sha256 === sha256) return invoice.previous.filename;
+  const syntax = invoice.format === "xrechnung-ubl" ? "ubl" : "cii";
+  return companyFilename(`Rechnung-${invoice.number}${extension === "xml" ? `-${syntax}` : ""}`, invoice.seller?.name, extension);
 }
 
-const artVon = (invoice: Kandidat) => (invoice.kind === "rechnung" && invoice.variant ? VARIANTE[invoice.variant] : TITEL[invoice.kind]);
+/** Datei, die an das Archiv geht: die E-Rechnung wie festgeschrieben oder auf Wunsch immer das PDF */
+export async function fileFor(invoice: Kandidat, choice: ArchiveTarget["file"]) {
+  const xmlOriginal = invoice.format !== "zugferd" && choice === "original";
+  if (xmlOriginal && invoice.xml && invoice.xmlSha256) {
+    const filename = dateiname(invoice, invoice.xmlSha256, "xml");
+    return { bytes: new TextEncoder().encode(invoice.xml), filename, mimeType: "application/xml", sha256: invoice.xmlSha256 };
+  }
+  const pdf = await generatedPdf(invoice.pdf, invoice.pdfSha256);
+  if (pdf && invoice.pdfSha256)
+    return { bytes: new Uint8Array(pdf), filename: dateiname(invoice, invoice.pdfSha256, "pdf"), mimeType: "application/pdf", sha256: invoice.pdfSha256 };
+  return null;
+}
 
 /** Festgeschriebene Rechnungen seit `since`, die an diese Adresse noch nicht übertragen sind */
 async function kandidaten(target: ArchiveTarget, alle: boolean): Promise<Kandidat[]> {
@@ -63,6 +72,7 @@ async function kandidaten(target: ArchiveTarget, alle: boolean): Promise<Kandida
       number: i.number,
       kind: i.kind,
       variant: i.variant,
+      documentType: i.documentType,
       issueDate: i.issueDate,
       buyer: i.buyer,
       format: i.format,
@@ -70,6 +80,8 @@ async function kandidaten(target: ArchiveTarget, alle: boolean): Promise<Kandida
       pdfSha256: i.pdfSha256,
       xml: i.xml,
       xmlSha256: i.xmlSha256,
+      seller: i.seller,
+      previous: { filename: d.filename, sha256: d.sha256 },
     })
     .from(i)
     .leftJoin(d, and(eq(d.invoiceId, i.id), eq(d.url, target.url)))
@@ -125,9 +137,24 @@ async function lauf(actor: string, alle: boolean): Promise<AblageErgebnis> {
   if (!target?.enabled) return ergebnis;
   const header = headerOf(target);
   for (const invoice of await kandidaten(target, alle)) {
-    const file = fileFor(invoice, target.file);
+    // Ein PDF, das im Dokumentenspeicher fehlt oder beschädigt ist, hält die übrigen Rechnungen nicht auf. Es zählt wie
+    // ein gescheiterter Versand, damit es an der Rechnung und in den Einstellungen steht (#2835). Werfen kann nur der
+    // Speicher, und den liest generatedPdf nur mit pdfSha256.
+    const file = await fileFor(invoice, target.file).catch(async (error: unknown) => {
+      console.error(`Ablage im Archiv: Datei der Rechnung ${invoice.number} nicht lesbar`, error);
+      const pdf = { filename: dateiname(invoice, invoice.pdfSha256, "pdf"), sha256: invoice.pdfSha256! };
+      await speichern(actor, target, invoice, pdf, { ok: false, httpStatus: null, error: PDF_UNLESBAR });
+      ergebnis.fehler++;
+      return null;
+    });
     if (!file) continue;
-    const werte = { nummer: invoice.number, art: artVon(invoice), datum: invoice.issueDate, kunde: invoice.buyer?.name ?? "", dateiname: file.filename };
+    const werte = {
+      nummer: invoice.number,
+      art: invoiceTitle(invoice.kind, invoice.variant, invoice.documentType),
+      datum: invoice.issueDate,
+      kunde: invoice.buyer?.name ?? "",
+      dateiname: file.filename,
+    };
     const gesendet = await sendFile({
       url: target.url,
       fileField: target.fileField,

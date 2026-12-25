@@ -1,8 +1,9 @@
-import { formatDecimal } from "@haben/core";
+import { formatDecimal, type SelfAssessedTax } from "@haben/core";
 import { describe, expect, it, vi } from "vitest";
+import { documentInputSchema } from "../../../server/modules/belege/beleg-schema.ts";
 import { betraegeDerEingabe, positionenDerEingabe } from "../../../server/modules/belege/beleg-eingabe.ts";
 import type { DocumentFields, DocumentRows } from "./-beleg-felder.ts";
-import { aenderePositionen, positionenFuerSpeichern } from "./-beleg-positionen.ts";
+import { aenderePositionen, type Basis, ohneNullProzent, type PositionState, positionenFuerSpeichern, wechsleBasis } from "./-beleg-positionen.ts";
 import { abweichendeSteuer, positionenAusDetail } from "./-beleg-laden.ts";
 import { neuerAnteil } from "./-beleg-privatanteil.ts";
 import { documentFieldErrors, documentFigures, documentInput } from "./-beleg-pruefung.ts";
@@ -49,7 +50,7 @@ function speichern(brutto: string, prozent: string | null) {
   const positionen = prozent === null ? [position!] : [position!, neuerAnteil(position!.key, 999, prozent, 1900)];
   const z = zeilen(positionen);
   const input = documentInput(felder(), z, documentFigures(felder(), z, data, false));
-  const eingabe = { ...input, currency: "EUR", splits: [], privateShare: 0 } as never;
+  const eingabe = { ...input, currency: "EUR" } as never;
   const amounts = betraegeDerEingabe(eingabe);
   return { gespeichert: positionenDerEingabe(eingabe, amounts).map((p) => ({ ...p, originalNet: null })), amounts };
 }
@@ -77,7 +78,7 @@ describe("Privatanteil über Speichern und Neuöffnen (#1975)", () => {
     const [position] = aenderePositionen([leer!], leer!.key, { betrag: "5,01" }, "brutto");
     const z = zeilen([position!, neuerAnteil(position!.key, 999, "40", 1900)]);
     const input = documentInput(felder("USD"), z, documentFigures(felder("USD"), z, usd, false));
-    const amounts = betraegeDerEingabe({ ...input, currency: "USD", splits: [], privateShare: 0 } as never);
+    const amounts = betraegeDerEingabe({ ...input, currency: "USD" } as never);
     const positionen = input.positions.map((p) => ({ ...p, originalNet: p.net, net: 0, tax: 0 }));
     const geladen = positionenAusDetail(positionen, amounts as never, true, "brutto");
     expect(geladen.map((p) => [p.category, p.betrag, p.prozent])).toEqual([
@@ -184,4 +185,151 @@ describe("Vorsteuervorschau mit Privatanteil (#1975, #1221)", () => {
     );
     expect(altNull[0]!.category).toBe("telefon");
   });
+});
+
+// Eine geöffnete Entnahme trägt ihre gespeicherte Steuer mit, solange Satz und Netto bleiben (docs/adr/privatanteil-rundung.md).
+// Bliebe sie nach einem anderen Satz stehen, ginge der Unterschied an den Betrieb, als Vorsteuer auf den privaten Teil
+describe("Anderer Satz an einer geöffneten Privatentnahme", () => {
+  /** 100,00 € Telefon und 40,00 € ganz privat, gespeichert zu einem Satz und wieder geöffnet */
+  const geoeffnet = (taxRate: number, basis: Basis) => {
+    const steuer = (net: number) => (net * taxRate) / 10_000;
+    const positionen = [gespeichert("telefon", taxRate, 10_000, steuer(10_000)), gespeichert("privatentnahme", taxRate, 4_000, steuer(4_000))];
+    return positionenAusDetail(positionen, [], false, basis);
+  };
+  /** Netto und Steuer je Position, wie saveDocument sie speichert */
+  const gespeicherteBetraege = (positionen: PositionState[], basis: Basis, reverseCharge: SelfAssessedTax | null = null) => {
+    const f = { ...felder(), reverseCharge };
+    const z = { ...zeilen(positionen), basis };
+    const input = documentInputSchema.parse(documentInput(f, z, documentFigures(f, z, data, false)));
+    return positionenDerEingabe(input, betraegeDerEingabe(input)).map((p) => [p.category, p.taxRate, p.net, p.tax]);
+  };
+
+  it("in der Ansicht Netto von 19 % auf 7 %: Entnahme 2,80 €, Betrieb 7,00 €", () => {
+    const offen = geoeffnet(1900, "netto");
+    const neu = offen.reduce((liste, p) => aenderePositionen(liste, p.key, { taxRate: 700 }, "netto"), offen);
+    expect(gespeicherteBetraege(neu, "netto")).toEqual([
+      ["telefon", 700, 10_000, 700],
+      ["privatentnahme", 700, 4_000, 280],
+    ]);
+  });
+
+  it.each<SelfAssessedTax>(["eu", "ig_erwerb"])("%s stellt 0 auf 19 Prozent: Entnahme 7,60 €, Betrieb 19,00 €", (art) => {
+    const neu = ohneNullProzent(wechsleBasis(geoeffnet(0, "brutto"), "netto"));
+    expect(gespeicherteBetraege(neu, "netto", art)).toEqual([
+      ["telefon", 1900, 10_000, 1_900],
+      ["privatentnahme", 1900, 4_000, 760],
+    ]);
+  });
+
+  // Etwa ausländische Umsatzsteuer: Das Feld „laut Beleg“ gibt es auch zu 0 %, brutto geöffnet stehen dann 120,00 € im Feld
+  it("0 % mit 20,00 € Steuer laut Beleg: das Netto bleibt bei § 13b 100,00 €", () => {
+    const offen = positionenAusDetail([gespeichert("fremdleistung", 0, 10_000, 2_000)], [], false, "brutto");
+    expect(offen[0]!.betrag).toBe("120,00");
+    expect(wechsleBasis(ohneNullProzent(offen), "netto")).toMatchObject([{ taxRate: 1900, net: 10_000, betrag: "100,00" }]);
+  });
+
+  it("bleibt der Satz, bleibt auch die gespeicherte Steuer mit ihrem Rundungscent", () => {
+    const [entnahme] = positionenAusDetail([gespeichert("privatentnahme", 1900, 1_260, 240)], [], false, "netto");
+    const [neu] = aenderePositionen([entnahme!], entnahme!.key, { description: "Telefon", taxRate: 1900 }, "netto");
+    expect(neu!.tax).toBe(240);
+  });
+});
+
+describe("Vorsteuer bei weniger als 10 % betrieblicher Nutzung (#2078)", () => {
+  it.each([
+    ["hardware", "90", []],
+    ["hardware", "90,01", [1900]],
+    ["wareneinkauf", "95", [1900]],
+    ["telefon", "95", []],
+    ["internet", "95", []],
+  ] as const)("prüft bei %s den Anteil %s vor und nach dem Speichern", (kategorie, prozent, erwartet) => {
+    const [position] = positionenAusDetail([gespeichert(kategorie, 1900, 10_000, 1_900)], [], false, "brutto");
+    const z = zeilen([position!, neuerAnteil(position!.key, 999, prozent, 1900)]);
+    const zahlen = documentFigures(felder(), z, data, false);
+    expect(zahlen.vorsteuerBeleg.saetzeOhneAbzug).toEqual(erwartet);
+    const input = documentInputSchema.parse(documentInput(felder(), z, zahlen));
+    const neu = positionenDerEingabe(input, betraegeDerEingabe(input));
+    const geladen = zeilen(positionenAusDetail(neu, [], false, "brutto"));
+    expect(documentFigures(felder(), geladen, data, false).vorsteuerBeleg.saetzeOhneAbzug).toEqual(erwartet);
+  });
+
+  it("prüft den eingegebenen Betrag und übernimmt den Ausschluss nicht beim Wechsel zu Telefon", () => {
+    const [p] = positionenAusDetail([gespeichert("hardware", 1900, 10_000, 1_900)], [], false, "brutto");
+    const mitBetrag = aenderePositionen([p!, neuerAnteil(p!.key, 999, "", 1900)], 999, { privatBetrag: "113,05" }, "brutto");
+    expect(documentFigures(felder(), zeilen(mitBetrag), data, false).vorsteuerBeleg.saetzeOhneAbzug).toEqual([1900]);
+    const telefon = aenderePositionen(mitBetrag, p!.key, { category: "telefon" }, "brutto");
+    expect(documentFigures(felder(), zeilen(telefon), data, false).vorsteuerBeleg.saetzeOhneAbzug).toEqual([]);
+  });
+});
+
+it("verhindert, dass 90,01 % bei 34,99 € als abziehbare 90 % gespeichert werden (#2078)", () => {
+  const [p] = positionenAusDetail([gespeichert("hardware", 1900, 2_940, 559)], [], false, "brutto");
+  const z = zeilen([p!, neuerAnteil(p!.key, 999, "90,01", 1900)]);
+  const zahlen = documentFigures(felder(), z, data, false);
+  expect(zahlen.vorsteuerBeleg.saetzeOhneAbzug).toEqual([1900]);
+  expect(documentFieldErrors(felder(), z, zahlen)["position-privat-999"]).toMatch(/Rundung/);
+});
+
+it("meldet, wenn eine korrigierte Belegsteuer die 90-%-Grenze verschieben würde (#2078)", () => {
+  // Zwei Geräte zu je 90 % runden gemeinsam (#3035): Von 19,32 € bekommt das erste einen Cent mehr als seine 90 %
+  const [p, q] = positionenAusDetail([gespeichert("hardware", 1900, 10_000, 1_900), gespeichert("hardware", 1900, 3_000, 570)], [], false, "brutto");
+  const positionen = [p!, neuerAnteil(p!.key, 999, "90", 1900), q!, neuerAnteil(q!.key, 998, "90", 1900)];
+  const meldung = (steuer: Record<number, string>) => {
+    const z = zeilen(positionen, steuer);
+    const zahlen = documentFigures(felder(), z, data, false);
+    expect(zahlen.vorsteuerBeleg.saetzeOhneAbzug).toEqual([]);
+    return documentFieldErrors(felder(), z, zahlen)["position-privat-999"];
+  };
+  expect(meldung({})).toBeNull();
+  expect(meldung({ 1900: "19,32" })).toMatch(/Rundung/);
+});
+
+it("90 % privat von einer korrigierten Belegsteuer bleiben 90 % und lassen sich speichern (#2078)", () => {
+  const [p] = positionenAusDetail([gespeichert("hardware", 1900, 10_000, 1_900)], [], false, "brutto");
+  const z = zeilen([p!, neuerAnteil(p!.key, 999, "90", 1900)], { 1900: "18,99" });
+  const zahlen = documentFigures(felder(), z, data, false);
+  expect(documentFieldErrors(felder(), z, zahlen)["position-privat-999"]).toBeNull();
+  // 118,99 € × 90 % = 107,09 € privat, 18,99 € × 90 % = 17,09 €
+  const input = documentInputSchema.parse(documentInput(felder(), z, zahlen));
+  expect(positionenDerEingabe(input, betraegeDerEingabe(input)).map((x) => [x.net, x.tax])).toEqual([
+    [1_000, 190],
+    [9_000, 1_709],
+  ]);
+});
+
+it.each([
+  // 165,09 € brutto × 95 % = 156,84 € privat. 26,36 € Steuer × 95 % = 25,04 €. Betrieblich bleiben 8,25 € ohne Vorsteuer.
+  [15_000, 2_850, "95", 693, 132, [1900]],
+  // 220,13 € brutto × 90 % = 198,12 € privat. 35,15 € Steuer × 90 % = 31,64 €. An der Grenze sind 3,51 € abziehbar.
+  [20_000, 3_800, "90", 1_850, 351, []],
+] as const)(
+  "zeigt bei Hardware zu %i Cent netto in USD die betrieblichen Eurobeträge wie beim Buchen (#2078)",
+  (net, tax, prozent, restNetto, restSteuer, aus) => {
+    const f = felder("USD");
+    const [p] = positionenAusDetail([{ ...gespeichert("hardware", 1900, net, tax), originalNet: net }], [], true, "brutto");
+    const z = zeilen([p!, neuerAnteil(p!.key, 999, prozent, 1900)]);
+    const zahlen = documentFigures(f, z, data, false);
+    const input = documentInputSchema.parse(documentInput(f, z, zahlen));
+    const euro = betraegeDerEingabe(input).map((a, i) => ({ ...a, ...zahlen.euroRows![i]! }));
+    const [betrieb] = positionenDerEingabe(input, euro);
+    expect(betrieb).toMatchObject({ net: restNetto, tax: restSteuer });
+    expect(zahlen.vorsteuerBeleg.saetzeOhneAbzug).toEqual(aus);
+    expect(betrieblichJeSatz(zahlen)).toEqual([{ net: restNetto, tax: restSteuer }]);
+  },
+);
+
+it("prüft einen ungültigen Satzanteil nur, solange sein Feld nicht gesperrt ist (#2078)", () => {
+  const [p] = positionenAusDetail([gespeichert("hardware", 1900, 10_000, 1_900)], [], false, "brutto");
+  const z = { ...zeilen([p!, neuerAnteil(p!.key, 999, "95", 1900)]), vorsteuerAnteile: { 1900: "110" } };
+  const f = felder();
+  const zahlen = documentFigures(f, z, data, false);
+  expect(zahlen.vorsteuerBeleg.saetzeOhneAbzug).toEqual([1900]);
+  expect(documentFieldErrors(f, z, zahlen)["vorsteuer-1900"]).toBeFalsy();
+  expect(zahlen.gross).toBe(11_900);
+  expect(documentInputSchema.parse(documentInput(f, z, zahlen)).amounts[0]!.vorsteuerAnteil).toBeNull();
+
+  const offen = { ...z, positionen: aenderePositionen(z.positionen, 999, { prozent: "90" }, "brutto") };
+  const neu = documentFigures(f, offen, data, false);
+  expect(neu.gross).toBeNull();
+  expect(documentFieldErrors(f, offen, neu)["vorsteuer-1900"]).toMatch(/0 bis 100/);
 });

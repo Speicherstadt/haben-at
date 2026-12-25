@@ -8,6 +8,8 @@ import { kleinunternehmerStand } from "../auswertungen/test-umsatz-stand.ts";
 import { csv, csvField, money } from "./csv.ts";
 import { safeName } from "./export-paths.ts";
 import { zipArchive } from "./export-zip.ts";
+import { pdfOf } from "../../test-erzeugtes-pdf.ts";
+import { mitKontierung } from "../belege/test-kontierung.ts";
 
 // Keine KI-Auslesung im Test
 vi.mock("../belege/extraction.ts", async (importOriginal) => ({
@@ -66,6 +68,7 @@ describe.skipIf(!testDatabaseUrl)("Jahresarchiv (Postgres)", () => {
       iban: "",
       leitwegId: "",
       defaultFormat: null,
+      tags: ["Stammkunde", "Hamburg"],
     });
     const finalize = async (issueDate: string, description: string) => {
       const draft = await invoices.createDraft(actor, {
@@ -88,7 +91,11 @@ describe.skipIf(!testDatabaseUrl)("Jahresarchiv (Postgres)", () => {
       ('AB-2022-001', 2022, 1, '2022-09-05', ${contact.id}, ${confirmation}::jsonb, ${Buffer.from("%PDF-Anderes Jahr")})`;
     // Lieferschein zur Bestätigung (#2479); einer aus 2027 gehört nicht ins Archiv 2026
     const [ab] = await sql`select id from order_confirmations where number = 'AB-2026-001'`;
-    const lieferschein = JSON.stringify({ buyer: { name: "Nordwerk Software GmbH" }, reference: { number: "AB-2026-001" }, deliveryDate: "2026-09-10" });
+    const lieferschein = JSON.stringify({
+      buyer: { name: "Nordwerk Software GmbH" },
+      reference: { kind: "auftragsbestaetigung", number: "AB-2026-001" },
+      deliveryDate: "2026-09-10",
+    });
     await sql`insert into delivery_notes (number, number_year, number_counter, issue_date, contact_id, order_confirmation_id, document, pdf) values
       ('LS-2026-001', 2026, 1, '2026-09-10', ${contact.id}, ${ab!.id}, ${lieferschein}::jsonb, ${Buffer.from("%PDF-Lieferschein")}),
       ('LS-2027-001', 2027, 1, '2027-01-04', ${contact.id}, ${ab!.id}, ${lieferschein}::jsonb, ${Buffer.from("%PDF-Folgejahr")})`;
@@ -101,17 +108,21 @@ describe.skipIf(!testDatabaseUrl)("Jahresarchiv (Postgres)", () => {
 
     const upload = async (bytes: Uint8Array, supplierName: string, documentDate: string) => {
       const { id } = await documents.uploadDocument(actor, { bytes, filename: "quittung foto.jpg" });
-      await documents.updateDocument(actor, id, {
-        supplierName,
-        supplierUstId: "DE123475223",
-        invoiceNumber: "MF-2026-09",
-        documentDate,
-        dueDate: null,
-        category: "telefon",
-        payment: "bank",
-        note: "Zeile 1\nZeile 2",
-        amounts: [{ taxRate: 1900, net: 3857, tax: 733 }],
-      });
+      await documents.updateDocument(
+        actor,
+        id,
+        mitKontierung({
+          supplierName,
+          supplierUstId: "DE123475223",
+          invoiceNumber: "MF-2026-09",
+          documentDate,
+          dueDate: null,
+          category: "telefon",
+          payment: "bank",
+          note: "Zeile 1\nZeile 2",
+          amounts: [{ taxRate: 1900, net: 3857, tax: 733 }],
+        }),
+      );
       await documents.bookDocument(actor, id);
       return id;
     };
@@ -226,8 +237,8 @@ describe.skipIf(!testDatabaseUrl)("Jahresarchiv (Postgres)", () => {
     expect(text(ersatz)).toBe("%PDF-Ersatz");
     expect(files["lieferscheine/LS-2027-001.pdf"]).toBeUndefined();
     const csv = text(files["lieferscheine/lieferscheine.csv"]);
-    expect(csv).toContain(`LS-2026-001;2026-09-10;2026-09-10;Nordwerk Software GmbH;AB-2026-001;;LS-2026-002;${sha256(pdf!)};LS-2026-001.pdf;`);
-    expect(csv).toContain(`LS-2026-002;2026-09-11;2026-09-10;Nordwerk Software GmbH;AB-2026-001;2026-09-13;;${sha256(ersatz!)};LS-2026-002.pdf;`);
+    expect(csv).toContain(`LS-2026-001;2026-09-10;2026-09-10;Nordwerk Software GmbH;AB-2026-001;;;LS-2026-002;${sha256(pdf!)};LS-2026-001.pdf;`);
+    expect(csv).toContain(`LS-2026-002;2026-09-11;2026-09-10;Nordwerk Software GmbH;AB-2026-001;;2026-09-13;;${sha256(ersatz!)};LS-2026-002.pdf;`);
   });
 
   it("enthält die erwartete Dateistruktur", () => {
@@ -249,6 +260,7 @@ describe.skipIf(!testDatabaseUrl)("Jahresarchiv (Postgres)", () => {
         "buchungen/journal.csv",
         "anlagen/anlagenverzeichnis.csv",
         "kasse/kassenbuch.csv",
+        "kasse/kassenbuch.pdf",
         "bank/DE12120300001234567890/umsaetze.csv",
         "bank/zuordnungen.csv",
         "bank/importe.csv",
@@ -268,14 +280,16 @@ describe.skipIf(!testDatabaseUrl)("Jahresarchiv (Postgres)", () => {
         "pruefsummen.sha256",
       ].sort(),
     );
-    expect(text(files["LIESMICH.txt"])).toContain("Jahresarchiv 2026");
-    expect(text(files["LIESMICH.txt"])).toContain("sha256sum -c pruefsummen.sha256");
+    const liesmich = text(files["LIESMICH.txt"]);
+    expect(liesmich).toContain("Jahresarchiv 2026");
+    expect(liesmich).toContain("bank/belege/<Zuordnungs-ID>/");
+    expect(liesmich).toContain("sha256sum -c pruefsummen.sha256");
   });
 
-  it("legt Originale unverändert ab", () => {
+  it("legt Originale unverändert ab", async () => {
     expect(files[`belege/2026-09-29_Mueller-Buero-GmbH-Filiale_${documentId.slice(0, 8)}.jpg`]).toEqual(JPEG);
     const pdf = files[`rechnungen/${invoice.number}.pdf`]!;
-    expect(Buffer.from(pdf).equals(invoice.pdf!)).toBe(true);
+    expect(Buffer.from(pdf).equals(await pdfOf(invoice))).toBe(true);
     expect(sha256(pdf)).toBe(invoice.pdfSha256);
     expect(sha256(files[`rechnungen/${invoice.number}.xml`]!)).toBe(invoice.xmlSha256);
   });
@@ -321,6 +335,12 @@ describe.skipIf(!testDatabaseUrl)("Jahresarchiv (Postgres)", () => {
 
     expect(text(files["bank/importe.csv"])).toContain(";dkb.csv;");
     expect(text(files["stammdaten/kontakte.csv"])).toContain("10001;Nordwerk Software GmbH;;Hafenstraße 5;");
+    // Tags (#2377) von A bis Z mit Komma getrennt, als letzte Spalte: Wer nach Spaltenposition liest, behält seine Werte
+    const [kopf, ...kontakte] = text(files["stammdaten/kontakte.csv"]).trimEnd().split("\r\n");
+    expect(kopf).toBe(
+      "\uFEFFKundennummer;Name;Adresszusatz;Straße;PLZ;Ort;Land;E-Mail;Telefon;USt-IdNr.;IBAN;Leitweg-ID;Rechnungsformat;Version;Archiviert;Angelegt;Geändert;ID;Tags",
+    );
+    expect(kontakte.find((zeile) => zeile.startsWith("10001;"))).toMatch(/;[0-9a-f-]{36};Hamburg, Stammkunde$/);
     expect(JSON.parse(text(files["stammdaten/firma.json"]))).toMatchObject({ name: "Testfirma", steuernummer: "198/113/10010" });
     expect(text(files["protokoll/audit.csv"])).toContain(";invoices;");
     expect(text(files["protokoll/audit.csv"])).toMatch(/^\uFEFFZeitpunkt;.*;Nr\.;Ketten-Nr\.;Vorgänger-Hash;Hash\r\n/);

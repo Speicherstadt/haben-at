@@ -1,16 +1,17 @@
 /**
  * firmen [<name> …]: dieselbe Liste HABEN_FIRMEN in jeder gewählten Instanz, damit die Navigation zwischen ihnen
- * wechselt (#909, docs/installation.md, „Firma wechseln“). Ohne Namen alle Instanzen der Basis.
+ * wechselt (#909, docs/installation-instanzen.md, „Firma wechseln“). Ohne Namen alle Instanzen der Basis.
  *
  * Erst alles prüfen, dann schreiben: Eine Liste, die die App ablehnt, ließe nach dem Neustart keine der Apps mehr
  * starten (apps/web/src/server/env.ts). Die Regeln der App (parseFirmen in apps/web/src/lib/firmen.ts) stehen hier
  * noch einmal, weil das Werkzeug ohne bun install läuft; firmen-app.test.ts hält beide zusammen.
  */
+import { exklusiv } from "./betriebszustand.ts";
 import { readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { compose } from "./ausfuehren.ts";
 import { envSchreiben, envSetzen } from "./env-datei.ts";
-import { type Instanz, instanzen } from "./instanzen.ts";
+import { auswaehlen, type Instanz, instanzen } from "./instanzen.ts";
 import { abbrechen, type Kontext } from "./kontext.ts";
 import { tabelle } from "./liste.ts";
 import { dienste, lauf, wartenAufApp } from "./zustand.ts";
@@ -60,21 +61,15 @@ export function firmenListe(eintraege: { instanz: string; name: string; domain: 
 }
 
 /** Eintrag einer Instanz in der Liste: HABEN_FIRMENNAME, sonst ihr Name */
-const firmenname = (i: Instanz) => i.env.get("HABEN_FIRMENNAME") ?? i.name;
+export const firmenname = (i: Instanz) => i.env.get("HABEN_FIRMENNAME") ?? i.name;
 
 /** Gibt compose.yml HABEN_FIRMEN an die App weiter? Die Vorlage tut es erst seit #905 */
 async function reichtDurch(i: Instanz): Promise<boolean> {
   return /^\s*HABEN_FIRMEN:/m.test(await readFile(join(i.dir, "compose.yml"), "utf8"));
 }
 
-function auswaehlen(alle: Instanz[], namen: string[]): Instanz[] {
-  const unbekannt = namen.filter((n) => !alle.some((i) => i.name === n));
-  if (unbekannt.length > 0) abbrechen(`Keine Instanz unter der Basis: ${unbekannt.join(" ")} (siehe liste); nichts geändert.`);
-  return namen.length === 0 ? alle : alle.filter((i) => namen.includes(i.name));
-}
-
 /** Adressen in HABEN_FIRMEN, ohne Prüfung: Die Liste einer nicht gewählten Instanz kann von Hand stammen */
-function adressen(liste: string): string[] {
+export function adressen(liste: string): string[] {
   return liste.split(";").flatMap((e) => {
     const roh = e.split("|")[1]?.trim() ?? "";
     return URL.canParse(roh) ? [new URL(roh).origin] : [];
@@ -82,7 +77,7 @@ function adressen(liste: string): string[] {
 }
 
 /** Nicht gewählte Instanzen, deren Liste noch gewählte nennt, mit deren Namen; sie bleiben, wie sie sind */
-function veraltet(alle: Instanz[], gewaehlt: Instanz[], urls: string[]): [string, string[]][] {
+export function veraltet(alle: Instanz[], gewaehlt: Instanz[], urls: string[]): [string, string[]][] {
   return alle
     .filter((i) => !gewaehlt.includes(i))
     .map((i): [string, string[]] => {
@@ -110,6 +105,10 @@ export async function ersetzen(dateien: { dir: string; text: string }[]): Promis
 export async function firmen(k: Kontext, namen: string[]): Promise<void> {
   const alle = await instanzen(k.basis);
   const gewaehlt = auswaehlen(alle, namen);
+  return exklusiv(k, gewaehlt, () => firmenAbgleichen(k, alle, gewaehlt));
+}
+
+async function firmenAbgleichen(k: Kontext, alle: Instanz[], gewaehlt: Instanz[]): Promise<void> {
   const liste = firmenListe(gewaehlt.map((i) => ({ instanz: i.name, name: firmenname(i), domain: i.env.get("DOMAIN") ?? "" })));
 
   const laufend: Instanz[] = [];

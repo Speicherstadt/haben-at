@@ -1,4 +1,5 @@
-import { formatDuration, germanDay } from "@haben/core";
+import { tabTitel } from "../../lib/tab-titel.ts";
+import { formatDuration } from "@haben/core";
 import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
@@ -9,12 +10,15 @@ import { NoticeBanner } from "../../components/NoticeBanner.tsx";
 import { Abrechnen } from "../../components/ServiceBillingOverview.tsx";
 import { AlleWaehlen, LeistungsFilter, LeistungsKopf, LeistungsSumme, LeistungsZeile, useAbrechnenAuswahl } from "../../components/ServiceEntryList.tsx";
 import { ServiceEntryForm, type ServiceEntryRow } from "../../components/ServiceEntryForm.tsx";
-import { errorMessage, formatDate } from "../../lib/format.ts";
+import { serviceEntryDay } from "../../lib/zeiteintrag.ts";
+import { errorMessage } from "../../lib/format.ts";
+import { useHeute } from "../../lib/heute.ts";
 import type { Notice } from "../../lib/use-action.ts";
 import { useBereichAktiv } from "../../lib/use-bereich.ts";
 import { getServiceEntries, removeServiceEntry } from "../../server/functions/leistungen.ts";
 import { menueGruppe } from "../../lib/menue-gruppe.ts";
 import { neuParam, useNeuAusAdresse } from "../../lib/use-neu-aus-adresse.ts";
+import { useVertrieb } from "../../lib/use-rolle.tsx";
 
 const searchSchema = z.object({
   kunde: z.uuid().optional(),
@@ -43,12 +47,13 @@ export const Route = createFileRoute("/_app/leistungen")({
     getServiceEntries({
       data: { contactId: deps.kunde, from: deps.von, to: deps.bis, status: deps.stand, project: deps.projekt, description: deps.taetigkeit },
     }),
-  head: () => ({ meta: [{ title: "Zeiteinträge · Haben" }] }),
+  head: () => ({ meta: [{ title: tabTitel("Zeiteinträge") }] }),
   component: ServiceEntriesPage,
 });
 
 function ServiceEntriesPage() {
   const { entries, customers } = Route.useLoaderData();
+  const heute = useHeute();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const [editing, setEditing] = useState<ServiceEntryRow | null>(null);
@@ -67,7 +72,8 @@ function ServiceEntriesPage() {
     setNotice(null);
   };
   useNeuAusAdresse(() => openForm("creating"), formOpen);
-  const newButton = (
+  const vertrieb = useVertrieb();
+  const newButton = vertrieb ? null : (
     <button type="button" className="btn btn-primary" onClick={() => openForm("creating")}>
       Neuer Eintrag
     </button>
@@ -111,7 +117,7 @@ function ServiceEntriesPage() {
             key={editing?.id ?? "neu"}
             entry={editing}
             customers={customers}
-            today={germanDay(new Date())}
+            today={heute}
             defaultContactId={search.kunde}
             onDone={(n) => {
               setEditing(null);
@@ -264,7 +270,7 @@ function EintragLoeschen({
       facts={
         entry
           ? [
-              { label: "Tag", value: formatDate(entry.workedOn) },
+              { label: "Tag", value: serviceEntryDay(entry) },
               { label: "Kunde", value: names.get(entry.contactId) ?? "Kunde" },
               { label: "Dauer", value: `${formatDuration(entry.minutes)} Std.`, strong: true },
             ]

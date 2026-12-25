@@ -1,15 +1,18 @@
+import { useVertrieb } from "../lib/use-rolle.tsx";
 import { formatEuro, skontoFristen } from "@haben/core";
 import { formatDate } from "../lib/format.ts";
-import { BankverbindungField } from "./BankverbindungField.tsx";
+import { BankverbindungField, standardIbanFuer } from "./BankverbindungField.tsx";
 import { ContactCombobox } from "./ContactCombobox.tsx";
 import { ContactPersonField } from "./ContactPersonField.tsx";
+import { DatumFeld } from "./DatumFeld.tsx";
 import { Field } from "./Field.tsx";
+import { KLEINBETRAG_ANSCHRIFT_HINT, kleinbetragOhneAnschrift } from "./InvoiceEditorHinweise.tsx";
+import { InvoiceFactoringFields } from "./InvoiceFactoringFields.tsx";
 import { OutgoingTaxFields } from "./OutgoingTaxFields.tsx";
 import { OHNE_RECHNUNGSDATUM, PaymentMethodFields, PaymentTermField } from "./PaymentMethodFields.tsx";
 import { Select } from "./Select.tsx";
 import { SkontoFields } from "./SkontoFields.tsx";
 import type { InvoiceEditorModel } from "./use-invoice-editor.ts";
-import { DatumFeld } from "./DatumFeld.tsx";
 
 // Felder der Karte „Rechnungsdaten“ bzw. „Angebotsdaten“ (InvoiceEditorDetails): Kunde, Daten und Zahlung, Steuer und Preise
 
@@ -21,20 +24,35 @@ export function InvoiceCustomerFields({ editor, territoryDescription }: { editor
     contactChoices,
     contactId,
     contactPersonId,
+    contact,
     contactPersons,
+    currencyCode,
     customerQuotes,
     editable,
     error,
+    format,
     kind,
+    previewGross,
     quoteId,
+    taxTreatment,
     setContactPersonId,
     setNewContactName,
     touch,
     variant,
+    vorgabeHinweis,
   } = editor;
+  // Folge der Auswahl von Kunde und Betrag (#3639): steht leer bereit und wird angesagt, sobald er gilt
+  const kleinbetrag = editable && kleinbetragOhneAnschrift({ kind, variant, format, currency: currencyCode, gross: previewGross, taxTreatment, contact });
   return (
     <>
-      <Field label="Kunde" error={error("contact")} describedBy={territoryDescription} className="ek-kunde">
+      <Field
+        label="Kunde"
+        error={error("contact")}
+        describedBy={territoryDescription}
+        hint={[vorgabeHinweis, kleinbetrag && KLEINBETRAG_ANSCHRIFT_HINT].filter(Boolean).join(" ")}
+        announceHint={editable}
+        className="ek-kunde"
+      >
         {(control) => (
           <ContactCombobox
             {...control}
@@ -77,7 +95,35 @@ export function InvoiceCustomerFields({ editor, territoryDescription }: { editor
           )}
         </Field>
       )}
+      <MarkenprofilField editor={editor} />
     </>
+  );
+}
+
+/**
+ * Markenprofil (#245): Gestaltung, Logo, Kontaktangaben, Zahlungskonto und Standardtexte des Belegs. Erst ab dem zweiten Profil; Vorgabe
+ * ist das Profil des Kunden. Storno, Korrektur, Mahnung und Rechnung aus dem Angebot übernehmen es.
+ */
+function MarkenprofilField({ editor }: { editor: InvoiceEditorModel }) {
+  const { chooseMarkenprofil, editable, letterheadProfileId, markenprofile } = editor;
+  if (markenprofile.length < 2) return null;
+  const standard = markenprofile.find((p) => p.isDefault);
+  return (
+    <Field
+      label="Markenprofil"
+      hint="Gestaltung, Logo, Kontaktangaben, Zahlungskonto, Texte und E-Mail-Absender. Vorgabe ist das Profil des Kunden."
+      style={{ gridColumn: "1 / -1" }}
+    >
+      {(control) => (
+        <Select
+          {...control}
+          value={letterheadProfileId || (standard?.id ?? "")}
+          options={markenprofile.map((p) => ({ value: p.id, label: p.isDefault ? `${p.name} (Standard)` : p.name }))}
+          disabled={!editable}
+          onChange={(value) => chooseMarkenprofil(value === standard?.id ? "" : value)}
+        />
+      )}
+    </Field>
   );
 }
 
@@ -100,7 +146,8 @@ export function InvoiceDateFields({ editor }: { editor: InvoiceEditorModel }) {
 
 /** Zahlungsziel, Zahlungsweg, Zahlungskonto und Skonto */
 export function InvoicePaymentFields({ editor }: { editor: InvoiceEditorModel }) {
-  const { alreadyPaid, dueDate, error, hasIssueDate, issueDate, kind, paymentTermDays, quote, setPaymentTermDays, termValid, touch } = editor;
+  const { alreadyPaid, choosePaymentTerm, dueDate, error, hasIssueDate, issueDate, kind, paymentTermDays, quote, termValid, touch } = editor;
+  const vertrieb = useVertrieb();
   return (
     <>
       {!quote && !alreadyPaid && (
@@ -109,11 +156,12 @@ export function InvoicePaymentFields({ editor }: { editor: InvoiceEditorModel })
           dueDate={hasIssueDate ? dueDate : null}
           valid={termValid}
           error={error("term")}
-          onChange={touch(setPaymentTermDays)}
+          onChange={choosePaymentTerm}
         />
       )}
       {kind === "rechnung" && <InvoicePaymentMethod editor={editor} />}
-      <InvoiceBankverbindungField editor={editor} />
+      {kind === "rechnung" && !vertrieb && editor.paymentMethod === "ueberweisung" && <InvoiceFactoringFields editor={editor} />}
+      {!editor.factoring && <InvoiceBankverbindungField editor={editor} />}
       {editor.skontoAllowed && (
         <SkontoFields
           id="invoice-skonto"
@@ -149,6 +197,7 @@ function InvoicePaymentMethod({ editor }: { editor: InvoiceEditorModel }) {
       onChange={(method, mandate) => {
         touch(setPaymentMethod)(method);
         setMandateId(mandate);
+        if (method !== "ueberweisung") editor.setFactoring(null);
       }}
     />
   );
@@ -159,13 +208,25 @@ function InvoicePaymentMethod({ editor }: { editor: InvoiceEditorModel }) {
  * Firmendaten. Ohne weitere Zahlungskonten steht das Feld nicht da (BankverbindungField).
  */
 function InvoiceBankverbindungField({ editor }: { editor: InvoiceEditorModel }) {
-  const { bankverbindungen, bankverbindungId, editable, kind, paymentMethod, quote, setBankverbindungId, standardIban, touch } = editor;
+  const {
+    bankverbindungen,
+    bankverbindungId,
+    editable,
+    kind,
+    letterheadProfileId,
+    markenprofile,
+    paymentMethod,
+    quote,
+    setBankverbindungId,
+    standardIban,
+    touch,
+  } = editor;
   if (!quote && !(kind === "rechnung" && paymentMethod === "ueberweisung")) return null;
   return (
     <BankverbindungField
       label="Zahlungskonto"
       bankverbindungen={bankverbindungen}
-      standardIban={standardIban}
+      standardIban={standardIbanFuer(standardIban, bankverbindungen, markenprofile, letterheadProfileId)}
       value={bankverbindungId}
       disabled={!editable}
       hint={
@@ -181,17 +242,16 @@ function InvoiceBankverbindungField({ editor }: { editor: InvoiceEditorModel }) 
 /** Umsatzsteuerliche Behandlung; Netto oder Brutto wählt man im Kopf der Positionen */
 export function InvoiceTaxFields({ editor, territoryDescription }: { editor: InvoiceEditorModel; territoryDescription: string | undefined }) {
   const {
+    chooseExemptionReason,
+    chooseTaxDetails,
     chooseTreatment,
     editable,
     error,
     exemptionReason,
     kleinunternehmer,
     kleinunternehmerAmLeistungstag,
-    setExemptionReason,
-    setTaxDetails,
     taxDetails,
     taxTreatment,
-    touch,
   } = editor;
   return (
     <OutgoingTaxFields
@@ -205,8 +265,8 @@ export function InvoiceTaxFields({ editor, territoryDescription }: { editor: Inv
       error={error("tax")}
       reasonError={error("exemption")}
       onTreatmentChange={chooseTreatment}
-      onDetailsChange={touch(setTaxDetails)}
-      onReasonChange={touch(setExemptionReason)}
+      onDetailsChange={chooseTaxDetails}
+      onReasonChange={chooseExemptionReason}
     />
   );
 }

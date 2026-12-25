@@ -1,15 +1,18 @@
-import { ASSET_KINDS, ASSET_METHODS, formatDegressiveRate, PAUSCHALE_LABEL } from "@haben/core";
+import { ASSET_KINDS, ASSET_METHODS, CAR_DRIVES, formatDegressiveRate, PAUSCHALE_LABEL } from "@haben/core";
 import { and, asc, between, getTableColumns, gte, inArray, lte } from "drizzle-orm";
 import { db, schema } from "../../db/index.ts";
-import { cashBookCsv } from "../bank/index.ts";
-import { accountName, listAssets, openingCash } from "../buchhaltung/index.ts";
+import { cashBookFiles, cashEntryFiles } from "../bank/index.ts";
+import { accountName, listAssets, listLeasedVehicles, openingCash, privateUseForYear, vehicleUseForYear } from "../buchhaltung/index.ts";
 import { gbrPartnerDerBuchung } from "../stammdaten/index.ts";
 import { csv, type CsvValue, iso, money } from "./csv.ts";
+import { today } from "../../today.ts";
+import { loadFile } from "../../storage.ts";
+import { EXTENSIONS, safeName, uniquePath } from "./export-paths.ts";
 import type { ArchiveFile } from "./export-zip.ts";
 import { groupBy } from "./group-by.ts";
 import { yearEnd, yearStart } from "./jahr.ts";
 
-// Journal, Anlagenverzeichnis, Pauschalen und Kassenbuch des Jahresarchivs
+// Journal, Anlagenverzeichnis, gemietete und geleaste Fahrzeuge, Pauschalen und Kassenbuch des Jahresarchivs
 
 const encoder = new TextEncoder();
 
@@ -24,6 +27,7 @@ const SOURCE_LABELS: Record<JournalSource, string> = {
   document: "Beleg",
   allocation: "Zahlung",
   asset: "Anlage",
+  fahrzeug: "Fahrzeug",
   pauschale: "Pauschale",
   pauschaleArbeitszimmer: "Arbeitszimmer",
   kasse: "Kasse",
@@ -44,15 +48,48 @@ export function sourceLabel(sourceType: string): string {
   return SOURCE_LABELS[sourceType as JournalSource] ?? sourceType;
 }
 
-/** Buchungen, Anlagen, Pauschalen (Eigenbelege) und Kassenbuch des Jahres */
-export async function* bookingFiles(year: number, gbr: boolean): AsyncGenerator<ArchiveFile> {
+/** Buchungen, Anlagen, Fahrzeuge, Pauschalen (Eigenbelege) und Kassenbuch des Jahres; heute steht als Stand im PDF des Kassenbuchs */
+export async function* bookingFiles(year: number, gbr: boolean, problems: string[] = [], heute = today()): AsyncGenerator<ArchiveFile> {
   yield await journalFile(year, gbr);
   yield await assetsFile(year);
+  const fahrzeuge = await vehiclesFile(year);
+  if (fahrzeuge) yield fahrzeuge;
   const pauschalen = await pauschalenFile(year);
   if (pauschalen) yield pauschalen;
   // Kassenbuch: mit Anfangsbestand und Bestand nach jeder Zeile; auch wenn nur die Eröffnung einen Bestand bringt
   if ((await db.select({ id: schema.cashEntries.id }).from(schema.cashEntries).limit(1)).length > 0 || (await openingCash()).length > 0) {
-    yield { path: "kasse/kassenbuch.csv", content: encoder.encode(await cashBookCsv(year)), compress: true };
+    const { csv, pdf } = await cashBookFiles(year, heute);
+    yield { path: "kasse/kassenbuch.csv", content: encoder.encode(csv), compress: true };
+    // Ein Bericht, der sich nicht setzen lässt, hält das Archiv nicht auf; die Zeilen stehen in der CSV
+    try {
+      yield { path: "kasse/kassenbuch.pdf", content: pdf(), compress: false };
+    } catch (error) {
+      problems.push(`Kassenbuch ${year}: PDF nicht erstellt – ${error instanceof Error ? error.message : String(error)}`);
+    }
+    yield* cashEntryFilesOfYear(year, problems);
+  }
+}
+
+/** kasse/belege/<Nr.>/: Dateien zu Einlage, Entnahme und Geldtransit (#3377), je laufender Nummer im Kassenbuch ein Ordner */
+async function* cashEntryFilesOfYear(year: number, problems: string[]): AsyncGenerator<ArchiveFile> {
+  const e = schema.cashEntries;
+  const entries = await db
+    .select({ id: e.id, number: e.number })
+    .from(e)
+    .where(and(gte(e.date, yearStart(year)), lte(e.date, yearEnd(year))))
+    .orderBy(asc(e.number));
+  const files = groupBy(await cashEntryFiles(entries.map((entry) => entry.id)), (file) => file.cashEntryId);
+  const used = new Set<string>();
+  for (const { id, number } of entries) {
+    for (const file of files.get(id) ?? []) {
+      const name = safeName(file.filename.replace(/\.(pdf|jpe?g|png)$/i, ""), 100, "Beleg");
+      const path = uniquePath(used, `kasse/belege/${number}/${name}.${EXTENSIONS[file.mimeType] ?? "bin"}`);
+      try {
+        yield { path, content: new Uint8Array(await loadFile(file.sha256)), compress: false };
+      } catch {
+        problems.push(`Kasse Nr. ${number}: Datei ${file.filename} nicht lesbar.`);
+      }
+    }
   }
 }
 
@@ -126,11 +163,14 @@ async function journalFile(year: number, gbr: boolean): Promise<ArchiveFile> {
   };
 }
 
+/** Hat die Anlage im Jahr eine Zeile im Anlagenverzeichnis? Auch ein voll abgeschriebenes Fahrzeug, das noch privat genutzt wird */
+const inAssetsFile = (asset: Awaited<ReturnType<typeof listAssets>>[number], year: number) =>
+  asset.schedule.some((row) => row.year === year) || (privateUseForYear(asset, year)?.months.length ?? 0) > 0;
+
 /** anlagen/anlagenverzeichnis.csv */
 async function assetsFile(year: number): Promise<ArchiveFile> {
   const assetRows: CsvValue[][] = (await listAssets(year))
-    // auch voll abgeschriebene Fahrzeuge, die noch privat genutzt werden
-    .filter((a) => a.year !== null || (a.privateUseYear?.months.length ?? 0) > 0)
+    .filter((a) => inAssetsFile(a, year))
     .map((a) => [
       a.name,
       ASSET_KINDS[a.kind].label,
@@ -152,7 +192,8 @@ async function assetsFile(year: number): Promise<ArchiveFile> {
       money(a.year?.disposal ?? 0),
       money(a.year?.closing ?? 0),
       a.disposalDate,
-      a.privateUse ? `${a.privateUse.rate / 100} %`.replace(".", ",") : "",
+      // Beim Fahrrad keine Entnahme (#530), der Satz für die Einkommensteuer ist 0 %
+      a.privateUse ? `${a.privateUse.vehicle === "fahrrad" ? 0 : a.privateUse.rate / 100} %`.replace(".", ",") : "",
       a.privateUse ? money(a.privateUse.listPrice) : "",
       a.privateUseYear ? money(a.privateUseYear.withdrawal) : "",
       a.privateUseYear ? money(a.privateUseYear.vat) : "",
@@ -192,6 +233,64 @@ async function assetsFile(year: number): Promise<ArchiveFile> {
         "ID",
       ],
       assetRows,
+    ),
+    compress: true,
+  };
+}
+
+/** Hat das gemietete oder geleaste Fahrzeug im Jahr eine Zeile, also Privatnutzung oder eine Buchung? */
+const inVehiclesFile = (vehicle: Awaited<ReturnType<typeof listLeasedVehicles>>[number], year: number) =>
+  vehicleUseForYear(vehicle, year).months.length > 0 || vehicle.bookedYears.includes(year);
+
+/**
+ * Welche der Jahre im Anlagenverzeichnis oder bei den geleasten Fahrzeugen eine Zeile haben, nach derselben Regel wie die
+ * Dateien. Der Bestand wird einmal geladen, mit den Plänen bis zum letzten Jahr: je Jahr dauerte es bei 1.000 Anlagen Sekunden
+ */
+export async function yearsWithAssets(years: readonly number[]): Promise<number[]> {
+  if (years.length === 0) return [];
+  const last = Math.max(...years);
+  const assets = await listAssets(last);
+  const vehicles = await listLeasedVehicles(last);
+  return years.filter((year) => assets.some((a) => inAssetsFile(a, year)) || vehicles.some((v) => inVehiclesFile(v, year)));
+}
+
+/** anlagen/fahrzeuge.csv: Privatnutzung gemieteter und geleaster Fahrzeuge (#3085); null ohne Nutzung im Jahr */
+async function vehiclesFile(year: number): Promise<ArchiveFile | null> {
+  const vehicles = (await listLeasedVehicles(year)).filter((v) => inVehiclesFile(v, year));
+  if (vehicles.length === 0) return null;
+  return {
+    path: "anlagen/fahrzeuge.csv",
+    content: csv(
+      [
+        "Bezeichnung",
+        "Antrieb",
+        "Satz",
+        "Bruttolistenpreis",
+        "Umsatzsteuer",
+        "Leasing ab",
+        "In Haben ab",
+        "Leasing bis",
+        "Monate",
+        "Entnahme",
+        "Umsatzsteuer im Jahr",
+        "Gebucht",
+        "ID",
+      ],
+      vehicles.map((v) => [
+        v.name,
+        CAR_DRIVES[v.drive],
+        `${v.rate / 100} %`.replace(".", ","),
+        money(v.listPrice),
+        v.vat,
+        v.leaseStart,
+        v.openingDate,
+        v.leaseEnd,
+        v.privateUseYear.months.length,
+        money(v.privateUseYear.withdrawal),
+        money(v.privateUseYear.vat),
+        v.bookedYears.includes(year),
+        v.id,
+      ]),
     ),
     compress: true,
   };

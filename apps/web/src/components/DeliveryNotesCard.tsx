@@ -1,8 +1,9 @@
+import { type Belegart, belegartWorte } from "@haben/core";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { formatDate } from "../lib/format.ts";
 import { useAction } from "../lib/use-action.ts";
-import { newDeliveryNote } from "../server/functions/delivery-notes.ts";
+import { newDeliveryNote, newInvoiceDeliveryNote } from "../server/functions/delivery-notes.ts";
 import { NoticeBanner } from "./NoticeBanner.tsx";
 import { BillingStatus } from "./QuoteStatus.tsx";
 
@@ -19,17 +20,27 @@ interface Note {
   replacesNumber: string | null;
 }
 
+/** Woraus ein neuer Lieferschein entsteht: Auftragsbestätigung (#2479) oder festgeschriebene Rechnung (#2995) */
+type Quelle = { confirmationId: string } | { invoiceId: string; art?: Belegart };
+
+const LEER = {
+  confirmation: "Noch kein Lieferschein. Ein neuer übernimmt die Positionen der Auftragsbestätigung mit der Menge, die noch offen ist.",
+  quote: "Noch kein Lieferschein. Lieferscheine legst du an der Auftragsbestätigung an.",
+};
+
 /**
- * Lieferscheine zu einer Auftragsbestätigung (#2479): jeder mit eigener Nummer, ein neuer schlägt die offenen Mengen vor.
- * Am Angebot ohne `confirmationId`: dort entstehen sie an der Bestätigung, die Karte nennt nur, was es gibt.
+ * Lieferscheine zu einer Auftragsbestätigung (#2479) oder Rechnung (#2995): jeder mit eigener Nummer; aus der Bestätigung
+ * schlägt ein neuer die offenen Mengen vor. Am Angebot ohne `quelle`: dort entstehen sie an der Bestätigung, die Karte
+ * nennt nur, was es gibt.
  */
-export function DeliveryNotesCard({ notes, confirmationId, canCreate = false }: { notes: Note[]; confirmationId?: string; canCreate?: boolean }) {
+export function DeliveryNotesCard({ notes, quelle, canCreate = false }: { notes: Note[]; quelle?: Quelle; canCreate?: boolean }) {
   const navigate = useNavigate();
-  const create = useServerFn(newDeliveryNote);
+  const ausBestaetigung = useServerFn(newDeliveryNote);
+  const ausRechnung = useServerFn(newInvoiceDeliveryNote);
   const { busy, notice, run } = useAction();
-  const onCreate = (id: string) =>
+  const onCreate = (q: Quelle) =>
     run(async () => {
-      const draft = await create({ data: id });
+      const draft = "invoiceId" in q ? await ausRechnung({ data: q.invoiceId }) : await ausBestaetigung({ data: q.confirmationId });
       await navigate({ to: "/lieferscheine/$id", params: { id: draft.id } });
     });
   return (
@@ -38,9 +49,11 @@ export function DeliveryNotesCard({ notes, confirmationId, canCreate = false }: 
       <NoticeBanner notice={notice} />
       {notes.length === 0 ? (
         <p className="small muted" style={{ margin: 0 }}>
-          {confirmationId
-            ? "Noch kein Lieferschein. Ein neuer übernimmt die Positionen der Auftragsbestätigung mit der Menge, die noch offen ist."
-            : "Noch kein Lieferschein. Lieferscheine legst du an der Auftragsbestätigung an."}
+          {!quelle
+            ? LEER.quote
+            : "invoiceId" in quelle
+              ? `Noch kein Lieferschein. Ein neuer übernimmt die Positionen der ${belegartWorte(quelle.art).wort} ohne Preise.`
+              : LEER.confirmation}
         </p>
       ) : (
         notes.map((note) => (
@@ -60,9 +73,9 @@ export function DeliveryNotesCard({ notes, confirmationId, canCreate = false }: 
           </div>
         ))
       )}
-      {confirmationId && canCreate && (
+      {quelle && canCreate && (
         <div className="actions">
-          <button type="button" className="btn" onClick={() => void onCreate(confirmationId)} disabled={busy}>
+          <button type="button" className="btn" onClick={() => void onCreate(quelle)} disabled={busy}>
             Lieferschein anlegen
           </button>
         </div>

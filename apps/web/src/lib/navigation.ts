@@ -1,12 +1,15 @@
+import type { CustomPage } from "../server/modules/eigene-seiten/index.ts";
 import { type SettingsArea, settingsAreas } from "./settings-areas.ts";
-import { ACCENT_PATTERN, inkOnAccent, needsEdgeOnNav } from "@haben/core";
+import { ACCENT_PATTERN, gewinnermittlungImJahr, isKapitalgesellschaft, inkOnAccent, needsEdgeOnNav, type Gewinnermittlungsbeginn } from "@haben/core";
 import type { IconName } from "../components/Icon.tsx";
 import { STEUERBERATUNG_START } from "./rollen.ts";
+import { withMode, type ModeId } from "./theme.ts";
 
 /** Bedingungen, unter denen ein Menüpunkt der Hauptnavigation erscheint */
 export interface NavBedingung {
   nurEinzelunternehmen?: true;
   nurKapitalgesellschaft?: true;
+  nurBilanz?: true;
   /** Erst mit dem ersten Mitarbeiter; ausgetretene zählen mit, ihre Ab- und Jahresmeldungen stehen noch an */
   nurMitMitarbeitern?: true;
 }
@@ -14,6 +17,7 @@ export interface NavBedingung {
 export interface NavKontext {
   /** GmbH oder UG */
   gesellschaft: boolean;
+  bilanz: boolean;
   /** GbR (#639): wie ein Einzelunternehmen mit EÜR, aber ohne Pauschalen */
   gbr?: boolean;
   hatMitarbeiter: boolean;
@@ -21,13 +25,19 @@ export interface NavKontext {
   ausgeblendet?: readonly string[];
 }
 
+/** Navigation und Schnellsuche verwenden dieselben getrennten Rechtsform- und Bilanzbedingungen. */
+export function navRechtsform(firma: Gewinnermittlungsbeginn, jahr: number): Pick<NavKontext, "gesellschaft" | "bilanz" | "gbr"> {
+  return { gesellschaft: isKapitalgesellschaft(firma.rechtsform), bilanz: gewinnermittlungImJahr(firma, jahr) === "bilanz", gbr: firma.rechtsform === "gbr" };
+}
+
 export function navLinkSichtbar(
   link: NavBedingung & { to?: string; fest?: true },
-  { gesellschaft, gbr, hatMitarbeiter, ausgeblendet = [] }: NavKontext,
+  { gesellschaft, bilanz, gbr, hatMitarbeiter, ausgeblendet = [] }: NavKontext,
 ): boolean {
   if (link.to && !link.fest && ausgeblendet.includes(link.to)) return false;
   if ((gesellschaft || gbr) && link.nurEinzelunternehmen) return false;
   if (!gesellschaft && link.nurKapitalgesellschaft) return false;
+  if (!bilanz && link.nurBilanz) return false;
   return !(link.nurMitMitarbeitern && !hatMitarbeiter);
 }
 
@@ -169,11 +179,22 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       { to: "/auswertungen", icon: "reports", label: "Auswertungen" },
       { to: "/buchungen", icon: "journal", label: "Buchungen" },
       { to: "/konten", icon: "ledger", label: "Konten" },
-      // Bilanz und Abschluss gibt es nur für GmbH und UG
-      { to: "/abschluss", icon: "annual", label: "Jahresabschluss", fest: true, nurKapitalgesellschaft: true },
+      // Abschluss folgt der Gewinnermittlung, Ausschüttungen dagegen der Rechtsform (#418).
+      { to: "/abschluss", icon: "annual", label: "Jahresabschluss", fest: true, nurBilanz: true },
       { to: "/archiv", icon: "archive", label: "Archiv" },
     ],
   },
+];
+
+/**
+ * Seiten unter einem Menüpunkt, die nicht im Menü stehen: Die Schnellsuche findet sie nach Namen und Fachwörtern, solange
+ * ihr Menüpunkt sichtbar ist
+ */
+const UNTERSEITEN: readonly { unter: string; to: string; label: string; keywords: string }[] = [
+  { unter: "/auswertungen", to: "/auswertungen/bwa", label: "BWA", keywords: "Betriebswirtschaftliche Auswertung Kostenarten Betriebsergebnis" },
+  { unter: "/auswertungen", to: "/auswertungen/kunden", label: "Kunden", keywords: "Umsatz je Kunde" },
+  { unter: "/auswertungen", to: "/auswertungen/liquiditaet", label: "Liquidität", keywords: "Liquiditätsvorschau Kontostand Mindestbestand Szenario" },
+  { unter: "/auswertungen", to: "/auswertungen/vertraege", label: "Verträge", keywords: "Vertrag Fixkosten feste Einnahmen Ausgaben" },
 ];
 
 /** Navigation der Steuerberatung: nur lesen */
@@ -192,6 +213,21 @@ export const STEUERBERATUNG_NAV: readonly NavGroup[] = [
   },
 ];
 
+/** Navigation von „vertrieb“ (#607) */
+export const VERTRIEB_NAV: readonly NavGroup[] = [
+  {
+    label: "Verkauf",
+    icon: "invoice",
+    hinweis: "Angebote, Rechnungsentwürfe und Zeiteinträge",
+    links: [
+      { to: "/angebote", icon: "quote", label: "Angebote" },
+      { to: "/rechnungen", icon: "invoice", label: "Rechnungen" },
+      { to: "/leistungen", icon: "clock", label: "Zeiteinträge" },
+      { to: "/zugang", icon: "settings", label: "Mein Zugang" },
+    ],
+  },
+];
+
 export interface SichtbareSeite {
   key: string;
   label: string;
@@ -199,30 +235,46 @@ export interface SichtbareSeite {
   icon: IconName;
   to: string;
   params?: { id: string };
-  externalUrl?: string;
+  externalTarget?: "_self" | "_blank";
   settingsArea?: SettingsArea;
   keywords?: string;
   /** Satz der Gruppe, nur bei Seiten der Navigation (#1253) */
   hinweis?: string;
 }
 
-export interface EigeneSeiteNav {
-  id: string;
-  name: string;
-  url: string;
-  openInNewTab: boolean;
+export const vomBetreiber = (seite: EigeneSeiteNav) => seite.id.startsWith("betreiber-");
+
+/** `passesMode`: Link des Betreibers mit `mode = true`, er trägt den gewählten Modus in der Adresse (#3394) */
+export type EigeneSeiteNav = Pick<CustomPage, "id" | "name" | "url" | "position" | "openMode"> & { passesMode?: true };
+
+/**
+ * Gemeinsames Ziel für Menü, Einstellungen und Schnellsuche. Menü und Suche zeigen dazu ein Symbol (#3242). Mit
+ * `passesMode` hängt ein Link des Betreibers den Modus an; ohne Wahl (`null`, Server-HTML) bleibt die Adresse nackt (#3394).
+ */
+export function eigeneSeiteZiel(seite: EigeneSeiteNav, modus: ModeId | null) {
+  const url = seite.passesMode && modus ? withMode(seite.url, modus) : seite.url;
+  switch (seite.openMode) {
+    case "new_tab":
+      return { to: url, externalTarget: "_blank", icon: "external" } as const;
+    case "same_tab":
+      return { to: url, externalTarget: "_self", icon: "link" } as const;
+    case "frame":
+      return { to: "/seiten/$id", params: { id: seite.id }, icon: "embed" } as const;
+  }
 }
 
 /** Dieselben Seiten wie in der Navigation, gefiltert nach Rolle, Rechtsform, Mitarbeitern, Bereichen und eigenen Seiten (#617) */
 export function sichtbareNavSeiten({
   inhaber,
   gesellschaft,
+  bilanz,
   gbr,
   hatMitarbeiter,
   ausgeblendet,
   eigeneSeiten,
   oidcOnly = false,
-}: NavKontext & { inhaber: boolean; eigeneSeiten: readonly EigeneSeiteNav[]; oidcOnly?: boolean }): SichtbareSeite[] {
+  modus,
+}: NavKontext & { inhaber: boolean; eigeneSeiten: readonly EigeneSeiteNav[]; oidcOnly?: boolean; modus: ModeId | null }): SichtbareSeite[] {
   const gruppen = inhaber ? NAV_GROUPS : STEUERBERATUNG_NAV;
   const seiten: SichtbareSeite[] = [
     {
@@ -236,32 +288,19 @@ export function sichtbareNavSeiten({
   for (const group of gruppen) {
     for (const link of group.links) {
       // Ausgeblendetes gilt nur für die Navigation der Firma, die Steuerberatung hat ihre eigene
-      if (!navLinkSichtbar(link, { gesellschaft, gbr, hatMitarbeiter, ausgeblendet: inhaber ? ausgeblendet : [] })) continue;
+      if (!navLinkSichtbar(link, { gesellschaft, bilanz, gbr, hatMitarbeiter, ausgeblendet: inhaber ? ausgeblendet : [] })) continue;
       seiten.push({ key: link.to, label: link.label, group: group.label, icon: link.icon, to: link.to, hinweis: group.hinweis });
     }
   }
+  // Nach den Menüpunkten: Ohne Eingabe zeigt die Suche nur die ersten
+  for (const { unter, ...unterseite } of UNTERSEITEN) {
+    const menuepunkt = seiten.find((s) => s.to === unter);
+    if (menuepunkt) seiten.push({ ...unterseite, key: unterseite.to, group: menuepunkt.label, icon: menuepunkt.icon });
+  }
+  for (const seite of eigeneSeiten) {
+    if (inhaber || vomBetreiber(seite)) seiten.push({ key: `seite-${seite.id}`, label: seite.name, group: "Eigene Seiten", ...eigeneSeiteZiel(seite, modus) });
+  }
   if (inhaber) {
-    for (const seite of eigeneSeiten) {
-      if (seite.openInNewTab) {
-        seiten.push({
-          key: `seite-${seite.id}`,
-          label: seite.name,
-          group: "Eigene Seiten",
-          icon: "external",
-          to: seite.url,
-          externalUrl: seite.url,
-        });
-      } else {
-        seiten.push({
-          key: `seite-${seite.id}`,
-          label: seite.name,
-          group: "Eigene Seiten",
-          icon: "embed",
-          to: "/seiten/$id",
-          params: { id: seite.id },
-        });
-      }
-    }
     seiten.push({
       key: "einstellungen",
       label: "Einstellungen",

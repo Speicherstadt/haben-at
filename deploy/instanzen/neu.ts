@@ -5,27 +5,28 @@
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { compose, docker } from "./ausfuehren.ts";
-import { envSchreiben, envSetzen, envWerte } from "./env-datei.ts";
+import { type EnvEintrag, envSchreiben, envSetzen, envWerte, ssoWerte } from "./env-datei.ts";
 import { abbrechen, type Kontext } from "./kontext.ts";
 import { caddyBlock, netzFuer, proxyDir, proxyEintragen, proxyStarten } from "./proxy.ts";
 import { type NeuAngaben, pruefeAngaben, pruefeTrennung } from "./pruefen.ts";
+import { imagesSetzen, neuesteVersion } from "./version.ts";
 import { wartenAufApp } from "./zustand.ts";
 
 function zufall(bytes: number): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(bytes));
 }
 
-const hex = (bytes: number) => Buffer.from(zufall(bytes)).toString("hex");
-const base64 = (bytes: number) => Buffer.from(zufall(bytes)).toString("base64");
+export const hex = (bytes: number) => Buffer.from(zufall(bytes)).toString("hex");
+export const base64 = (bytes: number) => Buffer.from(zufall(bytes)).toString("base64");
 
 /** Rolle des laufenden Servers; Eigentümer und Migrationen bleiben bei haben (docs/installation-konfiguration.md) */
-const APP_ROLLE = "haben_app";
-const CREATEUSER = ["createuser", "-U", "haben", "--login", "--no-superuser", "--no-createdb", "--no-createrole", "--pwprompt", APP_ROLLE];
+export const APP_ROLLE = "haben_app";
+export const CREATEUSER = ["createuser", "-U", "haben", "--login", "--no-superuser", "--no-createdb", "--no-createrole", "--pwprompt", APP_ROLLE];
 
 /** Die .env aus compose.env.example mit eigenen Zufallswerten und Namen dieser Instanz */
 export function envFuer(vorlage: string, a: NeuAngaben): string {
   const projekt = `haben-${a.name}`;
-  const werte: [string, string, boolean?][] = [
+  const werte: EnvEintrag[] = [
     ["COMPOSE_PROJECT_NAME", projekt],
     ["DOMAIN", a.domain],
     // Wie in compose.env.example: openssl rand -hex 24 bzw. -base64 32
@@ -51,14 +52,12 @@ export function envFuer(vorlage: string, a: NeuAngaben): string {
   if (a.sso) {
     werte.push(
       ["OIDC_ONLY", "true"],
-      ["OIDC_ISSUER", a.sso.issuer, true],
-      ["OIDC_CLIENT_ID", a.sso.clientId, true],
-      ["OIDC_CLIENT_SECRET", a.sso.clientSecret, true],
-      ["OIDC_DISPLAY_NAME", a.sso.anzeigename, true],
+      ...ssoWerte(a.sso),
       // Eindeutig je Instanz: Teilen sich Instanzen einen Anmeldedienst, wäre jedes Mitglied einer gemeinsamen
       // Inhaber-Gruppe Inhaber in allen Firmen
       ["OIDC_GROUP_INHABER", `${projekt}-inhaber`],
       ["OIDC_GROUP_STEUERBERATUNG", `${projekt}-steuerberatung`],
+      ["OIDC_GROUP_VERTRIEB", `${projekt}-vertrieb`],
     );
   }
   return werte.reduce((text, [key, wert, woertlich]) => envSetzen(text, key, wert, woertlich), vorlage);
@@ -82,7 +81,7 @@ function appVolumes(a: NeuAngaben): string[] {
 
 export function overrideFuer(a: NeuAngaben): string {
   const zeilen = [
-    `# Angelegt von haben-instanzen.ts: eigener Caddy aus, App im eigenen Netz ${netzFuer(a.name)} zum Proxy als haben-${a.name}:3000`,
+    `# Angelegt von haben-instanzen.ts: feste Version (update hebt sie an), eigener Caddy aus, App im eigenen Netz ${netzFuer(a.name)} zum Proxy als haben-${a.name}:3000`,
     "services:",
     "  caddy:",
     "    profiles: [eigener-proxy]",
@@ -100,14 +99,17 @@ export function overrideFuer(a: NeuAngaben): string {
   return `${zeilen.join("\n")}\n`;
 }
 
-/** Schreibt die drei Dateien der Instanz in ein verstecktes Verzeichnis und benennt es erst am Ende um */
-async function anlegen(k: Kontext, a: NeuAngaben, dir: string): Promise<void> {
+/**
+ * Schreibt die drei Dateien der Instanz in ein verstecktes Verzeichnis und benennt es erst am Ende um. compose.yml
+ * bleibt die Vorlage mit latest; die feste Version steht in compose.override.yml und gilt vor ihr.
+ */
+async function anlegen(k: Kontext, a: NeuAngaben, dir: string, version: string): Promise<void> {
   await mkdir(k.basis, { recursive: true });
   const neu = await mkdtemp(join(k.basis, `.neu-${a.name}-`));
   try {
     await copyFile(join(k.vorlagen, "compose.yml"), join(neu, "compose.yml"));
     await envSchreiben(join(neu, ".env"), envFuer(await readFile(join(k.vorlagen, "compose.env.example"), "utf8"), a));
-    await writeFile(join(neu, "compose.override.yml"), overrideFuer(a));
+    await writeFile(join(neu, "compose.override.yml"), imagesSetzen(overrideFuer(a), version));
     await rename(neu, dir);
   } catch (error) {
     await rm(neu, { recursive: true, force: true });
@@ -151,9 +153,14 @@ function zumErstenStart(a: NeuAngaben, dir: string): string {
   return `mit dem Passwort aus DATABASE_URL in ${dir}/.env für createuser${caddy}:`;
 }
 
-/** Proxy bzw. Netz, Datenbank und App-Rolle; bricht davon etwas ab, stehen die Schritte zum Nachholen in der Meldung */
-async function vorDerApp(k: Kontext, a: NeuAngaben, dir: string): Promise<void> {
+/**
+ * Images, Proxy bzw. Netz, Datenbank und App-Rolle; bricht davon etwas ab, stehen die Schritte zum Nachholen in der
+ * Meldung. `--policy missing`: Ein fester Tag ändert sich nicht, und ein lokal gebautes Image (CI) bleibt.
+ */
+async function vorDerApp(k: Kontext, a: NeuAngaben, dir: string, version: string): Promise<void> {
   try {
+    if ((await compose(k, dir, ["pull", "--policy", "missing"], true)).code !== 0)
+      abbrechen(`Die Images der Version ${version} von ${a.name} ließen sich nicht laden; es ist nichts gestartet.`);
     const netz = netzFuer(a.name);
     if (a.eigenerProxy) {
       if ((await docker(k, ["network", "inspect", netz])).code !== 0 && (await docker(k, ["network", "create", netz])).code !== 0)
@@ -166,8 +173,8 @@ async function vorDerApp(k: Kontext, a: NeuAngaben, dir: string): Promise<void> 
   }
 }
 
-async function starten(k: Kontext, a: NeuAngaben, dir: string): Promise<void> {
-  await vorDerApp(k, a, dir);
+async function starten(k: Kontext, a: NeuAngaben, dir: string, version: string): Promise<void> {
+  await vorDerApp(k, a, dir, version);
   if ((await compose(k, dir, ["up", "-d"], true)).code !== 0)
     abbrechen(`Die Instanz ${a.name} ließ sich nicht starten; siehe: cd ${dir} && docker compose logs`);
   if (!(await wartenAufApp(k, dir))) abbrechen(`Die App von ${a.name} ist nicht gesund geworden; siehe: cd ${dir} && docker compose logs app`);
@@ -177,15 +184,22 @@ async function starten(k: Kontext, a: NeuAngaben, dir: string): Promise<void> {
  * Die Liste für „Firma wechseln“ gleicht nur firmen ab: neu schriebe sie sonst in alle Instanzen und startete jede
  * laufende App neu (#909)
  */
-function zuFirmen(k: Kontext): void {
+export function zuFirmen(k: Kontext): void {
   k.aus("Für „Firma wechseln“ zwischen den Instanzen danach: bun deploy/instanzen/haben-instanzen.ts firmen [<name> …]");
+}
+
+/** Der zuletzt gemeldete Einrichtungscode aus dem Log der App */
+export function einrichtungscode(log: string): string | null {
+  const zeile = log.split("\n").findLast((z) => z.includes("Einrichtungscode"));
+  return zeile?.match(/Einrichtungscode für .*?\/setup: ([A-Za-z0-9-]+)\s*$/)?.[1] ?? null;
 }
 
 export async function neu(k: Kontext, a: NeuAngaben): Promise<void> {
   pruefeAngaben(a);
   await pruefeTrennung(k, a.name, a.domain);
   const dir = join(k.basis, a.name);
-  await anlegen(k, a, dir);
+  const version = a.version ?? (await neuesteVersion(k));
+  await anlegen(k, a, dir, version);
   k.aus(`Angelegt: ${dir}`);
   k.aus(`ENCRYPTION_KEY und RESTIC_PASSWORD aus ${dir}/.env zusätzlich an einem zweiten Ort sichern (Passwortmanager).`);
 
@@ -204,26 +218,34 @@ export async function neu(k: Kontext, a: NeuAngaben): Promise<void> {
     k.aus("(vollständiges Beispiel für Authelia: docs/installation-sso.md, „Authelia konfigurieren“).");
   }
 
+  const fertig = (einrichtungscode: string | null) => {
+    zuFirmen(k);
+    k.json?.({ name: a.name, domain: a.domain, verzeichnis: dir, version, gestartet: a.starten, einrichtungscode });
+  };
+
   if (!a.starten) {
     k.aus(`Nicht gestartet (--nicht-starten). Der erste Start, ${zumErstenStart(a, dir)}`);
     for (const zeile of ersterStart(k, a, dir)) k.aus(zeile);
     if (!a.sso) k.aus("Den Einrichtungscode zeigt danach: docker compose logs app");
-    zuFirmen(k);
-    return;
+    return fertig(null);
   }
-  await starten(k, a, dir);
+  await starten(k, a, dir, version);
   k.aus("");
   if (a.sso) {
     k.aus(`Fertig. Einrichten: https://${a.domain}/setup, angemeldet als Mitglied von haben-${a.name}-inhaber.`);
-    zuFirmen(k);
-    return;
+    return fertig(null);
   }
   const logs = await compose(k, dir, ["logs", "app"]);
+  if (k.json && logs.code !== 0) {
+    fertig(null);
+    abbrechen(`${a.name}: Die App läuft, aber der Einrichtungscode ließ sich nicht abfragen. Prüfe in ${dir} die Ausgabe von docker compose logs app.`);
+  }
   const code = logs.stdout
     .split("\n")
     .filter((z) => z.includes("Einrichtungscode"))
     .at(-1);
-  if (code) k.aus(code.replace(/^[^|]*\| /, ""));
+  if (code && !k.json) k.aus(code.replace(/^[^|]*\| /, ""));
   k.aus(`Fertig. Einrichten: https://${a.domain}/setup mit dem Einrichtungscode.`);
-  zuFirmen(k);
+  // Den Code nur an den Aufrufer geben, nie ins Log der Steuerzentrale (stderr).
+  fertig(einrichtungscode(logs.stdout));
 }

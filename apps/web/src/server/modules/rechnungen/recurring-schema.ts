@@ -1,7 +1,11 @@
+import { BELEG_POSITIONEN_MAX } from "../../../lib/belegpositionsgrenze.ts";
 import { INVOICE_RECURRENCE_PATTERN, isRecurringCalendarDate, PAYMENT_METHODS, PRICE_MODES, SERVICE_PERIOD_KEYS, TAX_TREATMENT_KEYS } from "@haben/core";
 import { z } from "zod";
-import { draftLineSchema } from "./draft-line.ts";
+import { draftLineSchema, invoiceDraftLineSchema } from "./draft-line.ts";
 import { outgoingTaxDetailsSchema } from "./tax-details.ts";
+
+const recurringLines = <Line extends z.ZodType>(line: Line) => z.array(line).min(1, "Mindestens eine Position").max(BELEG_POSITIONEN_MAX);
+const recurringLineSchema = draftLineSchema.extend(invoiceDraftLineSchema.pick({ kost1Id: true, kost2Id: true }).shape);
 
 const isoDate = z.iso.date().refine(isRecurringCalendarDate, "Wähle ein Datum mit einem Jahr von 0001 bis 9999.");
 
@@ -27,24 +31,34 @@ export const recurringInputSchema = z.object({
   taxDetails: outgoingTaxDetailsSchema,
   /** Einzelpreise netto oder brutto inkl. USt */
   priceMode: z.enum(PRICE_MODES).default("netto"),
-  lines: z.array(draftLineSchema).min(1, "Mindestens eine Position").max(200),
+  lines: recurringLines(recurringLineSchema),
   /** Abstand als Dauer nach ISO 8601, etwa P1W oder P3M (#1691) */
   recurrence: recurringIntervalSchema,
   nextDate: isoDate,
   endDate: isoDate.nullable(),
-  servicePeriod: z.enum(SERVICE_PERIOD_KEYS),
+  servicePeriod: z
+    .enum(SERVICE_PERIOD_KEYS)
+    .describe(
+      "Leistungszeitraum der erzeugten Rechnung in ganzen Monaten, bei Wochen in Tagen: laufend = ab dem Rechnungsmonat; folgend = ab dem Monat danach (bei Wochen ab dem nächsten Termin); vorher = die Monate davor; bis = bis einschließlich Rechnungsmonat; keiner = ohne",
+    ),
   mode: z.enum(["entwurf", "festschreiben"]),
   /** Nur mit festschreiben wirksam */
   sendByMail: z.boolean().default(false),
   /** Überweisung oder Lastschrift (#445); fehlt = Überweisung */
   paymentMethod: z.enum(PAYMENT_METHODS).default("ueberweisung"),
+  /** Markenprofil der Rechnungen (#245); null = das des Kunden, sonst das Standardprofil. Die REST-API setzt es nicht */
+  letterheadProfileId: z.uuid().nullable().default(null),
+  /** Ansprechpartner des Kunden auf den Rechnungen (#3465); null = keiner. Die REST-API setzt ihn nicht */
+  contactPersonId: z.uuid().nullable().default(null),
 });
 
 export type RecurringInput = z.input<typeof recurringInputSchema>;
 
 export const recurringPatchSchema = recurringInputSchema
-  .omit({ active: true, mode: true, sendByMail: true, groupedNumbering: true })
+  .omit({ active: true, mode: true, sendByMail: true, groupedNumbering: true, letterheadProfileId: true, contactPersonId: true })
   .extend({
+    // Wie bisher: die REST-API hat keine Kostenzuordnungen an Positionen.
+    lines: recurringLines(draftLineSchema),
     intro: recurringInputSchema.shape.intro.removeDefault(),
     propertyRetention: recurringInputSchema.shape.propertyRetention.removeDefault(),
     taxDetails: recurringInputSchema.shape.taxDetails.removeDefault(),

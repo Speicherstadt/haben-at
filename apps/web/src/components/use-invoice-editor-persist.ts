@@ -4,16 +4,17 @@ import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import type { FormEvent } from "react";
 import { downloadFrom } from "../lib/download.ts";
-import type { UmsatzgrenzeBestaetigung } from "../lib/kleinunternehmer.ts";
-import { finalizeInvoiceDraft, removeInvoiceDraft, saveInvoiceDraft } from "../server/functions/invoices.ts";
+import type { FestschreibBestaetigung } from "../lib/festschreib-bestaetigung.ts";
+import { finalizeInvoiceDraft } from "../server/functions/invoice-finalize.ts";
+import { removeInvoiceDraft, saveInvoiceDraft } from "../server/functions/invoices.ts";
 import { finalizeQuoteDraft, removeQuoteDraft, saveQuoteDraft } from "../server/functions/quotes.ts";
-import type { DraftInput } from "../server/modules/rechnungen/index.ts";
+import type { DraftInput, GezeigterAbzug } from "../server/modules/rechnungen/index.ts";
 import type { InvoiceEditorFigures } from "./use-invoice-editor-figures.ts";
 
 // Speichern, Festschreiben, Entwurf als PDF, Kopieren und Löschen
 
 export function useInvoiceEditorPersist(editor: InvoiceEditorFigures) {
-  const { dirty, id, initialId, kind, pruefe, quote, reload, run, setDirty, setNotice, variant } = editor;
+  const { anhangLaeuft, dirty, id, initialId, kind, pruefe, quote, reload, run, setDirty, setNotice, shownVersion, variant } = editor;
   const navigate = useNavigate();
   const save = useServerFn(saveInvoiceDraft);
   const remove = useServerFn(removeInvoiceDraft);
@@ -22,8 +23,18 @@ export function useInvoiceEditorPersist(editor: InvoiceEditorFigures) {
 
   const draft = () => draftInput(editor);
 
-  async function persist(): Promise<string> {
-    const result = quote ? await saveQuote({ data: { id, draft: quoteDraftInput(editor) } }) : await save({ data: { id, draft: draft() } });
+  /**
+   * `basis` nur direkt vor dem Festschreiben: Hat ein anderer Tab den Entwurf geändert, überschreibt es ihn nicht
+   * (draft-version.ts). `gezeigt` auch vor der Entwurfs-PDF: Hat er einen gewählten Abschlag berichtigt, zieht es keinen
+   * Betrag ab, den das Formular nicht zeigt (#3861)
+   */
+  async function persist(basis?: string, gezeigt?: GezeigterAbzug[]): Promise<string> {
+    // Ein Anhang, der noch hochlädt, führt den Stand nur weiter, wenn ihn dazwischen kein Speichern ändert
+    await anhangLaeuft.current;
+    const result = quote
+      ? await saveQuote({ data: { id, draft: quoteDraftInput(editor), basis } })
+      : await save({ data: { id, draft: draft(), basis, gezeigt } });
+    shownVersion.current = result.version;
     setDirty(false);
     return result.id;
   }
@@ -55,7 +66,7 @@ export function useInvoiceEditorPersist(editor: InvoiceEditorFigures) {
     if (!pruefe()) return;
     void run(async () => {
       const saving = dirty || id === null;
-      const savedId = saving ? await persist() : id;
+      const savedId = saving ? await persist(undefined, gezeigterAbzug(editor)) : id;
       await downloadFrom(`/api/entwurf/${quote ? "angebot" : "rechnung"}/${savedId}?download`, quote ? "Angebot-Entwurf.pdf" : "Rechnung-Entwurf.pdf");
       if (initialId === null) {
         await openSaved(savedId);
@@ -81,9 +92,33 @@ export function useInvoiceEditorPersist(editor: InvoiceEditorFigures) {
   return { deleteNow, draft, finalizeNow, finalizeSaved, onDraftPdf, onFinalize, onSave, copySource, prepareCopy };
 }
 
-/** Festschreiben, bei Rechnungen mit der Rückfrage zur Kleinunternehmergrenze */
-function useInvoiceEditorFinalize(editor: InvoiceEditorFigures, persist: () => Promise<string>, openSaved: (savedId: string) => Promise<void>) {
-  const { dirty, id, initialId, pruefe, quote, reload, run, setConfirming, setNeuerEntwurf, setUmsatzwarnung } = editor;
+const gezeigterAbzug = (editor: InvoiceEditorFigures): GezeigterAbzug[] => editor.deducted.flatMap((a) => a.rates);
+
+/**
+ * Festschreiben, bei Rechnungen mit den Rückfragen zur Kleinunternehmergrenze und zu 0 % auf „Regulär“. Festgeschrieben wird nur der Stand, den das
+ * Formular zeigt; hat ihn inzwischen ein anderer Tab geändert, lehnt der Server ab (draft-version.ts)
+ */
+function useInvoiceEditorFinalize(
+  editor: InvoiceEditorFigures,
+  persist: (basis?: string, gezeigt?: GezeigterAbzug[]) => Promise<string>,
+  openSaved: (savedId: string) => Promise<void>,
+) {
+  const {
+    anhangLaeuft,
+    dirty,
+    id,
+    initialId,
+    pruefe,
+    quote,
+    reload,
+    run,
+    setConfirming,
+    setNeuerEntwurf,
+    setNotice,
+    setNullsatzfrage,
+    setUmsatzwarnung,
+    shownVersion,
+  } = editor;
   const finalize = useServerFn(finalizeInvoiceDraft);
   const finalizeQuote = useServerFn(finalizeQuoteDraft);
 
@@ -93,22 +128,36 @@ function useInvoiceEditorFinalize(editor: InvoiceEditorFigures, persist: () => P
 
   const finalizeNow = () => {
     void run(async () => {
-      const savedId = dirty || id === null ? await persist() : id;
+      // Ein Anhang, der noch hochlädt, führt den Stand erst mit seiner Antwort weiter; scheitert er, fehlte er dem Beleg
+      if ((await anhangLaeuft.current) === false) {
+        setNotice({ tone: "danger", text: "Noch nicht festgeschrieben: Eine Änderung an den Anhängen hat nicht geklappt. Prüfe die Anhänge." });
+        return;
+      }
+      const basis = id === null ? undefined : (shownVersion.current ?? undefined);
+      const savedId = dirty || id === null || basis === undefined ? await persist(basis, gezeigterAbzug(editor)) : id;
+      // Der Stand des bestätigten Dialogs, auch für die Rückfrage zur Umsatzgrenze; ein Anhang danach ändert ihn nicht mehr
+      const version = shownVersion.current!;
       if (quote) {
-        await finalizeQuote({ data: savedId });
+        // Scheitert das Festschreiben, legt der nächste Versuch keinen zweiten Entwurf an
+        if (initialId === null) setNeuerEntwurf(savedId);
+        await finalizeQuote({ data: { id: savedId, version } });
         if (initialId === null) await openSaved(savedId);
         else await reload();
         return;
       }
       if (initialId === null) setNeuerEntwurf(savedId);
-      await finalizeSaved(savedId);
+      await finalizeSaved(savedId, version);
     });
   };
 
-  async function finalizeSaved(savedId: string, bestaetigt?: UmsatzgrenzeBestaetigung) {
-    const result = await finalize({ data: { id: savedId, bestaetigt } });
+  async function finalizeSaved(savedId: string, version: string, bestaetigt?: FestschreibBestaetigung) {
+    const result = await finalize({ data: { id: savedId, version, bestaetigt } });
     if (result.status === "umsatzgrenze") {
-      setUmsatzwarnung(result);
+      setUmsatzwarnung({ ...result, version });
+      return;
+    }
+    if (result.status === "nullsatz") {
+      setNullsatzfrage({ id: result.id, netto: result.netto, version });
       return;
     }
     if (initialId === null) await openSaved(result.id);
@@ -146,6 +195,7 @@ export function draftInput(editor: InvoiceEditorFigures): DraftInput {
     contactPersonId: contactPersonId || null,
     // Bei Lastschrift gilt der Standard, auf ihn lautet das Gläubigerkonto (draftSeller)
     bankverbindungId: lastschrift ? null : bankverbindungId || null,
+    letterheadProfileId: editor.letterheadProfileId || null,
     issueDate,
     serviceFrom: serviceFrom || null,
     serviceTo: serviceTo || null,
@@ -155,6 +205,7 @@ export function draftInput(editor: InvoiceEditorFigures): DraftInput {
     intro,
     note,
     propertyRetention: !quote && propertyRetention,
+    ...(!quote ? editor.kostenvorgabe : {}),
     groupedNumbering,
     attachmentsInEInvoice: !quote && attachmentsInEInvoice,
     ...references,
@@ -173,6 +224,7 @@ export function draftInput(editor: InvoiceEditorFigures): DraftInput {
     exchangeRateDate: foreign && exchangeRate.trim() && exchangeRateDate ? exchangeRateDate : null,
     discount,
     paymentMethod: kind === "rechnung" ? paymentMethod : "ueberweisung",
+    ...(kind === "rechnung" ? { factoring: paymentMethod === "ueberweisung" ? editor.factoring : null } : {}),
     sepaMandateId: lastschrift ? mandateId || null : null,
     paidVia: alreadyPaid ? paidVia : null,
     paidOn: alreadyPaid ? paidOn || null : null,
@@ -192,13 +244,16 @@ export function quoteDraftInput(editor: InvoiceEditorFigures) {
     exchangeRateDate: _rateDate,
     quoteId: _quote,
     paymentMethod: _method,
+    factoring: _factoring,
     sepaMandateId: _mandate,
     paidVia: _paidVia,
     paidOn: _paidOn,
     propertyRetention: _propertyRetention,
+    defaultKost1Id: _kost1,
+    defaultKost2Id: _kost2,
     ...common
   } = draftInput(editor);
-  const quoteLines = keepLayout(parsed, (l) => l.valid).map(({ valid: _valid, discountError: _error, ...line }) => line);
+  const quoteLines = keepLayout(parsed, (l) => l.valid).map(({ valid: _valid, discountError: _error, kost1Id: _kost1, kost2Id: _kost2, ...line }) => line);
   // Aus jeder Zeile des Plans entsteht eine Abschlagsrechnung; eine Anzahlung mit deutscher Umsatzsteuer gibt es in
   // Fremdwährung nicht (#516). Ohne deutsche Steuer bleibt der Plan.
   const germanVat =

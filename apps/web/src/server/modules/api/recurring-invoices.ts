@@ -1,4 +1,4 @@
-import { invoiceRecurrenceDueDate, invoiceRecurrenceSchedule } from "@haben/core";
+import { invoiceRecurrenceDueDate, invoiceRecurrenceSchedule, mitFestemSatz, zahlungsVorgabe } from "@haben/core";
 import { z } from "zod";
 import {
   createRecurring,
@@ -10,19 +10,27 @@ import {
   recurringPatchSchema,
   type RecurringInvoice,
 } from "../rechnungen/index.ts";
-import { loadCompany } from "../stammdaten/index.ts";
+import { getContact, loadCompany } from "../stammdaten/index.ts";
 import { fail, noContent, notFound, ok, validate, type ApiRequest, type ApiResult } from "./http.ts";
+import { kundenSteuer } from "./kontakt-steuer.ts";
 import type { ApiRoute } from "./routes.ts";
-import { invoiceSchema, isoDate, page, pageQuery, requestSchemas, responseSchemas, timestamp } from "./schemas.ts";
+import { invoiceSchema, isoDate, lineSchema, page, pageQuery, requestSchemas, responseSchemas, timestamp } from "./schemas.ts";
 
 const recurringCreateSchema = recurringInputSchema
-  // Gegliederte Nummern (#2259) setzt nur die Oberfläche
-  .omit({ active: true, mode: true, sendByMail: true, groupedNumbering: true })
+  // Gegliederte Nummern (#2259), Markenprofil (#245) und Ansprechpartner (#3465) setzt nur die Oberfläche
+  .omit({ active: true, mode: true, sendByMail: true, groupedNumbering: true, letterheadProfileId: true, contactPersonId: true })
   .extend({
+    lines: recurringPatchSchema.shape.lines.unwrap(),
     format: recurringInputSchema.shape.format.optional(),
-    paymentTermDays: recurringInputSchema.shape.paymentTermDays.optional(),
+    paymentTermDays: recurringInputSchema.shape.paymentTermDays
+      .optional()
+      .describe("Zahlungsziel in Tagen; ohne Angabe das des Kunden (paymentTermDays am Kontakt), sonst aus den Firmendaten"),
     note: recurringInputSchema.shape.note.default(""),
-    taxTreatment: recurringInputSchema.shape.taxTreatment.optional(),
+    taxTreatment: recurringInputSchema.shape.taxTreatment
+      .optional()
+      .describe(
+        "Umsatzsteuer der Vorlage; ohne Angabe die des Kunden (taxTreatment am Kontakt, dann mit festem Satz für alle Positionen), sonst aus den Firmendaten",
+      ),
     exemptionReason: recurringInputSchema.shape.exemptionReason.default(""),
     endDate: recurringInputSchema.shape.endDate.default(null),
     servicePeriod: recurringInputSchema.shape.servicePeriod.default("laufend"),
@@ -40,7 +48,7 @@ const NOT_FOUND = "Vorlage nicht gefunden.";
 const RECURRING_STATUS = ["aktiv", "pausiert", "beendet"] as const;
 type RecurringStatus = (typeof RECURRING_STATUS)[number];
 
-const recurringLineSchema = invoiceSchema.shape.lines.element.omit({ position: true, net: true });
+const recurringLineSchema = lineSchema.omit({ position: true, net: true });
 
 const recurringInvoiceSchema = z
   .object({
@@ -123,6 +131,7 @@ function recurringOut(recurring: RecurringInvoice, customer: string, baseUrl: st
       taxRate: line.taxRate,
       arbeitskosten: line.arbeitskosten ?? false,
       heading: line.heading ?? "",
+      textAfter: line.textAfter ?? "",
       subtotalAfter: line.subtotalAfter ?? false,
       hidePrice: line.hidePrice ?? false,
     })),
@@ -159,11 +168,19 @@ async function createRecurringInvoiceHandler(request: ApiRequest): Promise<ApiRe
 
   const { data } = parsed;
   const company = await loadCompany();
+  const contact = data.contactId ? (await getContact(data.contactId))?.contact : undefined;
+  // Umsatzsteuer des Kunden (#2512): Eigene Angaben zu Vorschrift und Hinweis gehen vor
+  const steuer = await kundenSteuer(contact, request.body);
   const { id } = await createRecurring(request.actor, {
     ...data,
+    ...(steuer && {
+      taxDetails: data.taxDetails ?? steuer.taxDetails,
+      exemptionReason: data.exemptionReason || steuer.exemptionReason,
+      lines: mitFestemSatz(data.lines, steuer.taxTreatment),
+    }),
     format: data.format ?? company.defaultFormat,
-    taxTreatment: data.taxTreatment ?? (company.kleinunternehmer ? "kleinunternehmer" : "regulaer"),
-    paymentTermDays: data.paymentTermDays ?? company.paymentTermDays,
+    taxTreatment: data.taxTreatment ?? steuer?.taxTreatment ?? (company.kleinunternehmer ? "kleinunternehmer" : "regulaer"),
+    paymentTermDays: zahlungsVorgabe(company, contact, data.paymentTermDays).paymentTermDays,
     active: false,
     mode: "entwurf",
     sendByMail: false,
@@ -201,7 +218,8 @@ export const RECURRING_INVOICE_ROUTES: ApiRoute[] = [
     scope: "rechnungen:lesen",
     tag: "Rechnungen",
     summary: "Vorlagen für wiederkehrende Rechnungen auflisten",
-    description: "Aktive zuerst, dann nach dem nächsten Termin. Welche Rechnungen aus einer Vorlage entstanden, zeigt GET /rechnungen?recurringId=…",
+    description:
+      "Aktive zuerst, dann nach dem nächsten Termin, bei gleichem Termin nach dem Namen der Vorlage. Welche Rechnungen aus einer Vorlage entstanden, zeigt GET /rechnungen?recurringId=…",
     query: recurringQuerySchema,
     responses: { 200: { schema: "RecurringInvoiceList", description: "Eine Seite Vorlagen" } },
     handler: listRecurringInvoicesHandler,
@@ -234,10 +252,13 @@ export const RECURRING_INVOICE_ROUTES: ApiRoute[] = [
     tag: "Rechnungen",
     summary: "Pausierte Vorlage für wiederkehrende Rechnungen ändern",
     description:
-      "Ändert die angegebenen Felder. lines ersetzt alle Positionen. Je nach Steuerbehandlung leitet Haben Preisart und Befreiungshinweis ab. Aktivierung, Ablaufmodus und E-Mail-Versand bleiben unverändert.",
+      "Ändert die angegebenen Felder. lines ersetzt alle Positionen einer Vorlage ohne Kostenstellenzuordnung. Je nach Steuerbehandlung leitet Haben Preisart und Befreiungshinweis ab. Aktivierung, Ablaufmodus und E-Mail-Versand bleiben unverändert, der Ansprechpartner nur beim selben Kunden: Ein anderer contactId entfernt ihn.",
     requestBody: "RecurringInvoicePatch",
     responses: { 200: { schema: "RecurringInvoiceUpdated", description: "Vorlage geändert; url führt zur Vorlage in Haben" } },
-    errors: { 409: "Die Vorlage ist aktiv", 422: "Das Enddatum liegt vor dem nächsten Termin oder ein berechnetes Datum außerhalb des Kalenders" },
+    errors: {
+      409: "Die Vorlage ist aktiv",
+      422: "Das Enddatum liegt vor dem nächsten Termin, ein Datum liegt außerhalb des Kalenders oder Positionen mit Kostenstellen würden ersetzt",
+    },
     handler: updateRecurringInvoiceHandler,
   },
   {

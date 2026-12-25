@@ -1,5 +1,6 @@
+import type { OutgoingTaxDetails } from "@haben/core";
 import { texts, type Language } from "./i18n.ts";
-import { deliveryAddressData, recipientLines, senderLine } from "./anschrift.ts";
+import { authorData, deliveryAddressData, recipientLines, senderData, senderLine } from "./anschrift.ts";
 import {
   asDraft,
   belegText,
@@ -12,7 +13,7 @@ import {
   showsGrossPrices,
   templateLabels,
 } from "./pdf.ts";
-import { headingField, lineNumbers } from "./positionen.ts";
+import { headingField, lineNumbers, textAfterFields } from "./positionen.ts";
 import { pricedOrderPdfData, quoteDetails, type PricedOrderDocument, type QuoteDocument } from "./quote.ts";
 import { type MetaZeile, referenceMeta } from "./format.ts";
 import type { Buyer, DeliveryAddress, InvoiceDocumentLine, Letterhead, OrderReferences, Seller } from "./types.ts";
@@ -30,6 +31,7 @@ export function confirmationPdfData(doc: QuoteDocument, date: string) {
 /** Festgeschriebene Auftragsbestätigung (#1572) mit eigener Nummer; der Angebotsbezug nur, wenn sie aus einem Angebot stammt */
 export interface NumberedConfirmationDocument extends PricedOrderDocument {
   quoteReference?: { number: string; issueDate: string };
+  taxDetails?: OutgoingTaxDetails;
 }
 
 export function numberedConfirmationPdfData(doc: NumberedConfirmationDocument) {
@@ -76,7 +78,7 @@ export interface DeliveryNoteDocument extends Letterhead {
   seller: Seller;
   buyer: Buyer;
   /** heading: Überschrift wie auf Rechnung und Angebot; Zwischensummen gibt es ohne Preise nicht (#2084) */
-  lines: Pick<InvoiceDocumentLine, "position" | "itemNumber" | "description" | "detail" | "quantity" | "unit" | "heading" | "subtotalAfter">[];
+  lines: Pick<InvoiceDocumentLine, "position" | "itemNumber" | "description" | "detail" | "quantity" | "unit" | "heading" | "textAfter" | "subtotalAfter">[];
   /** Nummern wie auf Angebot bzw. Rechnung (#2259); fehlt = durchgehend */
   groupedNumbering?: boolean;
   note?: string;
@@ -116,16 +118,17 @@ export function deliveryNotePdfData(doc: DeliveryNoteDocument) {
   ];
   if (showsCustomerNumber(doc)) meta.push({ label: t.customerNumber, value: buyer.kundennummer! });
   meta.push(...referenceMeta(doc.references, t));
-  const delivery = deliveryAddressData(doc.deliveryAddress, t);
+  const delivery = deliveryAddressData(doc.deliveryAddress, seller.land, t);
   meta.push(...delivery.meta);
   return {
     docTitle: [t.deliveryNote, doc.number ?? doc.reference?.number].filter(Boolean).join(" "),
-    author: seller.name,
+    ...authorData(seller),
     title: t.deliveryNote,
     labels: templateLabels(t),
     reference: null,
     senderLine: senderLine(seller),
-    recipient: recipientLines(buyer, t),
+    sender: senderData(seller),
+    recipient: recipientLines(buyer, seller.land, t),
     deliveryAddress: delivery.deliveryAddress,
     meta,
     noPrices: true,
@@ -141,6 +144,7 @@ export function deliveryNotePdfData(doc: DeliveryNoteDocument) {
       unitPrice: "",
       rate: "",
       net: "",
+      ...textAfterFields(line),
     })),
     totals: null,
     payment: null,

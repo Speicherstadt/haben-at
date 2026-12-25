@@ -1,11 +1,14 @@
-import { formatEuro } from "@haben/core";
+import { formatEuro, type VatPeriod } from "@haben/core";
+import { Link } from "@tanstack/react-router";
 import { KzFehler, kzFeld, kzOffen } from "./-zeitraum-feldfehler.tsx";
 import { type PageData, SourcesTable, SourcesToggle } from "./-zeitraum-quellen.tsx";
+import { KZ_TEXT } from "./-kennzahl-texte.ts";
 import { kennzahlZeilen, type Ustva } from "./-zeitraum-zeilen.ts";
 
 export type FieldKey =
   | "kz81"
   | "kz86"
+  | "kz87"
   | "kz21"
   | "kz45"
   | "kz60"
@@ -23,7 +26,8 @@ export type FieldKey =
   | "kz89"
   | "kz93"
   | "kz61"
-  | "kz62";
+  | "kz62"
+  | "kz64";
 
 /** Was jede Zeile der Tabelle zum Eintragen und zum Aufklappen der Buchungen braucht */
 type KzEingabe = {
@@ -144,7 +148,7 @@ function BezugsZeilen({ data, zeilen, shown, eingabe }: TeilProps) {
       <div className="kz-row">
         <div className="kz-num">66</div>
         <div className="kz-label">
-          <label htmlFor="kz-66">Vorsteuer aus Rechnungen anderer Unternehmer</label>
+          <label htmlFor="kz-66">{KZ_TEXT["66"]}</label>
           {!locked && (
             <SourcesToggle
               kind="inputTax"
@@ -236,7 +240,7 @@ function WeitereZeilen({ zeilen, shown, computed, eingabe }: TeilProps) {
         <div className="kz-row">
           <div className="kz-num">67</div>
           <div className="kz-label">
-            <label htmlFor="kz-67">Vorsteuer aus Leistungen nach § 13b UStG</label>
+            <label htmlFor="kz-67">{KZ_TEXT["67"]}</label>
           </div>
           <div />
           {editable ? (
@@ -259,7 +263,7 @@ function WeitereZeilen({ zeilen, shown, computed, eingabe }: TeilProps) {
         <div className="kz-row">
           <div className="kz-num">61</div>
           <div className="kz-label">
-            <label htmlFor="kz-61">Vorsteuer aus dem innergemeinschaftlichen Erwerb von Gegenständen</label>
+            <label htmlFor="kz-61">{KZ_TEXT["61"]}</label>
           </div>
           <div />
           {editable ? (
@@ -282,7 +286,7 @@ function WeitereZeilen({ zeilen, shown, computed, eingabe }: TeilProps) {
         <div className="kz-row">
           <div className="kz-num">62</div>
           <div className="kz-label">
-            <label htmlFor="kz-62">Entstandene Einfuhrumsatzsteuer (§ 15 Abs. 1 Satz 1 Nr. 2 UStG)</label>
+            <label htmlFor="kz-62">{KZ_TEXT["62"]}</label>
           </div>
           <div />
           {editable ? (
@@ -299,6 +303,37 @@ function WeitereZeilen({ zeilen, shown, computed, eingabe }: TeilProps) {
             </output>
           )}
           <KzFehler eingabe={eingabe} field="kz62" id="kz-62" />
+        </div>
+      )}
+      {/* § 15a rechnet Haben nicht (#1810): von Hand immer eintragbar, sonst nur mit Wert (#3144) */}
+      {(editable || shown.kz64 !== 0) && (
+        <div className="kz-row">
+          <div className="kz-num">64</div>
+          <div className="kz-label">
+            <label htmlFor="kz-64">Berichtigung des Vorsteuerabzugs (§ 15a UStG)</label>
+            {editable && (
+              // Kurz: Am Handy darf die Zeile höchstens dreimal so hoch sein wie am Desktop (barrierefreiheit.spec.ts)
+              <span id="kz-64-hinweis" className="small muted">
+                zurückzuzahlen mit Minus; erst nach dem Buchen eintragen: von Hand rechnet Haben die übrigen Kennzahlen nicht mit
+              </span>
+            )}
+          </div>
+          <div />
+          {editable ? (
+            // Kein inputMode="decimal": Dessen Tastatur hat auf dem iPhone kein Minus, und zurückzuzahlen steht mit Minus
+            <input
+              id="kz-64"
+              inputMode="text"
+              value={values.kz64}
+              onChange={(event) => update("kz64", event.target.value)}
+              {...kzFeld(eingabe, "kz64", "kz-64", "kz-64-hinweis")}
+            />
+          ) : (
+            <output id="kz-64" className="kz-amount">
+              {formatEuro(shown.kz64)}
+            </output>
+          )}
+          <KzFehler eingabe={eingabe} field="kz64" id="kz-64" />
         </div>
       )}
       {(shown.kz39 !== 0 || computed.kz39 !== 0 || kzOffen(eingabe, "kz39")) && (
@@ -325,5 +360,39 @@ function WeitereZeilen({ zeilen, shown, computed, eingabe }: TeilProps) {
         </div>
       )}
     </>
+  );
+}
+
+/** Bei mehreren Betrieben der Weg zu Umsatzsteuer, Vorsteuer und Zahllast je Betrieb (#484) */
+function JeBetriebLink({ period }: { period: VatPeriod }) {
+  return (
+    <Link to="/auswertungen" search={{ jahr: period.year, betriebe: "ja", betriebeAnsicht: "umsatzsteuer", ustZeitraum: period.month }}>
+      Je Betrieb aufschlüsseln
+    </Link>
+  );
+}
+
+/** Unter den Kennzahlen: Wechsel zwischen berechneten und eigenen Werten, bei mehreren Betrieben der Weg je Betrieb */
+export function KennzahlenLinks({
+  data,
+  locked,
+  editable,
+  switchMode,
+}: {
+  data: PageData;
+  locked: boolean;
+  editable: boolean;
+  switchMode: (next: "berechnet" | "manuell") => void;
+}) {
+  if (locked && !data.betriebe) return null;
+  return (
+    <p className="small kz-links">
+      {!locked && (
+        <button type="button" className="link-button" onClick={() => switchMode(editable ? "berechnet" : "manuell")}>
+          {editable ? "Zurück zu den berechneten Werten" : "Werte von Hand ändern (nur in Ausnahmen)"}
+        </button>
+      )}
+      {data.betriebe && <JeBetriebLink period={data.period} />}
+    </p>
   );
 }

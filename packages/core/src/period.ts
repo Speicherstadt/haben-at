@@ -57,6 +57,31 @@ export function periodLabel({ year, month }: VatPeriod): string {
   return month >= 41 ? `${month - 40}. Quartal ${year}` : `${MONTHS[month - 1]} ${year}`;
 }
 
+/**
+ * Mehrere Zeiträume eines Jahres, aufeinanderfolgende zusammengefasst: „März und April 2025“, „Januar bis Juni 2025“,
+ * Läufe mit Komma getrennt. Monate und Quartale bilden getrennte Läufe.
+ */
+export function periodsLabel(periods: readonly VatPeriod[]): string {
+  const laeufe: VatPeriod[][] = [];
+  for (const period of periods) {
+    const lauf = laeufe.at(-1);
+    const vorher = lauf?.at(-1);
+    const folgt = vorher && vorher.year === period.year && vorher.month + 1 === period.month && isQuarter(vorher) === isQuarter(period);
+    if (lauf && folgt) lauf.push(period);
+    else laeufe.push([period]);
+  }
+  return laeufe.map(laufLabel).join(", ");
+}
+
+/** „März 2025“, „März und April 2025“, „Januar bis Juni 2025“, „1. und 2. Quartal 2025“ */
+function laufLabel(lauf: readonly VatPeriod[]): string {
+  const first = lauf[0]!;
+  const last = lauf.at(-1)!;
+  if (lauf.length === 1) return periodLabel(first);
+  const name = (p: VatPeriod) => (isQuarter(p) ? `${p.month - 40}.` : MONTHS[p.month - 1]);
+  return `${name(first)} ${lauf.length === 2 ? "und" : "bis"} ${periodLabel(last)}`;
+}
+
 /** "2026-10", für Quartale "2026-Q4" */
 export function periodKey({ year, month }: VatPeriod): string {
   return month >= 41 ? `${year}-Q${month - 40}` : `${year}-${String(month).padStart(2, "0")}`;
@@ -101,6 +126,9 @@ export function previousMonthKey(date: string): string {
 
 const berlinMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit" });
 const berlinDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
+
+/** Ein Tag JJJJ-MM-TT als TT.MM.JJJJ, ohne Zeitzone (für Meldungen und Texte außerhalb des Browsers) */
+export const datumDeutsch = (iso: string): string => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 
 /** Der Kalendertag in Deutschland als YYYY-MM-DD: Der Server läuft im Container in UTC, dort wäre es bis 1 Uhr (Sommerzeit 2 Uhr) noch der Vortag */
 export function germanDay(now: Date = new Date()): string {

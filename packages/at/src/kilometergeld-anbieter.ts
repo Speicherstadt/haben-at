@@ -20,4 +20,6 @@ export const kilometergeldAT: KilometergeldAnbieter = {
   fahrzeuge: FAHRZEUGE_AT.map((id) => ({ id, label: FAHRZEUG_AT_LABEL[id] })),
   satz: kilometersatz,
   hinweis: HINWEIS,
+  // Ohne Betrag, aus demselben Grund wie HINWEIS
+  kurz: "Amtliches Kilometergeld",
 };

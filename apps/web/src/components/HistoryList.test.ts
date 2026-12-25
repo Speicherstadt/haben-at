@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { type HistoryEntry, HistoryList, factsText, outcomeError, outcomeStatus } from "./HistoryList.tsx";
+import { type HistoryEntry, HistoryList, factsText, outcomeError, outcomeStatus, outcomeTicket } from "./HistoryList.tsx";
 
 const liste = (entries: HistoryEntry[], label?: string) => renderToStaticMarkup(createElement(HistoryList, { entries, label }));
 const text = (html: string) =>
@@ -25,6 +25,22 @@ const erfolg: HistoryEntry = {
   protocolHref: "/api/protokoll/b",
   status: outcomeStatus(true, new Date("2026-12-09T08:40:00+01:00")),
 };
+
+describe("outcomeError", () => {
+  it("lässt den Code weg, wenn keiner von ERiC kam", () => {
+    expect(outcomeError({ ok: false, code: -1, message: "Nicht angekommen: Telefonat" })).toEqual({ message: "Nicht angekommen: Telefonat" });
+  });
+});
+
+describe("outcomeTicket", () => {
+  it("nennt das Transferticket, nach einer Klärung den Nachweis des Eingangs und sonst nichts", () => {
+    expect(outcomeTicket({ ok: true, message: "Übermittelt.", transferTicket: "lx90" })).toBe("Ticket lx90");
+    const nachweis = "Eingang bestätigt: Telefonat mit dem Finanzamt am 23.12.2026";
+    expect(outcomeTicket({ ok: true, message: nachweis, transferTicket: null })).toBe(nachweis);
+    expect(outcomeTicket({ ok: true, message: "Keine Fehler.", transferTicket: null })).toBeNull();
+    expect(outcomeTicket({ ok: false, message: "Nicht angekommen: Telefonat", transferTicket: null })).toBeNull();
+  });
+});
 
 describe("outcomeStatus", () => {
   it("nennt Erfolg ruhig mit „OK“ und den Zeitpunkt als Auskunft", () => {
@@ -65,9 +81,11 @@ describe("HistoryList", () => {
 
   it("stellt das Protokoll ans Ende der Angaben und zeigt bei Erfolg keine Fehlerzeile", () => {
     const html = liste([erfolg]);
-    expect(html).toMatch(/Kz 83 474,75 €, Ticket lx90 <a href="\/api\/protokoll\/b" target="_blank" rel="noreferrer">Protokoll<\/a><\/span>/);
+    expect(html).toMatch(
+      /Kz 83 474,75 €, Ticket lx90 <a href="\/api\/protokoll\/b" target="_blank" rel="noopener noreferrer">Protokoll<span class="visually-hidden"> \(öffnet in neuem Tab\)<\/span><\/a><\/span>/,
+    );
     expect(html).not.toContain("verlauf-fehler");
-    expect(text(html)).toBe("Übermittlung Kz 83 474,75 €, Ticket lx90 Protokoll OK 09.12.2026, 08:40");
+    expect(text(html)).toBe("Übermittlung Kz 83 474,75 €, Ticket lx90 Protokoll (öffnet in neuem Tab) OK 09.12.2026, 08:40");
   });
 
   it("zeigt einen Fehler ohne Code nur mit der Meldung (PDF-Abruf)", () => {

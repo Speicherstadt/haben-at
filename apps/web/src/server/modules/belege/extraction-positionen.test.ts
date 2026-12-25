@@ -2,6 +2,7 @@ import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 import { today } from "../../today.ts";
+import { belegzeilen } from "./extraction-positionen.ts";
 
 /*
  * Erkannte Belegzeilen werden Positionen (#1975): Die KI-Auslesung ist gemockt, geprüft wird der Weg durch
@@ -15,8 +16,32 @@ vi.mock("./extraction.ts", async (importOriginal) => {
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 7, 8, 9]);
 
+describe("Belegzeilen ohne Betrag", () => {
+  const zeile = (beschreibung: string, netto: string) => ({ beschreibung, steuersatz: "19", netto });
+  const lesen = (zeilen: ReturnType<typeof zeile>[], net: number) => {
+    const warnings: string[] = [];
+    const amounts = [{ taxRate: 1900 as const, net, tax: net * 0.19 }];
+    return { zeilen: belegzeilen(zeilen, { betrag: String, vorzeichen: () => 1, amounts, abrechnung: null, warnings }), warnings };
+  };
+
+  it("eine Zeile zu 0,00 € wird keine Position, wie bei der E-Rechnung: Neben anderen Kategorien hielte sie das Buchen an (#3636)", () => {
+    expect(lesen([zeile("Verkaufsprovision", "20.00"), zeile("Anzeigengebühr", "0.00")], 2_000)).toEqual({
+      zeilen: [{ description: "Verkaufsprovision", taxRate: 1900, net: 2_000 }],
+      warnings: [],
+    });
+  });
+
+  it("nur Zeilen zu 0,00 €: Es bleibt bei den Beträgen je Satz, und ein Hinweis nennt den Unterschied zum Beleg", () => {
+    expect(lesen([zeile("Anzeigengebühr", "0.00")], 0)).toEqual({ zeilen: null, warnings: [] });
+    expect(lesen([zeile("Anzeigengebühr", "0.00")], 2_000)).toEqual({
+      zeilen: null,
+      warnings: ["Belegzeilen passen nicht zur Summe bei 19 %: Zeilen 0, Beleg 2000"],
+    });
+  });
+});
+
 describe.skipIf(!testDatabaseUrl)("Belegzeilen werden Positionen (Postgres, #1975)", () => {
-  let documents: typeof import("./documents.ts");
+  let documents: typeof import("./index.ts");
   let positionen: typeof import("./positionen.ts");
   let extraction: typeof import("./extraction.ts");
   let sql: postgres.Sql;
@@ -25,7 +50,7 @@ describe.skipIf(!testDatabaseUrl)("Belegzeilen werden Positionen (Postgres, #197
 
   beforeAll(async () => {
     sql = await setupTestDb();
-    documents = await import("./documents.ts");
+    documents = await import("./index.ts");
     positionen = await import("./positionen.ts");
     extraction = await import("./extraction.ts");
   }, 30_000);
@@ -84,18 +109,19 @@ describe.skipIf(!testDatabaseUrl)("Belegzeilen werden Positionen (Postgres, #197
 
     const zeilen = (await positionen.positionenJeBeleg([id])).get(id) ?? [];
     const entnahmen = zeilen.filter((z) => z.category === "privatentnahme");
-    // Die Steuer 2.280 verteilt nach Netto: 950, 760, 570. Je Zeile 25 % vom Brutto, die Steuer 25 % von ihrer Steuer,
-    // das Netto der Rest: 5.000 + 950 = 5.950 → 1.488 privat, Steuer 237,50 → 238, Netto 1.250;
-    // 4.000 + 760 = 4.760 → 1.190, Steuer 190, Netto 1.000; 3.000 + 570 = 3.570 → 893, Steuer 142,50 → 143, Netto 750.
+    // Die Steuer 2.280 verteilt nach Netto: 950, 760, 570. Der Privatanteil wird je Steuersatz einmal aus der Summe
+    // gerundet (#3035): 25 % von 14.280 Brutto sind 3.570 → nach größtem Rest 1.488 / 1.190 / 892 (Gleichstand bei zwei
+    // halben Cent entscheidet der größere Betrag), 25 % von 2.280 Steuer sind 570 → 238 / 190 / 142, das Netto der Rest:
+    // 1.250, 1.000 und 750. Je Zeile gerundet trüge die dritte Zeile 143 Steuer, zusammen 571 statt der 570 des Satzes.
     expect(entnahmen.map((e) => [e.net, e.tax])).toEqual([
       [1_250, 238],
       [1_000, 190],
-      [750, 143],
+      [750, 142],
     ]);
-    // Der Betrieb trägt den Rest der Steuer: 712 + 570 + 427 = 1.709, zusammen mit den 571 der Entnahmen die 2.280 des Satzes
+    // Der Betrieb trägt den Rest der Steuer: 712 + 570 + 428 = 1.710, zusammen mit den 570 der Entnahmen die 2.280 des Satzes
     const betrieblich = zeilen.filter((z) => z.category !== "privatentnahme");
     expect(betrieblich).toHaveLength(3);
-    expect(betrieblich.map((z) => z.tax)).toEqual([712, 570, 427]);
+    expect(betrieblich.map((z) => z.tax)).toEqual([712, 570, 428]);
     expect(zeilen.reduce((summe, z) => summe + z.net, 0)).toBe(12_000);
     expect(zeilen.reduce((summe, z) => summe + z.tax, 0)).toBe(2_280);
   });
@@ -137,5 +163,25 @@ describe.skipIf(!testDatabaseUrl)("Belegzeilen werden Positionen (Postgres, #197
       [1900, 3000, 570],
     ]);
     expect(documents.bookingIssues(geladen.document, geladen.amounts, today(), geladen.positionen)).toEqual([]);
+  });
+
+  it("ein Abschlagsplan mit zwölf gleichen Raten steht als zwölf Positionen mit der Jahressumme im Beleg (#3386)", async () => {
+    await firma();
+    // Erfundene Beträge: zwölf Raten zu 100,00 € netto (19 %), zusammen 1.200,00 € netto und 1.428,00 € brutto
+    const ki = {
+      ...antwort(),
+      betraege: [{ steuersatz: "19" as const, netto: "1200.00", steuer: "228.00" }],
+      brutto: "1428.00",
+      positionen: Array.from({ length: 12 }, (_, i) => ({ beschreibung: `Abschlag ${i + 1}`, steuersatz: "19" as const, netto: "100.00" })),
+    };
+    vi.mocked(extraction.extractDocument).mockResolvedValueOnce({ extraction: ki, fields: extraction.toFields(ki) });
+    const { id } = await documents.uploadDocument(actor, { bytes: new Uint8Array([...JPEG, 4]), filename: "abschlagsplan.jpg" });
+
+    const geladen = (await documents.getDocument(id))!;
+    expect(geladen.positionen.map((p) => [p.description, p.taxRate, p.net, p.tax])).toEqual(
+      Array.from({ length: 12 }, (_, i) => [`Abschlag ${i + 1}`, 1900, 10_000, 1900]),
+    );
+    expect(geladen.document.gross).toBe(142_800);
+    expect(geladen.document.statedGross).toBe(142_800);
   });
 });

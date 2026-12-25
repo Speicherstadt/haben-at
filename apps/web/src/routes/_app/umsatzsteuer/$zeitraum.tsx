@@ -1,3 +1,4 @@
+import { tabTitel } from "../../../lib/tab-titel.ts";
 import {
   computeUstva,
   formatDecimal,
@@ -23,12 +24,12 @@ import type { Notice } from "../../../lib/use-action.ts";
 import { usePruefungBeimSpeichern } from "./-zeitraum-pruefung.ts";
 import type { Aufklappen } from "../../../components/firma/EinklappAbschnitt.tsx";
 import type { PageData } from "./-zeitraum-quellen.tsx";
-import { type FieldKey, KennzahlenTabelle } from "./-zeitraum-kennzahlen.tsx";
+import { type FieldKey, KennzahlenLinks, KennzahlenTabelle } from "./-zeitraum-kennzahlen.tsx";
 import { AbgabeSpalte, anmeldbar, useVoranmeldungAktionen, ZeitraumAblauf } from "./-zeitraum-abgabe.tsx";
 import { ZeitraumHinweise } from "./-zeitraum-hinweise.tsx";
 import { Field } from "../../../components/Field.tsx";
 import { ZeitraumAuswahl, Zeitraumwahl } from "../../../components/Zeitraumwahl.tsx";
-import { zeitraumSchritt } from "../../../lib/jahre.ts";
+import { IM_KALENDERJAHR, zeitraumSchritt } from "../../../lib/jahre.ts";
 import { useFokusNachSperre } from "../../../lib/use-fokus-nach-sperre.ts";
 
 export const Route = createFileRoute("/_app/umsatzsteuer/$zeitraum")({
@@ -38,7 +39,7 @@ export const Route = createFileRoute("/_app/umsatzsteuer/$zeitraum")({
     return getVatPeriod({ data: period });
   },
   head: ({ loaderData }) => ({
-    meta: [{ title: `Umsatzsteuer ${loaderData ? periodLabel(loaderData.period) : ""} · Haben` }],
+    meta: [{ title: tabTitel(`Umsatzsteuer ${loaderData ? periodLabel(loaderData.period) : ""}`) }],
   }),
   component: VatPeriodPage,
 });
@@ -46,6 +47,7 @@ export const Route = createFileRoute("/_app/umsatzsteuer/$zeitraum")({
 const FIELDS: FieldKey[] = [
   "kz81",
   "kz86",
+  "kz87",
   "kz21",
   "kz39",
   "kz41",
@@ -58,6 +60,7 @@ const FIELDS: FieldKey[] = [
   "kz60",
   "kz61",
   "kz62",
+  "kz64",
   "kz66",
   "kz67",
   "kz84",
@@ -66,7 +69,7 @@ const FIELDS: FieldKey[] = [
   "kz93",
 ];
 
-type Figures = Pick<Record<FieldKey, number>, "kz81" | "kz86" | "kz66"> & Partial<Record<FieldKey, number>>;
+type Figures = Pick<Record<FieldKey, number>, "kz81" | "kz86" | "kz66"> & Partial<Record<FieldKey, number | null>>;
 
 /**
  * Kennzahlen für den Vergleich mit einer gesendeten Anmeldung: ohne Kz 50 wie der Abgleich in gesendet-pruefen.ts (#1267).
@@ -74,7 +77,7 @@ type Figures = Pick<Record<FieldKey, number>, "kz81" | "kz86" | "kz66"> & Partia
  */
 const GESENDET_VERGLEICHEN = FIELDS.filter((field) => field !== "kz50");
 
-/** Gleiche Kennzahlen? Fehlende Kz 21/45/48 (ältere Anmeldungen) zählen als 0 */
+/** Gleiche Kennzahlen? Fehlende Kz 21/45/48 und leere Kz 64 und 87 (ältere Anmeldungen) zählen als 0 */
 function sameFigures(a: Figures, b: Figures, fields: readonly FieldKey[] = FIELDS): boolean {
   return fields.every((field) => (a[field] ?? 0) === (b[field] ?? 0));
 }
@@ -104,8 +107,8 @@ function describe(figures: Record<FieldKey, number>): string {
 function ZeitraumImKopf({ period, periods }: { period: VatPeriod; periods: VatPeriod[] }) {
   const navigate = useNavigate();
   const zeitraum = { jahr: period.year, code: period.month };
-  const zurueck = zeitraumSchritt(zeitraum, -1);
-  const vor = zeitraumSchritt(zeitraum, 1);
+  const zurueck = zeitraumSchritt(zeitraum, -1, IM_KALENDERJAHR);
+  const vor = zeitraumSchritt(zeitraum, 1, IM_KALENDERJAHR);
   const ziel = (z: { jahr: number; code: number }) => periodKey({ year: z.jahr, month: z.code });
   return (
     <Zeitraumwahl
@@ -129,10 +132,10 @@ function VatPeriodPage() {
   const key = periodKey(data.period);
   // Meldungen überleben das Neuaufsetzen des Formulars nach dem Speichern; die Seite entsteht je Zeitraum neu
   const [notice, setNotice] = useState<Notice>(null);
-  // Passt der Zeitraum nicht zur Voranmeldung, lässt es sich dort beheben: Bis man selbst auf- oder zuklappt, steht der
-  // Bereich dann offen. Wie die Meldung gilt die Wahl nur für diesen Zeitraum
+  // Passt der Zeitraum nicht zur Voranmeldung oder ist eine Dauerfristverlängerung unklar, lässt es sich dort beheben: Bis
+  // man selbst auf- oder zuklappt, steht der Bereich dann offen. Wie die Meldung gilt die Wahl nur für diesen Zeitraum
   const [fristen, setFristen] = useState<boolean | null>(null);
-  const fristenOffen = fristen ?? Boolean(data.periodProblem);
+  const fristenOffen = fristen ?? Boolean(data.periodProblem || data.dauerfrist.unklar);
   // „Schon anders abgegeben?“: Ohne ERiC oder ohne eigene Hersteller-ID (`herstellerIdConfigured` false) ist Mein ELSTER der Hauptweg und der Vermerk der nächste Schritt, dann steht er offen.
   // Wie die Fristen hier, weil der Editor beim Speichern neu entsteht und die Wahl sonst verwürfe
   const [vermerk, setVermerk] = useState<boolean | null>(null);
@@ -215,7 +218,9 @@ function VatReturnEditor({
   const computed = computeUstva({ ...data.figures, kz39: data.kz39 });
   const [mode, setMode] = useState<"berechnet" | "manuell">(current?.source === "manuell" ? "manuell" : "berechnet");
   const [values, setValues] = useState<Record<FieldKey, string>>(
-    () => Object.fromEntries(FIELDS.map((f) => [f, formatDecimal(current?.source === "manuell" ? current[f] : computed[f])])) as Record<FieldKey, string>,
+    // Kz 64 ist an Anmeldungen von vor #3144 leer
+    () =>
+      Object.fromEntries(FIELDS.map((f) => [f, formatDecimal(current?.source === "manuell" ? (current[f] ?? 0) : computed[f])])) as Record<FieldKey, string>,
   );
   const [reason, setReason] = useState(current?.overrideReason ?? "");
   const [openSources, setOpenSources] = useState<string | null>(null);
@@ -261,7 +266,8 @@ function VatReturnEditor({
               <Icon name="info" />
               <span>
                 Du bist als Kleinunternehmer (§ 19 UStG) eingetragen und gibst in der Regel keine Voranmeldung ab. Nötig ist sie nur, wenn du selbst Steuer
-                schuldest, etwa für Leistungen ausländischer Unternehmer an dich (Reverse Charge).
+                schuldest, etwa für Leistungen ausländischer Unternehmer an dich (Reverse Charge) oder bei Ist-Versteuerung für eine Leistung aus der Zeit vor
+                deinem Wechsel, die dir jetzt bezahlt wird.
               </span>
             </div>
           )}
@@ -289,13 +295,7 @@ function VatReturnEditor({
               computed={computed}
               eingabe={{ locked, editable, values, fehler: (f) => pruefung.error(f), update, openSources, toggleSources }}
             />
-            {!locked && (
-              <p className="small" style={{ margin: 0 }}>
-                <button type="button" className="link-button" onClick={() => switchMode(editable ? "berechnet" : "manuell")}>
-                  {editable ? "Zurück zu den berechneten Werten" : "Werte von Hand ändern (nur in Ausnahmen)"}
-                </button>
-              </p>
-            )}
+            <KennzahlenLinks data={data} locked={locked} editable={editable} switchMode={switchMode} />
             {editable && (
               <Field
                 label="Begründung der Abweichung (Pflicht)"
@@ -327,7 +327,7 @@ function VatReturnEditor({
             Bemessungsgrundlagen meldet ELSTER in vollen Euro; Cent werden abgeschnitten.{" "}
             {data.figures.versteuerung === "ist"
               ? "Versteuerung nach vereinnahmten Entgelten (Ist): Umsatzsteuer nach Zahlungseingang, Vorsteuer nach Belegdatum."
-              : "Versteuerung nach vereinbarten Entgelten (Soll): Umsatzsteuer nach Rechnungsdatum, Vorsteuer nach Belegdatum."}{" "}
+              : "Versteuerung nach vereinbarten Entgelten (Soll): Umsatzsteuer nach Leistungstag, ohne Angabe nach Rechnungsdatum, Vorsteuer nach Belegdatum."}{" "}
             Fällig am {formatLongDate(data.dueDate)}.
           </p>
           {!locked && (
@@ -335,7 +335,7 @@ function VatReturnEditor({
               <button type="submit" className="btn" disabled={busy || !allowed || (!dirty && Boolean(current) && !stale)}>
                 Entwurf speichern
               </button>
-              {current && !dirty && !stale && data.companyIssues.length === 0 && (
+              {current && !dirty && !stale && !data.unklar && data.companyIssues.length === 0 && (
                 <a className="btn" href={`/api/ustva/${current.id}`} download>
                   XML für Mein ELSTER
                 </a>

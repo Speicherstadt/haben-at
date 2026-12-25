@@ -1,4 +1,4 @@
-import type { Cents, Millis } from "@haben/core";
+import { type Cents, kalenderjahr, type Millis } from "@haben/core";
 import { istKalenderdatum } from "./kilometergeld.ts";
 import { TAGESGELD_STAENDE, type TagesgeldStand } from "./tagesgeld-saetze.ts";
 
@@ -91,7 +91,7 @@ function letzterSonntag(jahr: number, monat: number): string {
  * (Art. 2 und 3 der Richtlinie 2000/84/EG). Null für eine Uhrzeit, die es an diesem Tag nicht oder doppelt gibt.
  */
 function uhrsprung({ datum, minute }: Zeitpunkt): number | null {
-  const jahr = Number(datum.slice(0, 4));
+  const jahr = kalenderjahr(datum);
   const sprung = datum === letzterSonntag(jahr, 3) ? 60 : datum === letzterSonntag(jahr, 10) ? -60 : 0;
   if (sprung === 0 || minute < ZWEI_UHR) return 0;
   return minute < DREI_UHR ? null : sprung;

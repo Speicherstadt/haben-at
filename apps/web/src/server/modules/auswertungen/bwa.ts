@@ -9,13 +9,10 @@ import {
   form43Anteile,
   heutigesKonto,
   imZeitraum,
-  isKapitalgesellschaft,
   jahreVon,
+  type WirtschaftsjahrEinstellung,
   kennzahlen,
   kontenblattKonto,
-  kumuliert,
-  vergleichszeitraum,
-  vorjahreszeitraum,
   zerlegeAbweichung,
   type BasisPoints,
   type BwaEuerPosten,
@@ -43,16 +40,17 @@ import {
   type AfaVerteilung,
   type BwaAnlagenJahr,
 } from "@haben/core";
-import { inArray, sql } from "drizzle-orm";
-import { db, schema, type Db, type Tx } from "../../db/index.ts";
-import { anlagenFuerBwa } from "../buchhaltung/index.ts";
-import { loadCompany } from "../stammdaten/index.ts";
+import { db, type Db, type Tx } from "../../db/index.ts";
+import { anlagenFuerBwa, fahrzeugeFuerBwa } from "../buchhaltung/index.ts";
+import { loadCompany, wirtschaftsjahrEinstellung } from "../stammdaten/index.ts";
 import { kontoAbdeckung, offeneVorgaenge } from "../vollstaendigkeit/index.ts";
 import { today } from "../../today.ts";
 import { euerAusJournal } from "./euer-journal.ts";
-import { bloecke, type EuerBeitraege } from "./euer-journal-buchungen.ts";
+import type { EuerBeitraege } from "./euer-journal-buchungen.ts";
 import { afaJeAnlage, anlagenText } from "./bwa-afa-vorgaenge.ts";
+import { angabeZu, quellenAngaben } from "./bwa-angaben.ts";
 import { form01Werte } from "./bwa-form01.ts";
+import { bwaGewinnermittlung } from "./bwa-gewinnermittlung.ts";
 
 /*
  * BWA (#1380): rechnet aus denselben Beträgen wie die EÜR aus dem Journal (euerAusJournal), je Buchung mit Datum, und ordnet
@@ -92,6 +90,7 @@ export interface BwaBericht {
   vergleich: Zeitraum | null;
   /** Kumulierter Vergleich nur mit dem Vorjahr; „seit Jahresbeginn“ der Vorperiode wäre ein anderes Jahr */
   vergleichKumuliert: Zeitraum | null;
+  vergleichHinweis: string | null;
   zeilen: BwaZeileWerte[];
   kennzahlen: BwaKennzahlen;
   /** Abschreibungen stehen anteilig aus dem Anlagenverzeichnis in einer der Spalten (#1635): Die Seite weist darauf hin */
@@ -129,14 +128,16 @@ async function euerPosten(jahre: readonly number[], q: Db | Tx): Promise<BwaEuer
   return posten;
 }
 
-/** Alle Jahre, die einer der Zeiträume berührt */
-const jahreAus = (zeitraeume: readonly (Zeitraum | null)[]) => [...new Set(zeitraeume.flatMap((z) => (z ? jahreVon(z) : [])))].sort();
+/** Alle Wirtschaftsjahre, die einer der Zeiträume berührt */
+const jahreAus = (zeitraeume: readonly (Zeitraum | null)[], einstellung: WirtschaftsjahrEinstellung) =>
+  [...new Set(zeitraeume.flatMap((z) => (z ? jahreVon(z, einstellung) : [])))].sort();
 
 /** Die Anteile an den Zeilen der Form 43 in allen Jahren, die einer der Zeiträume berührt, die AfA anteilig */
-async function anteile(zeitraeume: readonly (Zeitraum | null)[], q: Db | Tx, anlagen?: BwaAnlagenJahr[]): Promise<Form43Anteil[]> {
-  const jahre = jahreAus(zeitraeume);
-  const { kontenrahmen } = await loadCompany(q);
-  const posten = mitAnlagenverzeichnis(await euerPosten(jahre, q), anlagen ?? (await anlagenFuerBwa(jahre, q)), kontenrahmen);
+export async function anteile(zeitraeume: readonly (Zeitraum | null)[], q: Db | Tx, anlagen?: BwaAnlagenJahr[]): Promise<Form43Anteil[]> {
+  const company = await loadCompany(q);
+  const { kontenrahmen } = company;
+  const jahre = jahreAus(zeitraeume, wirtschaftsjahrEinstellung(company));
+  const posten = mitAnlagenverzeichnis(await euerPosten(jahre, q), anlagen ?? (await anlagenFuerBwa(jahre, q)), kontenrahmen, await fahrzeugeFuerBwa(jahre, q));
   return posten.flatMap(form43Anteile);
 }
 
@@ -186,12 +187,10 @@ export async function bwaBerichtMitAnteilen(
   q: Db | Tx = db,
   heute = today(),
 ): Promise<{ bericht: BwaBericht; anteile: Form43Anteil[] | null }> {
-  const kapitalgesellschaft = isKapitalgesellschaft((await loadCompany(q)).rechtsform);
-  const kum = kumuliert(zeitraum);
-  const vgl = vergleichszeitraum(zeitraum, vergleich);
-  const vglKum = vergleich === "vorjahr" ? kumuliert(vorjahreszeitraum(zeitraum)) : null;
+  const company = await loadCompany(q);
+  const { kapitalgesellschaft, kum, vgl, vglKum, vergleichHinweis } = bwaGewinnermittlung(company, zeitraum, vergleich);
   const zeitraeume = [zeitraum, kum, vgl, vglKum];
-  const anlagen = await anlagenFuerBwa(jahreAus(zeitraeume), q);
+  const anlagen = await anlagenFuerBwa(jahreAus(zeitraeume, wirtschaftsjahrEinstellung(company)), q);
   const alle = kapitalgesellschaft ? null : await anteile(zeitraeume, q, anlagen);
   const spalten = alle
     ? zeilenWerte(
@@ -207,6 +206,7 @@ export async function bwaBerichtMitAnteilen(
     kumuliert: kum,
     vergleich: vgl,
     vergleichKumuliert: vglKum,
+    vergleichHinweis,
     afaAnteilig: zeitraeume.some((z) => z !== null && afaAnteiligIn(anlagen, z)),
     unvollstaendig: { stand: heute, hinweise: unvollstaendig(offen, konten, kapitalgesellschaft ? "form01" : "form43") },
     ...spalten,
@@ -229,7 +229,7 @@ export interface BwaVorgang {
   /** Rechnungsnummer und Kunde bzw. Lieferant und Belegnummer, bei einer Anlage ihr Name; sonst leer */
   text: string;
   /** Aus dem Anlagenverzeichnis (#1635); `ausPlan` ohne eigene Buchung, etwa ein Monatsanteil der AfA */
-  anlage: { id: string; name: string; ausPlan: boolean; verteilung?: AfaVerteilung } | null;
+  anlage: { id: string; name: string; ausPlan: boolean; verteilung?: AfaVerteilung; fahrzeug?: true } | null;
   /** Mehrere Monatsanteile einer Anlage in einer Zeile (bwa-afa-vorgaenge.ts): vom Ersten des ersten Monats bis zum letzten Anteil */
   monate?: Zeitraum;
 }
@@ -293,85 +293,14 @@ export async function bwaZeileDetails(zeitraum: Zeitraum, zeile: Form43Zeile, q:
   return ergebnis;
 }
 
-/** Was Haben zu einer Rechnung bzw. einem Beleg anzeigt: der Text des Vorgangs und der Kontakt */
-interface QuellenAngabe {
-  /** Rechnungsnummer und Kunde bzw. Lieferant und Belegnummer */
-  text: string;
-  kontakt: WarumPosten["kontakt"];
-}
-
-/**
- * Text und Kontakt je Rechnung bzw. Beleg, gesammelt in Blöcken geladen. Kunde einer Rechnung ist der Name auf der Rechnung,
- * sonst der des Kontakts; Lieferant eines Belegs der verknüpfte Kontakt, sonst der Name am Beleg ohne Kontakt. Ein aus
- * Lexware Office übernommener Vorgang ohne Kontakt gehört über den archivierten Beleg zum Kontakt (wie auf der Kontaktseite,
- * belege/lieferant-belege.ts). Namen und USt-IdNr. von Vorgang und Kontakt fassen in „Warum?“ denselben Lieferanten bzw.
- * Kunden zusammen (lieferantGruppen, #1514).
- */
-async function quellenAngaben(treffer: readonly Form43Anteil[], q: Db | Tx): Promise<Map<string, QuellenAngabe>> {
-  const angaben = new Map<string, QuellenAngabe>();
-  const rechnungen = [...new Set(treffer.flatMap((a) => (a.quelle.rechnungId ? [a.quelle.rechnungId] : [])))];
-  const belege = [...new Set(treffer.flatMap((a) => (a.quelle.belegId ? [a.quelle.belegId] : [])))];
-  const i = schema.invoices;
-  const c = schema.contacts;
-  const v = schema.lexofficeVouchers;
-  const kontakt = { kontaktName: c.name, kontaktUstId: c.ustId };
-  for (const block of bloecke(rechnungen))
-    for (const r of await q
-      .select({
-        id: i.id,
-        nummer: i.number,
-        kontaktId: sql<string | null>`coalesce(${i.contactId}, ${v.contactId})`,
-        kunde: sql<string | null>`coalesce(nullif(${i.buyer} ->> 'name', ''), ${c.name})`,
-        ustId: sql<string | null>`${i.buyer} ->> 'ustId'`,
-        ...kontakt,
-      })
-      .from(i)
-      .leftJoin(v, sql`${v.id} = ${i.lexofficeVoucherId}`)
-      .leftJoin(c, sql`${c.id} = coalesce(${i.contactId}, ${v.contactId})`)
-      .where(inArray(i.id, block)))
-      angaben.set(r.id, {
-        text: [r.nummer ?? "Entwurf", r.kunde].filter(Boolean).join(" · "),
-        kontakt: { id: r.kontaktId, name: r.kunde ?? "", namen: [r.kontaktName ?? ""], ustIds: [r.ustId ?? "", r.kontaktUstId ?? ""] },
-      });
-  const d = schema.documents;
-  for (const block of bloecke(belege))
-    for (const r of await q
-      .select({
-        id: d.id,
-        lieferant: d.supplierName,
-        nummer: d.invoiceNumber,
-        datei: d.filename,
-        ustId: d.supplierUstId,
-        kontaktId: sql<string | null>`coalesce(${d.supplierContactId}, ${v.contactId})`,
-        ...kontakt,
-      })
-      .from(d)
-      .leftJoin(v, sql`${v.id} = ${d.lexofficeVoucherId}`)
-      .leftJoin(c, sql`${c.id} = coalesce(${d.supplierContactId}, ${v.contactId})`)
-      .where(inArray(d.id, block)))
-      angaben.set(r.id, {
-        text: [r.lieferant || r.datei, r.nummer].filter(Boolean).join(" · "),
-        kontakt: {
-          id: r.kontaktId,
-          name: (r.kontaktId && r.kontaktName) || r.lieferant,
-          namen: [r.lieferant],
-          ustIds: [r.ustId, r.kontaktUstId ?? ""],
-        },
-      });
-  return angaben;
-}
-
-const angabeZu = (angaben: ReadonlyMap<string, QuellenAngabe>, { rechnungId, belegId }: Form43Anteil["quelle"]) =>
-  (rechnungId ? angaben.get(rechnungId) : undefined) ?? (belegId ? angaben.get(belegId) : undefined);
-
 /**
  * „Warum?“ (#1380): die Abweichung einer Zeile der Form 43 zum Vergleichszeitraum nach Kontakt bzw. Anlage, die fünf größten einzeln.
  * Ein Vorgang ist eine Buchung; ihre Anteile aus mehreren Zeilen der EÜR (etwa zwei Steuersätze) zählen zusammen. Ohne
  * Vergleich und für GmbH und UG (ihre Form 01 rechnet aus Salden, nicht je Vorgang) null.
  */
 export async function bwaWarum(zeitraum: Zeitraum, vergleich: Vergleich, zeile: Form43Zeile, q: Db | Tx = db): Promise<Warum | null> {
-  const vgl = vergleichszeitraum(zeitraum, vergleich);
-  if (!vgl || isKapitalgesellschaft((await loadCompany(q)).rechtsform)) return null;
+  const { vgl, kapitalgesellschaft } = bwaGewinnermittlung(await loadCompany(q), zeitraum, vergleich);
+  if (!vgl || kapitalgesellschaft) return null;
   const treffer = (await anteile([zeitraum, vgl], q)).filter((a) => a.zeile === zeile && (imZeitraum(zeitraum, a.datum) || imZeitraum(vgl, a.datum)));
   const angaben = await quellenAngaben(treffer, q);
   const jeBuchung = new Map<string, WarumPosten>();
@@ -379,7 +308,9 @@ export async function bwaWarum(zeitraum: Zeitraum, vergleich: Vergleich, zeile: 
     // Ein Monatsanteil der AfA hat keine Buchung: Er zählt je Anlage und Tag (#1635)
     const { buchungId, rechnungId, belegId, sourceId, anlage } = a.quelle;
     const schluessel = `${buchungId}|${rechnungId}|${belegId}|${sourceId}|${a.datum}`;
-    const kontakt = anlage ? { id: null, name: anlage.name, anlageId: anlage.id } : (angabeZu(angaben, a.quelle)?.kontakt ?? { id: null, name: "" });
+    const kontakt = anlage
+      ? { id: null, name: anlage.name, ...(anlage.fahrzeug ? { fahrzeugId: anlage.id } : { anlageId: anlage.id }) }
+      : (angabeZu(angaben, a.quelle)?.kontakt ?? { id: null, name: "" });
     const p = jeBuchung.get(schluessel) ?? { datum: a.datum, betrag: 0, kontakt };
     p.betrag += a.betrag;
     jeBuchung.set(schluessel, p);

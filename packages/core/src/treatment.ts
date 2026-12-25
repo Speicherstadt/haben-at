@@ -1,7 +1,8 @@
+import { sitzImInland } from "./laenderpaket.ts";
 import { TAX_RATES, type TaxRate } from "./invoice.ts";
 import type { BasisPoints } from "./money.ts";
 import type { OutgoingTaxDetails } from "./outgoing-tax.ts";
-import { vatTerritory } from "./vat-territories.ts";
+import { vatTerritory, type VatTerritory } from "./vat-territories.ts";
 import { isValidGermanUstId, normalizeUstId, ustIdAufbauProblem, ustIdProblem } from "./zm.ts";
 
 /** Nur 0 %: die Behandlung weist keine Steuer aus */
@@ -222,21 +223,27 @@ export function treatmentIssues(
     buyerUstId?: string;
     buyerCountry?: string;
     buyerPostalCode?: string;
+    buyerVatTerritory?: VatTerritory | null;
     foreignPlace?: OutgoingTaxDetails["foreignPlace"];
     exemptionReason?: string | null;
     /** Storno oder Korrektur: übernimmt die USt-IdNr. der festgeschriebenen Rechnung, die sich nicht mehr berichtigen lässt */
     correctsInvoice?: boolean;
+    /** Angebot: Die eigene USt-IdNr. darf noch fehlen (#3831); auf der Rechnung bleibt sie Pflicht (§ 14a Abs. 1 und 3 UStG, Ausfuhr: BR-G-02) */
+    quote?: boolean;
   },
+  /** Ländercode des Inlands (`land.inland`) */
+  inland: string,
 ): string[] {
   const issues: string[] = [];
+  const sellerUstIdMissing = !input.quote && !input.sellerUstId?.trim();
   // Die Auswahl je Position (19, 7, 0 %) begrenzt schon das Schema der Position; hier nur der feste Satz der Behandlung
   if (fixedRate(treatment) === 0 && input.rates.some((rate) => rate !== 0)) issues.push("Bei der gewählten Umsatzsteuer müssen alle Positionen 0 % haben");
   const country = input.buyerCountry?.toUpperCase();
   // Die Sondergebiets-PLZ öffnet den Drittlandweg. Für EU-Behandlungen gelten die bisherigen Länderprüfungen.
   // Der unverbindliche Hinweis steht getrennt von diesen Pflichtprüfungen im Kontakt und im Entwurf.
-  const territory = vatTerritory(country, input.buyerPostalCode);
+  const territory = vatTerritory(country, input.buyerPostalCode, input.buyerVatTerritory);
   if (treatment === "reverse_charge") {
-    if (!input.sellerUstId?.trim()) issues.push("Reverse Charge braucht deine USt-IdNr. in den Firmendaten");
+    if (sellerUstIdMissing) issues.push("Reverse Charge braucht deine USt-IdNr. in den Firmendaten");
     // § 14a Abs. 1 Satz 3 UStG: die USt-IdNr. des Leistungsempfängers auf der Rechnung; die Leistung geht mit Art S und der
     // ihm in einem anderen Mitgliedstaat erteilten Nummer in die Zusammenfassende Meldung (§ 18a Abs. 7 Satz 1 Nr. 3 Buchst. a),
     // eine nordirische gilt nur im Warenverkehr (UStAE 1.10 Abs. 3). Geprüft wie dort und nach dem Aufbau je Mitgliedstaat
@@ -248,7 +255,7 @@ export function treatmentIssues(
       const problem = kundenUstIdSperre(treatment, buyerUstId, input.correctsInvoice);
       if (problem) issues.push(problem);
     }
-    if (country === "DE") issues.push("Reverse Charge gilt nur für Kunden im EU-Ausland");
+    if (country === inland) issues.push("Reverse Charge gilt nur für Kunden im EU-Ausland");
   }
   if (treatment === "bauleistung_13b") {
     // EN 16931 BR-AE-02: Kategorie AE braucht beim Käufer die USt-IdNr. (BT-48) oder eine Registernummer (BT-47), die Haben
@@ -266,7 +273,7 @@ export function treatmentIssues(
     // verwendet eine ihm von einem anderen Mitgliedstaat erteilte USt-IdNr. Geprüft wie in der Zusammenfassenden Meldung, dazu
     // der Aufbau je Mitgliedstaat (#1413): Nach dem Festschreiben ließe sich die Nummer nicht mehr berichtigen. Storno und
     // Korrektur nicht, sie nehmen eine festgeschriebene Rechnung zurück, auch eine von vor #1413.
-    if (!input.sellerUstId?.trim()) issues.push("Innergemeinschaftliche Lieferung braucht deine USt-IdNr. in den Firmendaten (§ 14a Abs. 3 UStG)");
+    if (sellerUstIdMissing) issues.push("Innergemeinschaftliche Lieferung braucht deine USt-IdNr. in den Firmendaten (§ 14a Abs. 3 UStG)");
     const buyerUstId = normalizeUstId(input.buyerUstId ?? "");
     if (!buyerUstId) issues.push("Innergemeinschaftliche Lieferung braucht die USt-IdNr. des Kunden (§ 6a Abs. 1 Nr. 4 UStG)");
     else {
@@ -275,13 +282,13 @@ export function treatmentIssues(
     }
     // Nordirland gehört für Waren weiter zum Gemeinschaftsgebiet (XI-Nummer bei Ländercode GB)
     const nordirland = country === "GB" && buyerUstId.startsWith("XI");
-    if (country && (country === "DE" || !(inEuVatArea(country) || nordirland))) {
+    if (country && (country === inland || !(inEuVatArea(country) || nordirland))) {
       issues.push("Innergemeinschaftliche Lieferung nur an Kunden in einem anderen EU-Mitgliedstaat");
     }
   }
   if (treatment === "ausfuhr") {
     // EN 16931 BR-G-02: Kategorie G verlangt die USt-IdNr. des Verkäufers (BT-31) oder seines Steuervertreters
-    if (!input.sellerUstId?.trim()) issues.push("Ausfuhrlieferung braucht deine USt-IdNr. in den Firmendaten (EN 16931 BR-G-02)");
+    if (sellerUstIdMissing) issues.push("Ausfuhrlieferung braucht deine USt-IdNr. in den Firmendaten (EN 16931 BR-G-02)");
     // Haben nimmt die Anschrift des Kunden als Bestimmungsort; liegt sie in der EU, passt die Ausfuhr nicht
     if (country && !territory && inEuVatArea(country)) {
       issues.push("Ausfuhrlieferung nur an Kunden außerhalb der EU; im Gemeinschaftsgebiet ist es eine innergemeinschaftliche Lieferung");
@@ -289,9 +296,11 @@ export function treatmentIssues(
   }
   const place = input.foreignPlace;
   const actualForeignPlace =
-    place?.noForeignVat && /^[A-Z]{2}$/.test(place.country) && (!inEuVatArea(place.country) || vatTerritory(place.country, place.postalCode));
-  if (treatment === "drittland" && country === "DE" && !territory && !actualForeignPlace) {
-    issues.push("Der Kunde sitzt in Deutschland; die Leistung ist im Inland steuerbar");
+    place?.noForeignVat &&
+    /^[A-Z]{2}$/.test(place.country) &&
+    (!inEuVatArea(place.country) || vatTerritory(place.country, place.postalCode, place.vatTerritory));
+  if (treatment === "drittland" && country === inland && !territory && !actualForeignPlace) {
+    issues.push(`Der Kunde sitzt ${sitzImInland(inland)}; die Leistung ist im Inland steuerbar`);
   }
   const beispiel = befreiungBeispiel(treatment);
   if (beispiel && !input.exemptionReason?.trim()) {

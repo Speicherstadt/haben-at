@@ -1,0 +1,42 @@
+<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">
+   <env:Header/>
+   <env:Body>
+      <ns6:AUSZUG_V2_RESPONSE ns6:FNR="4711k" ns6:STICHTAG="2026-12-18" ns6:UMFANG="Kurzinformation" xmlns:ns6="ns://firmenbuch.justiz.gv.at/Abfrage/v2/AuszugResponse">
+         <ns6:FIRMA>
+            <ns6:FI_DKZ02 ns6:AUFRECHT="0" ns6:VNR="001">
+               <ns6:BEZEICHNUNG>Beispiel Altname KG</ns6:BEZEICHNUNG>
+            </ns6:FI_DKZ02>
+            <ns6:FI_DKZ02 ns6:VNR="002">
+               <ns6:BEZEICHNUNG>Beispiel Holding KG</ns6:BEZEICHNUNG>
+            </ns6:FI_DKZ02>
+            <ns6:FI_DKZ03 ns6:AUFRECHT="false" ns6:VNR="001" ns6:MIT_FIRMA_GELOESCHT_DURCH_VNR="002">
+               <ns6:STELLE>Altweg 9</ns6:STELLE>
+               <ns6:PLZ>6020</ns6:PLZ>
+               <ns6:ORT>Innsbruck</ns6:ORT>
+            </ns6:FI_DKZ03>
+            <ns6:FI_DKZ03 ns6:VNR="002">
+               <ns6:STRASSE>Beispielweg</ns6:STRASSE>
+               <ns6:HAUSNUMMER>4</ns6:HAUSNUMMER>
+               <ns6:STAAT>AUT</ns6:STAAT>
+               <ns6:PLZ>6020</ns6:PLZ>
+               <ns6:ORT>Innsbruck</ns6:ORT>
+            </ns6:FI_DKZ03>
+            <ns6:FI_DKZ06 ns6:VNR="001">
+               <ns6:SITZ>politische Gemeinde Innsbruck</ns6:SITZ>
+            </ns6:FI_DKZ06>
+            <ns6:FI_DKZ07 ns6:VNR="001">
+               <ns6:RECHTSFORM>
+                  <ns6:CODE>KG</ns6:CODE>
+                  <ns6:TEXT>Kommanditgesellschaft</ns6:TEXT>
+               </ns6:RECHTSFORM>
+            </ns6:FI_DKZ07>
+         </ns6:FIRMA>
+         <ns6:VOLLZ ns6:VNR="002">
+            <ns6:VOLLZUGSDATUM>2026-02-02</ns6:VOLLZUGSDATUM>
+         </ns6:VOLLZ>
+         <ns6:EUID>
+            <ns6:EUID>ATBRA.4711k</ns6:EUID>
+         </ns6:EUID>
+      </ns6:AUSZUG_V2_RESPONSE>
+   </env:Body>
+</env:Envelope>

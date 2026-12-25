@@ -2,6 +2,7 @@ import { UserError } from "../../errors.ts";
 import {
   computeUstva,
   kz83WieGebucht,
+  periodLabel,
   toElsterSteuernummer,
   toWholeEuros,
   type Cents,
@@ -12,7 +13,7 @@ import {
 import { buildUstvaXml, type ElsterClient, type ElsterResult } from "@haben/elster";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { companyIssueSentences, loadCompany } from "../stammdaten/index.ts";
-import { PRODUKT_VERSION, uebermitteln, type ElsterVorgang } from "../elster/index.ts";
+import { type Abgabeart, PRODUKT_VERSION, protokollSpalten, SPERRE, uebermitteln, type ElsterVorgang } from "../elster/index.ts";
 import { computeVatFigures } from "./vat-figures.ts";
 import { loadFrequencies, periodProblem } from "./zeitraum.ts";
 import { kz39For } from "./dauerfrist.ts";
@@ -26,8 +27,8 @@ export type VatReturn = typeof schema.vatReturns.$inferSelect;
 export class VatError extends UserError {}
 
 /** Alle Anmeldungen eines Zeitraums (Monat oder Quartal), neueste zuerst. */
-export async function returnsForPeriod({ year, month }: VatPeriod): Promise<VatReturn[]> {
-  return db
+export async function returnsForPeriod({ year, month }: VatPeriod, q: Db | Tx = db): Promise<VatReturn[]> {
+  return q
     .select()
     .from(schema.vatReturns)
     .where(and(eq(schema.vatReturns.year, year), eq(schema.vatReturns.month, month)))
@@ -57,6 +58,8 @@ export async function submissionsFor(returnIds: string[]) {
 export interface FiguresInput {
   kz81: Cents;
   kz86: Cents;
+  /** Umsätze zu 0 % nach § 12 Abs. 3 UStG (#3407) */
+  kz87?: Cents;
   kz21?: Cents;
   kz45?: Cents;
   kz60?: Cents;
@@ -77,6 +80,8 @@ export interface FiguresInput {
   kz50?: Cents;
   /** Abzug der Sondervorauszahlung in der letzten Voranmeldung des Jahres */
   kz39?: Cents;
+  /** Berichtigung nach § 15a UStG, nur von Hand; Haben rechnet sie nicht (#3144) */
+  kz64?: Cents;
 }
 
 /** Die gespeicherten Kennzahlen einer Anmeldung */
@@ -84,6 +89,7 @@ function stored(ustva: ReturnType<typeof computeUstva>) {
   return {
     kz81: ustva.kz81,
     kz86: ustva.kz86,
+    kz87: ustva.kz87,
     kz21: ustva.kz21,
     kz45: ustva.kz45,
     kz60: ustva.kz60,
@@ -102,6 +108,7 @@ function stored(ustva: ReturnType<typeof computeUstva>) {
     kz62: ustva.kz62,
     kz50: ustva.kz50,
     kz39: ustva.kz39,
+    kz64: ustva.kz64,
     kz83: ustva.kz83,
   };
 }
@@ -205,6 +212,7 @@ export async function createCorrection(actor: string, period: VatPeriod): Promis
         month: period.month,
         kz81: latest.kz81,
         kz86: latest.kz86,
+        kz87: latest.kz87,
         kz21: latest.kz21,
         kz45: latest.kz45,
         kz60: latest.kz60,
@@ -223,6 +231,7 @@ export async function createCorrection(actor: string, period: VatPeriod): Promis
         kz62: latest.kz62,
         kz50: latest.kz50,
         kz39: latest.kz39,
+        kz64: latest.kz64,
         // Ohne die beim Vermerk angenommene Rundung (#2646): Ein Entwurf meldet Kz 83 aus seinen Kennzahlen, wie im XML
         kz83: computeUstva(latest).kz83,
         source: uebernommen ? "manuell" : latest.source,
@@ -292,13 +301,38 @@ async function sendestand(actor: string, returnId: string, kind: SubmitOptions["
   });
 }
 
+/** Die Anmeldung, wie sie gesendet wurde: Kennzahlen und ihre Herkunft, ohne Stand und Zeitpunkte */
+function gesendeterStand({ status, transferTicket, sentAt, lockedAt, createdAt, updatedAt, ...gesendet }: VatReturn) {
+  return gesendet;
+}
+
+/**
+ * Festgeschrieben werden die gesendeten Werte, auch wenn jemand den Entwurf seitdem geändert hat: Beim Finanzamt liegen sie.
+ */
+export const ustvaAbgabe: Abgabeart<ReturnType<typeof gesendeterStand>, "ustva"> = {
+  art: "ustva",
+  titel: (gesendet) => `Umsatzsteuer-Voranmeldung ${periodLabel(gesendet)}`,
+  protokollieren: async (tx, versuch) => {
+    const { vorgang, result, am } = versuch;
+    const { id, ...werte } = versuch.daten;
+    await tx.insert(schema.vatReturnSubmissions).values({ vatReturnId: id, ...protokollSpalten(versuch) });
+    if (!result.ok || vorgang !== "send") return;
+    const now = new Date();
+    await tx
+      .update(schema.vatReturns)
+      .set({ ...werte, status: "sent", transferTicket: result.transferTicket ?? null, sentAt: am, lockedAt: now, updatedAt: now })
+      .where(eq(schema.vatReturns.id, id));
+  },
+};
+
 /**
  * Prüft oder übermittelt den Entwurf über das ELSTER-Gateway. Jeder Versuch landet in vat_return_submissions;
  * eine erfolgreiche Echtübermittlung schreibt die Anmeldung fest.
  */
 export function submitReturn(actor: string, returnId: string, client: ElsterClient, options: SubmitOptions): Promise<ElsterResult> {
   return uebermitteln(client, {
-    sperre: `haben.ustva.${returnId}`,
+    actor,
+    sperre: SPERRE.ustva(returnId),
     vorgang: options.kind,
     herstellerId: options.herstellerId,
     pin: options.pin,
@@ -325,30 +359,9 @@ export function submitReturn(actor: string, returnId: string, client: ElsterClie
         berichtigt: vatReturn.berichtigt,
         erstellungsdatum: options.now,
       });
-      return { xml, daten: vatReturn };
+      return { xml, daten: gesendeterStand(vatReturn) };
     },
-    protokollieren: (result, xml, vatReturn) =>
-      withActor(actor, async (tx) => {
-        await tx.insert(schema.vatReturnSubmissions).values({
-          vatReturnId: vatReturn.id,
-          kind: options.kind,
-          ok: result.ok,
-          code: result.code,
-          message: result.message,
-          transferTicket: result.transferTicket ?? null,
-          requestXml: xml,
-          responseXml: result.responseXml,
-          serverResponseXml: result.serverResponseXml,
-          protocolPdf: result.pdf ? Buffer.from(result.pdf) : null,
-        });
-        if (result.ok && options.kind === "send") {
-          const now = new Date();
-          await tx
-            .update(schema.vatReturns)
-            .set({ status: "sent", transferTicket: result.transferTicket ?? null, sentAt: now, lockedAt: now, updatedAt: now })
-            .where(eq(schema.vatReturns.id, vatReturn.id));
-        }
-      }),
+    abgabe: ustvaAbgabe,
   });
 }
 

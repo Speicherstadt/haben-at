@@ -1,4 +1,5 @@
-import { type ListBlock, moveBlock } from "@haben/core";
+import { alternativeInsertIndex, type ListBlock, moveBlock, type QuoteLineKind } from "@haben/core";
+import { BELEG_POSITIONEN_MAX } from "./belegpositionsgrenze.ts";
 
 /*
  * Zeilen des Positionseditors (#2259). Gespeichert hängt die Überschrift an der ersten Position ihrer Gruppe und die
@@ -10,9 +11,39 @@ import { type ListBlock, moveBlock } from "@haben/core";
 /** Was eine Position zur Gliederung trägt, wie im Eingabestand: null = keine Überschrift, "" = Feld offen und leer */
 export interface GliederungsStand {
   heading: string | null;
+  /** Textzeile nach der Position (#1210); sie gehört zu ihr und wandert mit, deshalb ist sie keine eigene Zeile */
+  textAfter?: string | null;
   subtotalAfter: boolean;
   /** Art im Angebot: Die Überschrift einer Alternative beginnt keine Gruppe (wie lineSubtotals und die Nummer 2.1a) */
-  kind?: string | null;
+  kind?: QuoteLineKind | null;
+}
+
+/**
+ * Eine Hauptposition kommt hinter ihre Alternativen, damit diese beim Original bleiben. Überschriften, Textzeilen und
+ * Zwischensummen bleiben an ihren Positionen, auch wenn man die Kopie später wieder entfernt.
+ */
+export function duplizierePosition<L extends GliederungsStand & { key: number; confirmationPosition?: number | null }>(
+  lines: L[],
+  key: number,
+  neuerKey: number,
+  max = BELEG_POSITIONEN_MAX,
+): L[] {
+  if (lines.length >= max) return lines;
+  const index = lines.findIndex((line) => line.key === key);
+  const original = lines[index];
+  if (!original) return lines;
+
+  const stelle =
+    original.kind === null
+      ? alternativeInsertIndex(
+          lines.map((line) => line.kind ?? null),
+          index,
+        )
+      : index + 1;
+  const kopie = { ...original, key: neuerKey, heading: null, subtotalAfter: false };
+  if (kopie.textAfter != null) kopie.textAfter = null;
+  if (kopie.confirmationPosition != null) kopie.confirmationPosition = null;
+  return [...lines.slice(0, stelle), kopie, ...lines.slice(stelle)];
 }
 
 /** Eine Zeile des Editors; `line` ist der Index der Position, an der Überschrift oder Zwischensumme hängt */

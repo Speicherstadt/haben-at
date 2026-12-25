@@ -4,12 +4,20 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { ExtractionConfig } from "./extraction-config.ts";
 import { extractWithOpenAiCompatible, parseExtraction } from "./extraction-openai.ts";
 import { openGate } from "./extraction-limits.ts";
-import type { Extraction } from "./extraction-schema.ts";
+import { toFields, type Extraction } from "./extraction-schema.ts";
 import type { PdfToImages } from "./pdf-pages.ts";
-import type { PdfToPageTexts } from "./pdf-seitentext.ts";
+import { pdfPageTexts, type PdfToPageTexts } from "./pdf-seitentext.ts";
+import { schliesseBelegseiten } from "./pdf-dienst.ts";
+import { textPdf } from "./test-text-pdf.ts";
 import { completion, startTestService, unusedPort, type TestService } from "./test-ki-dienst.ts";
 
+// Zugänge aus den Einstellungen lösen den Host vor dem Abruf auf; Tests brauchen dafür keine echte DNS-Antwort
+vi.mock("node:dns/promises", () => ({ lookup: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]) }));
+
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+
+vi.mock("../../env.ts", () => ({ env: () => ({}) }));
+afterAll(schliesseBelegseiten);
 
 const ANSWER: Extraction = {
   lieferant: "Hetzner Online GmbH",
@@ -33,6 +41,8 @@ const ANSWER: Extraction = {
   istGutschrift: false,
   betraege: [{ steuersatz: "19", netto: "32.40", steuer: "6.16", vorzeichen: null }],
   brutto: "38.56",
+  // Eine Rechnung ohne Vorauszahlungen; das Schema setzt das Feld seit #3005 auf null
+  abrechnung: null,
   kategorie: "edv",
   // Der Beleg nennt keinen Reverse-Charge-Hinweis
   reverseCharge: null,
@@ -41,6 +51,11 @@ const ANSWER: Extraction = {
   hinweis: null,
   // Eine Rechnung, keine Beilage (#2353); das Schema setzt das Feld ohne Angabe auf false
   keinBeleg: false,
+  // Die Rechnung kündigt keine Zahlung an und nennt keine Vertragsnummer; so setzt das Schema beide Felder (#3007)
+  kuenftigeForderung: false,
+  // Kein Abschlag, sondern eine abgerechnete Leistung; das Schema setzt das Feld ohne Angabe auf false (#3011)
+  abschlagszahlung: false,
+  vertragsnummer: [],
 };
 
 type OpenAiConfig = Extract<ExtractionConfig, { provider: "openai-compatible" }>;
@@ -87,7 +102,7 @@ describe("OpenAI-kompatibler Dienst", () => {
 
   const extract = (
     overrides: Partial<OpenAiConfig> = {},
-    bytes = JPEG,
+    bytes: Uint8Array = JPEG,
     kind: "jpeg" | "pdf" | "heic" = "jpeg",
     pdfToImages = noPdf,
     pdfToText: PdfToPageTexts = noText,
@@ -96,10 +111,39 @@ describe("OpenAI-kompatibler Dienst", () => {
   describe("Text der PDF-Seiten (#329)", () => {
     const images = vi.fn(async () => ({ pages: [new Uint8Array([1]), new Uint8Array([2])], truncated: false }));
 
+    it.each(["text", "text-und-bild"] as const)("sendet bei %s den Endsaldo von Seite 6 trotz Bildgrenze 4 (#3366)", async (input) => {
+      const pdf = textPdf([SEITE, SEITE, SEITE, SEITE, SEITE, "Jahresabrechnung der Musterwerke vom Dezember mit Endsaldo 1234 EUR"]);
+      const pdfToImages = vi.fn(async () => ({ pages: Array.from({ length: 4 }, () => new Uint8Array([1])), truncated: true }));
+      const result = await extract({ input, maxPages: 4 }, pdf, "pdf", pdfToImages, pdfPageTexts);
+      const parts = userParts(service.requests[0]!);
+      const text = parts.map((p) => p.text).join("\n");
+      expect(text).toContain("--- Seite 6 ---");
+      expect(text).toContain("Endsaldo 1234 EUR");
+      expect(parts.filter((p) => p.type === "image_url")).toHaveLength(input === "text" ? 0 : 4);
+      if (input === "text") expect(pdfToImages).not.toHaveBeenCalled();
+      else expect(pdfToImages).toHaveBeenCalledWith(pdf, 4);
+      expect(result.warnings).toEqual(input === "text" ? [] : ["Nur die ersten 4 Seiten wurden als Bilder gesendet."]);
+    });
+
+    it("meldet fehlenden Text nur auf Seiten ohne Bild und behält die Seitennummern bei (#3366)", async () => {
+      const pdfToImages = async () => ({ pages: [new Uint8Array([1])], truncated: true });
+      const pdf = textPdf(["", "KOPIE", SEITE]);
+      const result = await extract({ input: "text-und-bild", maxPages: 1 }, pdf, "pdf", pdfToImages, pdfPageTexts);
+      const parts = userParts(service.requests[0]!);
+      expect(parts.map((p) => p.text).join("\n")).toContain("--- Seite 3 ---");
+      expect(result.warnings).toEqual(["Nur die erste Seite wurde als Bild gesendet.", "Seite 2 hat keinen auslesbaren Text und fehlt in der Auslesung."]);
+    });
+
+    it("warnt bei einem Scan ohne Textschicht weiterhin vor ganz fehlenden Seiten", async () => {
+      const pdfToImages = async () => ({ pages: [new Uint8Array([1]), new Uint8Array([2])], truncated: true });
+      const result = await extract({ input: "text-und-bild" }, textPdf(["", "", "KOPIE"]), "pdf", pdfToImages, pdfPageTexts);
+      expect(result.warnings).toEqual(["Das PDF hat mehr als 2 Seiten; ausgelesen wurden nur die ersten 2."]);
+    });
+
     it("Text und Bild: der Text der Seiten geht zusammen mit den Seitenbildern an das Modell", async () => {
       const text = vi.fn(async () => ({ pages: [SEITE, "KOPIE"], truncated: false }));
       const result = await extract({ input: "text-und-bild" }, PDF, "pdf", images, text);
-      expect(text).toHaveBeenCalledWith(expect.any(Uint8Array), 2);
+      expect(text).toHaveBeenCalledWith(PDF);
       const parts = userParts(service.requests[0]!);
       expect(parts.filter((p) => p.type === "image_url")).toHaveLength(2);
       const textPart = parts
@@ -124,17 +168,42 @@ describe("OpenAI-kompatibler Dienst", () => {
       ).not.toContain("--- Seite");
     });
 
-    it("nur Text: keine Bilder im Request, fehlende Seiten und mehr Seiten als erlaubt am Beleg gemeldet", async () => {
+    it("nur Text: meldet fehlende Seiten und gekürzten Text unabhängig von der Bildgrenze", async () => {
       const text = vi.fn(async () => ({ pages: [SEITE, " "], truncated: true }));
       const result = await extract({ input: "text" }, PDF, "pdf", noPdf, text);
+      expect(text).toHaveBeenCalledWith(PDF);
       const parts = userParts(service.requests[0]!);
       expect(parts.some((p) => p.type === "image_url")).toBe(false);
       expect(JSON.stringify(service.requests[0]!.body)).not.toContain("data:image");
       expect(parts.map((p) => p.text).join("\n")).toContain("Rechnung RE-2026/0815");
       expect(result.warnings).toEqual([
-        "Das PDF hat mehr als 2 Seiten; ausgelesen wurden nur die ersten 2.",
         "Seite 2 hat keinen auslesbaren Text und fehlt in der Auslesung.",
+        "Der Text des PDFs war sehr lang und wurde gekürzt.",
       ]);
+    });
+
+    it("warnt auch dann, wenn erst die letzte Seite die Zeichengrenze überschreitet (#3366)", async () => {
+      const seite = "Rechnung der Musterwerke, laufende Leistungen 1234 EUR\n".repeat(48);
+      const pdf = textPdf(Array.from({ length: 16 }, () => seite));
+      const result = await extract({ input: "text" }, pdf, "pdf", noPdf, pdfPageTexts);
+      expect(userParts(service.requests[0]!).at(-1)?.text).toMatch(/\[… gekürzt\]$/);
+      expect(result.warnings).toEqual(["Der Text des PDFs war sehr lang und wurde gekürzt."]);
+    });
+
+    it.each(["text", "text-und-bild"] as const)("meldet die Wortgrenze des PDF-Lesers bei %s ohne Seitenwarnung", async (input) => {
+      const result = await extract({ input }, PDF, "pdf", images, async () => ({ pages: [SEITE], truncated: false, cut: true }));
+      expect(result.warnings).toEqual(["Der Text des PDFs war sehr lang und wurde gekürzt."]);
+    });
+
+    it.each(["text", "text-und-bild"] as const)("schickt bei %s den Text, der bis zum Ablauf der Frist gelesen ist, und sagt es (#3366)", async (input) => {
+      const text = vi.fn(async () => ({ pages: [SEITE], truncated: true, timedOut: true }));
+      const result = await extract({ input }, PDF, "pdf", images, text);
+      expect(
+        userParts(service.requests[0]!)
+          .map((p) => p.text)
+          .join("\n"),
+      ).toContain("Rechnung RE-2026/0815");
+      expect(result.warnings).toEqual(["Das PDF ließ sich nicht rechtzeitig ganz lesen; nur der Text der ersten Seite wurde gesendet."]);
     });
 
     it("nur Text ohne Textschicht: verständliche Meldung, nichts geht an den Dienst", async () => {
@@ -237,7 +306,9 @@ describe("OpenAI-kompatibler Dienst", () => {
   it("PDF: wandelt in Seitenbilder um und meldet, wenn Seiten fehlen", async () => {
     const pages = [new Uint8Array([1]), new Uint8Array([2])];
     const pdfToImages = vi.fn(async () => ({ pages, truncated: true }));
-    const result = await extract({}, new Uint8Array([0x25, 0x50, 0x44, 0x46]), "pdf", pdfToImages);
+    const pdfToText = vi.fn(async () => null);
+    const result = await extract({ input: "bild" }, PDF, "pdf", pdfToImages, pdfToText);
+    expect(pdfToText).not.toHaveBeenCalled();
     expect(pdfToImages).toHaveBeenCalledWith(expect.any(Uint8Array), 2);
     expect(result.warnings).toEqual(["Das PDF hat mehr als 2 Seiten; ausgelesen wurden nur die ersten 2."]);
     const user = (service.requests[0]!.body.messages as { role: string; content: { type: string; image_url?: { url: string } }[] }[])[1]!.content;
@@ -262,6 +333,39 @@ describe("OpenAI-kompatibler Dienst", () => {
     expect(result.extraction).toEqual(ANSWER);
     expect(service.requests).toHaveLength(2);
     expect(service.requests[1]!.body.response_format).toBeUndefined();
+  });
+
+  it.each([true, false])("liest weitere Steuersätze (#2805), strukturierte Ausgabe: %s", async (strukturiert) => {
+    // Ohne strukturierte Ausgabe schreiben Modelle Zahlen statt Text
+    const zahl = (text: string) => (strukturiert ? text : Number(text));
+    const saetze = [
+      ["20", "20.00"],
+      ["10", "10.00"],
+      ["13", "13.00"],
+      ["4.9", "4.90"],
+    ] as const;
+    const antwort = {
+      ...ANSWER,
+      betraege: saetze.map(([satz, steuer]) => ({ steuersatz: zahl(satz), netto: zahl("100.00"), steuer: zahl(steuer), vorzeichen: "plus" })),
+      positionen: saetze.map(([satz]) => ({ beschreibung: `Ware zu ${satz}`, steuersatz: zahl(satz), netto: zahl("100.00") })),
+      brutto: zahl("447.90"),
+    };
+    service.reply((_, index) =>
+      !strukturiert && index === 0
+        ? { status: 400, body: { error: { message: "response_format is not supported" } } }
+        : { body: completion(JSON.stringify(antwort)) },
+    );
+    const { extraction } = await extract();
+    expect(service.requests).toHaveLength(strukturiert ? 1 : 2);
+    const felder = toFields(extraction);
+    expect(felder.amounts.map((a) => [a.taxRate, a.net, a.tax])).toEqual([
+      [2000, 10_000, 2000],
+      [1000, 10_000, 1000],
+      [1300, 10_000, 1300],
+      [490, 10_000, 490],
+    ]);
+    expect(felder.positionen?.map((p) => p.taxRate)).toEqual([2000, 1000, 1300, 490]);
+    expect(felder.statedGross).toBe(44_790);
   });
 
   it("schaltet Buns eigene Leerlauf-Frist ab, damit nur EXTRACTION_TIMEOUT_SECONDS gilt, auch bei der Wiederholung (#2510)", async () => {
@@ -326,6 +430,38 @@ describe("OpenAI-kompatibler Dienst", () => {
     await expect(extract()).rejects.toThrow(/Vision-Modell.*does not support images/);
     service.reply(() => ({ status: 500, body: "kaputt" }));
     await expect(extract()).rejects.toThrow(/HTTP 500/);
+  });
+
+  it.each([429, 503])("HTTP %i: „gerade nicht bereit“ statt eines Fehlers, ohne Meldung des Dienstes (#3219)", async (status) => {
+    service.reply(() => ({ status, body: { error: { message: "intern: Modell lädt" } } }));
+    await expect(extract()).rejects.toMatchObject({ reason: `http-${status}`, message: "KI-Dienst gerade nicht bereit. Bitte später erneut auslesen." });
+  });
+
+  it("sperrt bei Zugängen aus den Einstellungen lokale Adressen vor dem Abruf", async () => {
+    await expect(extract({ kind: "ollama", endpoint: "http://127.0.0.1:11434/v1/chat/completions" })).rejects.toMatchObject({ reason: "endpunkt-intern" });
+  });
+
+  it("spiegelt bei Zugängen aus den Einstellungen keine Upstream-Meldung und keinen Status zurück", async () => {
+    const antwort = (status: number, body: string) => vi.fn(async () => new Response(body, { status }));
+    const lauf = (status: number, body: string) =>
+      extractWithOpenAiCompatible(
+        { ...config, kind: "openai", endpoint: "https://ki.example.de/v1/chat/completions", apiKey: "falsch" },
+        JPEG,
+        "jpeg",
+        openGate,
+        { fetch: antwort(status, body) as unknown as typeof globalThis.fetch, pdfToImages: noPdf, pdfToText: noText },
+      ).catch((e: unknown) => e);
+
+    // 401: Meldung führt in die Einstellungen, nicht zu Umgebungsvariablen
+    const abgelehnt = await lauf(401, "invalid api key");
+    expect(String((abgelehnt as Error).message)).toMatch(/Einstellungen › KI-Assistenten und API/);
+    expect(String((abgelehnt as Error).message)).not.toContain("EXTRACTION_API_KEY");
+    // 500: weder Upstream-Text noch Status
+    const kaputt = await lauf(500, "kaputt-geheim");
+    expect(String((kaputt as Error).message)).not.toContain("kaputt-geheim");
+    expect(String((kaputt as Error).message)).not.toContain("HTTP 500");
+    // 503: nur die feste Meldung (#3219)
+    expect(await lauf(503, "kaputt-geheim")).toMatchObject({ message: "KI-Dienst gerade nicht bereit. Bitte später erneut auslesen." });
   });
 });
 
@@ -419,8 +555,43 @@ describe("Antwort ohne strukturierte Ausgabe lesen", () => {
     expect(parsed.brutto).toBe("38.56");
   });
 
-  it("lehnt einen unbekannten Steuersatz ab", () => {
-    expect(() => parseExtraction(JSON.stringify({ ...ANSWER, betraege: [{ steuersatz: 16, netto: "1", steuer: "0.16" }] }))).toThrow(/Belegschema/);
+  it("nimmt Zahlen als Dezimaltext auch in den Belegzeilen an (#2805)", () => {
+    const parsed = parseExtraction(
+      JSON.stringify({
+        ...ANSWER,
+        betraege: [{ steuersatz: 4.9, netto: 100, steuer: 4.9 }],
+        positionen: [{ beschreibung: "Brot", steuersatz: 4.9, netto: 100 }],
+      }),
+    );
+    expect(parsed.betraege).toEqual([{ steuersatz: "4.9", netto: "100", steuer: "4.9", vorzeichen: null }]);
+    expect(parsed.positionen).toEqual([{ beschreibung: "Brot", steuersatz: "4.9", netto: "100" }]);
+  });
+
+  it("ein Steuersatz null oder ohne Feld wird ein Hinweis am Beleg, nicht 0 % (#2805)", () => {
+    const parsed = parseExtraction(
+      JSON.stringify({ ...ANSWER, betraege: [{ steuersatz: null, netto: "32.40", steuer: "6.16" }], positionen: [{ beschreibung: "Server", netto: "32.40" }] }),
+    );
+    expect(parsed.betraege[0]).toMatchObject({ steuersatz: "" });
+    expect(parsed.positionen).toEqual([{ beschreibung: "Server", steuersatz: "", netto: "32.40" }]);
+    const felder = toFields(parsed);
+    expect(felder.amounts).toEqual([]);
+    expect(felder.warnings[0]).toMatch(/^Steuersatz nicht lesbar/);
+  });
+
+  it("lässt eine Liste mit fremden Einträgen am Schema scheitern", () => {
+    expect(() => parseExtraction(JSON.stringify({ ...ANSWER, positionen: ["Server", null] }))).toThrow(/Belegschema/);
+    expect(() => parseExtraction(JSON.stringify({ ...ANSWER, positionen: "Server" }))).toThrow(/Belegschema/);
+  });
+
+  // #3007: Eine Antwort, die vor der Beleg-Einordnung gültig war, bleibt gültig und gilt als Beleg
+  it("nimmt eine Antwort ohne die Felder zum Belegcharakter an", () => {
+    const { keinBeleg: _keinBeleg, kuenftigeForderung: _kuenftig, abschlagszahlung: _abschlag, vertragsnummer: _vertrag, ...withoutEinordnung } = ANSWER;
+    const parsed = parseExtraction(JSON.stringify(withoutEinordnung));
+    expect(parsed.keinBeleg).toBe(false);
+    expect(parsed.kuenftigeForderung).toBe(false);
+    expect(parsed.abschlagszahlung).toBe(false);
+    expect(parsed.vertragsnummer).toEqual([]);
+    expect(parsed).toEqual(ANSWER);
   });
 
   // Zweites TDD-Review PR #363: Eine Antwort, die vor der Erkennung eigener Rechnungen gültig war, bleibt gültig

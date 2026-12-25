@@ -7,21 +7,21 @@ description: >-
 
 # Umzug nach Haben
 
-Haben übernimmt deinen Bestand aus der bisherigen Buchhaltung, damit du das Abo kündigen kannst; der Abgleich je Jahr zeigt vorher, ob alles da ist. Der Umzug läuft unter **Archiv › Umzug**: Wähle unter **Bisherige Buchhaltung** dein Programm.
+Haben übernimmt deinen Bestand aus der bisherigen Buchhaltung, damit du das Abo kündigen kannst; der Abgleich je Jahr zeigt vorher, ob alles da ist. Der Umzug läuft unter **Einstellungen › Import**: Wähle unter **Bisherige Buchhaltung** dein Programm und klicke **Import starten**. Die Schritte stehen auf einer eigenen Seite; **Einstellungen › Import** über dem Titel führt zurück.
 
 | Bisherige Buchhaltung | Weg | Seite |
 | --- | --- | --- |
 | Lexware Office (Lexoffice) | Public API, Skript über die Web-Oberfläche oder nur Exporte | [Umzug aus Lexoffice](lexoffice.md) |
-| sevDesk | REST-API oder Export „Buchungsdaten & Belegbilder“ | [Umzug aus sevDesk](sevdesk.md) |
+| sevDesk | REST-API, ohne sie ein Skript im Browser, oder Export „Buchungsdaten & Belegbilder“ | [Umzug aus sevDesk](sevdesk.md) |
 | FastBill | API, dazu zwei Skripte im Browser | [Umzug aus FastBill](fastbill.md) |
-| MOCO | API, nur Rechnungen, Angebote, Kontakte und Zeiten | [Umzug aus MOCO](moco.md) |
+| MOCO | API, nur Rechnungen, Angebote, Kontakte, Zeiten und wiederkehrende Zusatzleistungen | [Umzug aus MOCO](moco.md) |
 | BuchhaltungsButler | Exportdateien mit Testlauf | [Umzug aus BuchhaltungsButler](buchhaltungsbutler.md) |
 | Accountable | DATEV-Export mit Originaldokumenten | [Umzug aus Accountable](accountable.md) |
 | WISO EÜR & Kasse | Buchungs-CSV, Listen per CSV-Import | [Umzug aus WISO](wiso.md) |
-| Papierkram | Jahres-ZIP (CSV, PDFs; optional Zeiten, Artikel, Kontoumsätze) | [Umzug aus Papierkram](papierkram.md) |
+| Papierkram | Jahres-ZIP (CSV, PDFs; optional Zeiten, Artikel, Kontoumsätze) oder API (Kontakte, Belege, Angebote, Kontoumsätze) | [Umzug aus Papierkram](papierkram.md) |
 | eigener Exportadapter | geprüftes JSON-Paket über die Betreiber-CLI | [Belegimport](belegimport.md) |
 
-<img src="screenshot-archiv.png" alt="Seite Archiv mit den Schritten des Umzugs und dem Abgleich je Geschäftsjahr" width="900">
+<img src="screenshot-archiv.png" alt="Einstellungen › Import mit dem CSV-Import und dem Start des Umzugs" width="900">
 
 ## Worum es geht
 
@@ -59,7 +59,7 @@ Umsätze bis zum [Stichtag](#stichtag) gehören nicht in den Bankabgleich, weder
 
 ## Die Schritte
 
-Die Seite **Archiv** zeigt die Schritte nummeriert. Bei einem Weg ohne API fallen Schritt 1 und 2 weg oder werden zum Hochladen des Exports.
+Die Seite nach **Import starten** führt Schritt für Schritt: Oben stehen alle Schritte, darunter der aktuelle, mit **Zurück** und **Weiter** gehst du durch; ein Klick auf einen Schritt oben springt direkt dorthin. Der Schritt steht in der Adresse: Neu laden bleibt dort, Zurück im Browser geht zum vorigen Schritt. Bei einem Weg ohne API fallen Schritt 1 und 2 weg oder werden zum Hochladen des Exports.
 
 1. **Verbindung:** Zugang zum alten Programm eintragen.
 2. **Abruf:** Kontakte, Rechnungen und Belege holen.
@@ -73,7 +73,7 @@ Bei sevDesk steht nach den offenen Posten noch ein Schritt für die [Anlagen](se
 
 Trag den Zugang ein (API-Schlüssel, Token oder Login, je nach Programm) und klicke **Prüfen und speichern**. Haben fragt damit einmal beim Anbieter an; klappt das, stimmen die Angaben. Der Zugang wird verschlüsselt gespeichert und steht weder im Änderungsprotokoll noch im Jahresexport.
 
-Haben liest nur und ändert im alten Programm nichts; die einzige Ausnahme ist der [DATEV-Export über die API von sevDesk](sevdesk.md#schritt-3-5-und-6). Entferne den Zugang nach dem Umzug in Haben. Das löscht ihn nur in Haben; widerrufe ihn auch beim Anbieter.
+Haben liest nur und ändert im alten Programm nichts; die einzige Ausnahme ist der Auftrag für den DATEV-Export bei sevDesk, [über die API](sevdesk.md#schritt-3-5-und-6) oder [per Skript](sevdesk.md#sicherung-aus-der-web-oberfläche). Entferne den Zugang nach dem Umzug in Haben. Das löscht ihn nur in Haben; widerrufe ihn auch beim Anbieter.
 
 ## Schritt 2: Abruf
 
@@ -81,7 +81,7 @@ Haben liest nur und ändert im alten Programm nichts; die einzige Ausnahme ist d
 
 - **Kontakte:** Gibt es in Haben schon einen Kontakt mit demselben Namen (Groß- und Kleinschreibung egal), der nicht aus derselben Quelle stammt, verknüpft Haben ihn, statt einen zweiten anzulegen; er behält seine Angaben. Der Fortschritt zählt das unter „verknüpft“.
 - **Belege:** Beträge rechnet Haben in Cent um; maßgeblich sind Brutto und Steuer des Belegs, Netto ergibt sich daraus. Entwürfe bleiben draußen.
-- **Fortsetzen:** Ein neuer Abruf überspringt alles, was schon im Archiv liegt, und holt fehlende Belege und Dateien nach.
+- **Fortsetzen:** Ein neuer Abruf überspringt alles, was schon im Archiv liegt, und holt fehlende Belege und Dateien nach. Bei sevDesk trägt er auch den [Zahlungsstand](sevdesk.md#zahlungen) nach.
 
 Der Schritt ist erledigt, wenn ein Lauf fertig und die Liste der fehlgeschlagenen Belege leer ist.
 
@@ -98,12 +98,15 @@ Der Schritt ist erledigt, wenn ein Lauf fertig und die Liste der fehlgeschlagene
 
 Rechnungen, die deine Kunden noch nicht bezahlt haben, und Eingangsrechnungen, die du noch zahlen musst, sollen nach dem Umzug in Haben bezahlt werden. Dieser Schritt listet sie auf, sobald Belege da sind. Mit **Übernehmen** (oder **Alle … übernehmen**) holst du sie herüber:
 
-- Eine offene **Ausgangsrechnung** wird eine festgeschriebene Rechnung in Haben, mit dem Original-PDF und der Nummer aus dem alten Programm; ohne Nummer bekommt sie `LX-` (Lexoffice), `SD-` (sevDesk) oder `FB-` (FastBill) plus die Kennung von dort. Je Steuersatz entsteht eine Position. Fehlt der Kunde, legt Haben ihn aus der Rechnungsadresse an.
-- Ein offener **Ausgabebeleg** wird ein gebuchter Beleg mit Zahlung „Bank“, mit Datei, Lieferant, Nummer, Datum, Fälligkeit und Beträgen je Steuersatz. Die Kategorie leitet Haben aus dem alten Programm ab; sie zählt nur für die Aufteilung in der EÜR.
-- Die offene **Zahllast einer Voranmeldung** wird kein Beleg, denn sie ist keine Betriebsausgabe. Ihre Lastschrift ordnest du im Bankabgleich als **Umsatzsteuer an das Finanzamt** zu (SKR03 1780, SKR04 3820); in der EÜR steht sie in der Zeile „An das Finanzamt gezahlte Umsatzsteuer“.
+- Eine offene **Ausgangsrechnung** wird eine festgeschriebene Rechnung in Haben, mit dem Original-PDF und der Nummer aus dem alten Programm; ohne Nummer bekommt sie `LX-` (Lexoffice), `SD-` (sevDesk) oder `FB-` (FastBill) plus die Kennung von dort. Je Steuersatz entsteht eine Position.
+- Ein offener **Ausgabebeleg** wird ein gebuchter Beleg mit Zahlung „Bank“, mit Datei, Lieferant, Nummer, Datum, Fälligkeit und Beträgen je Steuersatz. Die Kategorie leitet Haben aus dem alten Programm ab, je Position eine, soweit es sie liefert; sie zählt nur für die Aufteilung in der EÜR.
+- Die offene **Zahllast einer Voranmeldung** wird kein Beleg, denn sie ist keine Betriebsausgabe. Ihre Lastschrift ordnest du im Bankabgleich als **Umsatzsteuer-Voranmeldung (Zahlung oder Erstattung)** zu (SKR03 1780, SKR04 3820); in der EÜR steht sie in der Zeile „An das Finanzamt gezahlte Umsatzsteuer“.
+
+
+Fehlt der Ausgangsrechnung ein verknüpfter Kontakt, nutzt Haben einen einzelnen aktiven Kontakt gleichen Namens (ohne Rand-Leerzeichen, unabhängig von Groß- und Kleinschreibung) und ergänzt bei Bedarf die Kundenrolle. Bei keinem oder mehreren Treffern oder wenn sich die beiderseits angegebene PLZ oder der Ort unterscheiden, legt Haben den Kontakt aus der Rechnungsadresse neu an.
 
 > [!CAUTION]
-> **Übernehmen** lässt sich nicht rückgängig machen: Die Rechnung ist danach festgeschrieben, der Beleg gebucht, und der [Stichtag](#stichtag) steht für alle weiteren Posten fest. Eine übernommene Rechnung korrigierst du nur noch mit einer [Stornorechnung](rechnungen-korrigieren.md#storno-und-rechnungskorrektur); einen übernommenen Beleg kannst du gar nicht stornieren, weil seine Vorsteuer im alten Programm angemeldet ist ([Stornieren](belege.md#stornieren-und-neu-erfassen)). Prüfe vorher Stichtag, Kontakt und Beträge.
+> **Übernehmen** lässt sich nicht rückgängig machen: Die Rechnung ist danach festgeschrieben, der Beleg gebucht, und der [Stichtag](#stichtag) steht für alle weiteren Posten fest. Eine übernommene Rechnung korrigierst du nur noch mit einer [Stornorechnung](rechnungen-korrigieren.md#storno-und-rechnungskorrektur); einen übernommenen Beleg kannst du gar nicht stornieren, weil er schon im alten Programm gebucht ist, mit Vorsteuerabzug auch angemeldet ([Stornieren](belege.md#stornieren-und-neu-erfassen)). Prüfe vorher Stichtag, Kontakt und Beträge. Bei sevDesk vorher **Erneut abrufen**: Haben trägt dann Zahlungen nach, die dort seit dem letzten Abruf dazugekommen sind ([Zahlungen](sevdesk.md#zahlungen)).
 
 Danach ordnest du die Zahlung wie gewohnt im [Bankabgleich](bank.md) zu. Sie muss in Haben ankommen: Ruft Haben die Bank erst ab einem späteren Tag ab, lädst du den Kontoauszug für die Tage zwischen Stichtag und Abrufbeginn als Datei hoch.
 
@@ -129,10 +132,29 @@ Erlös und Aufwand stehen schon in den alten Büchern. Haben bucht deshalb gegen
 | --- | --- |
 | Rechnung, Ist-Versteuerung | Noch nicht angemeldet; fällig mit dem Zahlungseingang in Haben, in der Voranmeldung des Zahlungsmonats |
 | Rechnung, Soll-Versteuerung | Schon im alten Programm angemeldet; Haben zählt sie nicht noch einmal |
+| Rechnung zu 0 % | Ohne Kennzahl, auch Zahlung, Ausbuchung, Storno und Korrektur in Haben: Haben übernimmt Rechnungen aus Lexoffice und sevDesk als „Regulär“ ohne ihre Steuerart, und 0 % kann dort auch steuerfrei, Ausland oder Kleinunternehmer sein. War es Photovoltaik (§ 12 Abs. 3 UStG), trägst du in der Voranmeldung unter [Werte von Hand ändern](umsatzsteuer.md#werte-von-hand-ändern) in Kz 87 ein, was Haben sonst melden würde: bei Ist Zahlungen und Erstattungen, bei Soll nur Minderungen wie Skonto, Forderungsausfall (auch in Kz 50), Storno und Korrektur. Die [Umsatzsteuererklärung](jahreserklaerung.md#umsatzsteuererklärung) rechnet Haben ohne diese Beträge |
 | Eingangsbeleg | Vorsteuer schon im alten Programm angemeldet; Haben zählt sie nicht noch einmal |
-| Eingangsbeleg mit [nicht abziehbaren Geschenken](belege.md#kategorien) | Keine Vorsteuer ([§ 15 Abs. 1a UStG](https://www.gesetze-im-internet.de/ustg_1980/__15.html)); die Zahlung zählt in der EÜR brutto in der Spalte „nicht abziehbar“. Hat das alte Programm die Vorsteuer abgezogen, korrigierst du dort |
+| Eingangsbeleg als Kleinunternehmer oder [ohne Vorsteuerabzug](belege.md#ohne-vorsteuerabzug) | Keine Vorsteuer ([§ 15 Abs. 2 Satz 1 Nr. 1 UStG](https://www.gesetze-im-internet.de/ustg_1980/__15.html), als Kleinunternehmer mit [§ 19 Abs. 1](https://www.gesetze-im-internet.de/ustg_1980/__19.html)); die Zahlung zählt in der EÜR brutto in der Kategorie jeder Position |
+| Eingangsbeleg mit [nicht abziehbaren Geschenken](belege.md#kategorien) | Keine Vorsteuer aus dieser Position, die übrigen behalten sie ([§ 15 Abs. 1a UStG](https://www.gesetze-im-internet.de/ustg_1980/__15.html)); ihr Anteil an der Zahlung zählt in der EÜR brutto in der Spalte „nicht abziehbar“. Hat das alte Programm die Vorsteuer abgezogen, korrigierst du dort |
 | Gutschrift an einen Kunden, Ist-Versteuerung | Minderung noch nicht angemeldet; die Rückzahlung im Bankabgleich mindert sie im Monat der Zahlung ([§ 17 Abs. 1 Satz 8 UStG](https://www.gesetze-im-internet.de/ustg_1980/__17.html)) |
 | Gutschrift an einen Kunden (Soll) oder vom Lieferanten | Mit dem Datum der Gutschrift im alten Programm gemeldet; Haben zählt sie nicht noch einmal. Erstattet sie schon Bezahltes, wäre die Minderung erst mit der Rückzahlung fällig (§ 17 Abs. 1 Satz 8 UStG); eine Abweichung zeigt der Abgleich |
+
+Ob Haben bei einem übernommenen Eingangsbeleg Vorsteuer abzieht, richtet sich nach dem Kleinunternehmer-Stand am Tag der Leistung, nicht nach dem Eingang der Rechnung oder dem Tag der Übernahme ([UStAE 15.1 Abs. 5 und 6](https://usth.bundesfinanzministerium.de/usth/2024/A-Umsatzsteuergesetz/IV-Steuer-und-Vorsteuer/Paragraf-15/ae-15-1.html)):
+
+- Den Tag der Leistung nimmt Haben aus dem Leistungsdatum, wenn das alte Programm eines mitliefert, sonst das Belegdatum. Bei einem Leistungszeitraum ist es sein letzter Tag, auch wenn er über den Wechsel reicht: Eine sonstige Leistung über einen Zeitraum ist erst mit seinem Ende ausgeführt ([UStAE 13.1 Abs. 3 Satz 2](https://usth.bundesfinanzministerium.de/usth/2024/A-Umsatzsteuergesetz/IV-Steuer-und-Vorsteuer/Paragraf-13/ae-13-1.html)).
+- Waren Teilleistungen vereinbart, etwa je Monat, oder fasst der Beleg mehrere Lieferungen oder Leistungen zusammen, zählt jede für sich (UStAE 15.2 Abs. 2 Satz 11, 13.1 Abs. 2 Satz 3 und Abs. 3 Satz 1). Das weiß Haben nicht; reicht ein solcher Beleg über den Wechsel, kläre ihn mit der Steuerberatung.
+- Den Tag des Wechsels kennt Haben aus „Regelbesteuerung ab“: in den [Firmendaten](einrichtung.md#wechsel-zur-regelbesteuerung) oder, wenn du bis zum Umzug Kleinunternehmer warst, in den [Fragen zur Einrichtung](einrichtung.md#fragen-zur-einrichtung) bei „Warst du vorher Kleinunternehmer?“. Sonst ist es der Tag, an dem du den Haken in den Firmendaten geändert hast. Trage ihn vor der ersten Übernahme ein. Die Übernahmebuchung am Tag nach dem Stichtag sperrt diesen und frühere Wechseltage.
+- Warst du am Belegdatum Kleinunternehmer, am Tag der Leistung aber regelbesteuert, etwa bei einer Vorauszahlungsrechnung vor dem Wechsel zur Regelbesteuerung oder bei einer Rechnung nach dem Wechsel zum Kleinunternehmer für eine Leistung davor, zieht Haben die Vorsteuer ab. Das alte Programm hat sie nicht angemeldet, darauf weist die Notiz am Beleg hin. Trage sie nach:
+    - für die Zeit, in der du Leistung und Rechnung beide hattest ([UStAE 15.2 Abs. 2 Satz 6](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/Umsatzsteuer-Anwendungserlass-aktuell.pdf?__blob=publicationFile&v=44#page=584)), bei Zahlung nach dem Wechsel, aber vor der Leistung, für die Zeit der Zahlung ([UStAE 15.3 Abs. 1 Satz 2](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/Umsatzsteuer-Anwendungserlass-aktuell.pdf?__blob=publicationFile&v=44#page=615)),
+    - in einer Voranmeldung nach dem Stichtag mit [Werte von Hand ändern](umsatzsteuer.md#werte-von-hand-ändern), für eine Zeit davor als Berichtigung,
+    - in der Umsatzsteuererklärung des Jahres, die Haben ohne diesen Betrag rechnet: Gib sie dann in [Mein ELSTER](elster-abgabe.md#über-mein-elster) ab.
+- Warst du am Belegdatum regelbesteuert, am Tag der Leistung aber Kleinunternehmer, zieht Haben keine Vorsteuer ab, etwa bei einer Rechnung nach dem Wechsel zur Regelbesteuerung für eine Leistung davor oder bei einer Rechnung vor dem Wechsel zum Kleinunternehmer für eine Leistung danach. Das alte Programm hat sie angemeldet, darauf weist die Notiz am Beleg hin. Berichtige die Voranmeldung, in der sie steht.
+- Hast du auf eine Rechnung, deren Leistung erst nach dem Wechsel lag, schon vor dem Wechsel gezahlt, kläre sie mit der Steuerberatung: Für das Gezahlte gilt statt Nachtragen oder Berichtigen nur [§ 15a UStG](https://www.gesetze-im-internet.de/ustg_1980/__15a.html) zum Tag des Wechsels ([amtlicher UStAE, Abschnitt 15.3 Abs. 2, Stand 13.11.2026](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/Umsatzsteuer-Anwendungserlass-aktuell.pdf?__blob=publicationFile&v=44#page=615)).
+
+„Ohne Vorsteuerabzug“ nimmt Haben wie beim Buchen aus den Firmendaten beim Übernehmen; steuerlich zählt auch dafür der Stand am Tag der Leistung ([UStAE 15.12 Abs. 2](https://usth.bundesfinanzministerium.de/usth/2024/A-Umsatzsteuergesetz/IV-Steuer-und-Vorsteuer/Paragraf-15/ae-15-12.html)). Hat sich die Einstellung bis zur Übernahme geändert, oder der Kleinunternehmer-Stand mit dem Umzug und Haben kennt den Stand davor nicht (etwa beim Wechsel zum Kleinunternehmer), gibst du die Anlage EÜR in [Mein ELSTER](elster-abgabe.md#über-mein-elster) ab und setzt dort die Steuer dieser Belege um:
+
+- Leistung aus der Zeit als Kleinunternehmer oder ohne Vorsteuerabzug: von den gezahlten Vorsteuerbeträgen in die Kategorie.
+- Leistung aus der Zeit mit Vorsteuerabzug: aus der Kategorie zu den gezahlten Vorsteuerbeträgen.
 
 Zahlungen nach dem Stichtag zählen in EÜR und Voranmeldung von Haben: In der EÜR zählt der Zufluss ([§ 11 Abs. 1 EStG](https://www.gesetze-im-internet.de/estg/__11.html)), bei Ist-Versteuerung entsteht die Umsatzsteuer mit der Vereinnahmung ([§ 13 Abs. 1 Nr. 1 Buchst. b UStG](https://www.gesetze-im-internet.de/ustg_1980/__13.html)). Die Buchung gegen 9000 berührt die EÜR nicht.
 
@@ -142,15 +164,19 @@ Statt des Knopfs steht der Grund da. Eine Gutschrift an einen Kunden wird Korrek
 
 | Hinweis | Was du tust |
 | --- | --- |
-| nach dem Stichtag ausgestellt | Gehört in die Bücher von Haben: dort als Rechnung bzw. Beleg erfassen, oder im Einzelunternehmen den Stichtag später setzen |
+| nach dem Stichtag ausgestellt | Gehört in die Bücher von Haben: dort als Rechnung bzw. Beleg erfassen, oder im Einzelunternehmen den Stichtag später setzen. Eine Gutschrift an einen Kunden zu einer Rechnung davor, die du nicht als offenen Posten übernommen hast, übernimmst du mit [Ausgangsrechnung hochladen](rechnungen.md#storno-oder-korrektur-zu-einer-rechnung-vor-dem-start); zu einer übernommenen erstellst du in Haben eine [Rechnungskorrektur](rechnungen-korrigieren.md#storno-und-rechnungskorrektur) |
 | bis zum Stichtag teilweise bezahlt | Den Rest im alten Programm ausgleichen oder die Zahlung in Haben direkt buchen |
 | Stand am Stichtag unklar | Im alten Programm prüfen, wann und was gezahlt wurde, und von Hand erfassen |
+| Stand am Stichtag unklar (Original storniert) | Nichts: Ein storniertes Original ist weder Forderung noch Verbindlichkeit |
 | Fremdwährung, Steuersatz außer 19, 7 und 0 %, Betrag nicht positiv | Von Hand in Haben erfassen |
-| Umsatzsteuer an das Finanzamt | Die Zahlung im Bankabgleich als „Umsatzsteuer an das Finanzamt“ zuordnen, eine Sondervorauszahlung als „Sondervorauszahlung (Dauerfristverlängerung)“ |
+| Umsatzsteuer an das Finanzamt | Die Zahlung im Bankabgleich als „Umsatzsteuer-Voranmeldung (Zahlung oder Erstattung)“ zuordnen, eine Sondervorauszahlung als „Sondervorauszahlung bei Dauerfristverlängerung (Zahlung oder Erstattung)“, Umsatzsteuer aus Jahreserklärung oder Bescheid als „[Steuerzahlung](bank-steuern-darlehen.md#steuerzahlungen)“ |
 | Gutschrift zu Rechnung …, die noch offen ist | Erst die Rechnung übernehmen; **Alle … übernehmen** macht das in dieser Reihenfolge |
 | Einnahmebeleg | Keine Rechnung: den Zahlungseingang direkt buchen. Ist die Umsatzsteuer schon angemeldet (Soll-Versteuerung), darf sie in Haben nicht noch einmal anfallen |
 | Privatentnahme bzw. -einlage, Stammkapital oder Darlehen, Gesellschafter, Steuern vom Einkommen, Geldtransit | Weder Einnahme noch Ausgabe: die Zahlung im Bankabgleich der genannten Art zuordnen, Stammkapital direkt buchen |
 | Gewerbesteuer, Einkommensteuer (Einzelunternehmen) | Gewerbesteuer ist keine Betriebsausgabe ([§ 4 Abs. 5b EStG](https://www.gesetze-im-internet.de/estg/__4.html)), Einkommen- und Kirchensteuer sind privat ([§ 12 Nr. 3 EStG](https://www.gesetze-im-internet.de/estg/__12.html)): als „Steuerzahlung“ zuordnen |
+| Ganz nicht abzugsfähige Bewirtung, Bewirtung unklar oder mehr als 30 % auf dem Konto der nicht abzugsfähigen (sevDesk, bei EÜR) | Eine Position steht auf dem Konto der nicht abzugsfähigen Bewirtung, ohne abzugsfähige daneben oder mit mehr als 30 % der Bewirtung (ohne Trinkgeld). Haben zieht von Bewirtung immer 70 % ab, auch wenn nichts abziehbar ist, etwa ohne Nachweis ([§ 4 Abs. 5 Satz 1 Nr. 2 EStG](https://www.gesetze-im-internet.de/estg/__4.html)). Das Konto in sevDesk prüfen: Ist sie doch abziehbar, von Hand erfassen, sonst die Buchung mit der Steuerberatung klären |
+| Kategorien der Positionen passen nicht zu Netto und Steuersatz (bei EÜR) | Der Beleg hat mehrere Kategorien, aber ihre Beträge ergeben nicht die des Belegs, oder Plus und Minus stehen im selben Steuersatz. Im alten Programm prüfen und von Hand erfassen. Ein übernommener Beleg ließe sich nicht mehr ändern |
+| Mehrere Kategorien ohne Betrag je Kategorie (Papierkram-ZIP und FastBill, bei EÜR) | Haben kann den Betrag nicht aufteilen. Von Hand erfassen, mit einer Position je Kategorie |
 | Datei fehlt, Abruf fehlgeschlagen oder XML der E-Rechnung fehlt | Datei im alten Programm anhängen und **Erneut abrufen**; bei einer Sicherung oder einem Export die neue Datei hochladen |
 
 Außerdem lehnt Haben ab, wenn die Rechnungsnummer in Haben schon vergeben ist, wenn sich die Steuer aus den Positionen nicht centgenau nachbilden lässt ([Netto- oder Bruttopreise](rechnungen.md#nettopreise-oder-bruttopreise)) oder wenn die Datei schon als Beleg in Haben liegt (dann bezahlst du dort).
@@ -167,7 +193,7 @@ Was die API nicht liefert, lädst du als Datei hoch: Art, Geschäftsjahr (beim D
 | Kontoauszug | von der Bank, als PDF | Ablegen |
 | Sonstiges | alles andere, was du aufheben willst | Ablegen |
 
-Jede Datei bleibt byte-genau erhalten und liegt unter ihrem SHA-256. Dieselbe Datei zweimal lehnt Haben ab.
+Jede Datei bleibt byte-genau erhalten, Haben erkennt sie an ihrem SHA-256. Dieselbe Datei zweimal lehnt Haben ab.
 
 > [!IMPORTANT]
 > Bei IDEA-Export, ELSTER-Protokollen und Kontoauszügen ist das **Geschäftsjahr** Pflicht; danach richten sich Abgleich und Jahresexport.
@@ -195,13 +221,16 @@ Für jedes Geschäftsjahr, aus dem Belege, Buchungen oder Dateien vorliegen, zei
 | Jeder Beleg hat eine Datei | kein Beleg des Jahres ohne Datei ist; bestätigte und Buchungen ohne Beleg zählen getrennt ([Dateistand](#dateistand)). **Belege mit fehlender Datei ansehen** zeigt die Liste |
 | DATEV-Buchungsstapel übernommen | Buchungen mit Datum in diesem Jahr eingelesen sind |
 | Jede Buchung mit Belegnummer findet ihren Beleg | jede Buchung mit Belegfeld 1 einen Beleg mit derselben Nummer (Leerzeichen, führende Nullen und Groß-/Kleinschreibung egal) oder über den Beleglink findet; Buchungen ohne Belegnummer, etwa Umbuchungen, zählt Haben nur |
+| Kein übernommener Posten schon vor dem Stichtag bezahlt | nur bei sevDesk und nur sichtbar, wenn nicht erfüllt: Nach einem späteren Abruf war ein übernommener Posten schon bis zum Stichtag ganz oder teilweise ausgeglichen. In Haben ändert sich nichts; prüfe ihn. Bei einer Rechnung verschwindet der Punkt mit ihrer Stornorechnung, bei einem Beleg bleibt er stehen |
 | IDEA-Export archiviert | eine Datei der Art IDEA mit diesem Jahr vorliegt |
 | ELSTER-Protokolle archiviert | mindestens ein ELSTER-Protokoll mit diesem Jahr vorliegt |
 | Kontoauszüge archiviert | mindestens ein Kontoauszug mit diesem Jahr vorliegt |
 
 Daneben stehen Einnahmen netto, Umsatzsteuer, Ausgaben netto und Vorsteuer nach Belegdatum und die letzte Rechnungsnummer des Jahres. Vergleiche die Summen mit den Auswertungen im alten Programm.
 
-Was weder Einnahme noch Ausgabe ist (Privates, Geldtransit, Darlehen, bei GmbH und UG Gesellschafter, Kapital und Steuern vom Einkommen), fehlt in diesen Summen und steht in einer eigenen Tabelle **Weder Einnahme noch Ausgabe**. Weicht eine Summe ab, steckt der Unterschied oft hier.
+Was weder Einnahme noch Ausgabe ist (Privates, Geldtransit, Darlehen, aus sevDesk und Papierkram die Umsatzsteuer an das Finanzamt, bei GmbH und UG Gesellschafter, Kapital und Steuern vom Einkommen), fehlt in diesen Summen und steht in einer eigenen Tabelle **Weder Einnahme noch Ausgabe**. Weicht eine Summe ab, steckt der Unterschied oft hier.
+
+Stehen danach unter **Fristen** Voranmeldungen oder Erklärungen, die schon ohne Haben abgegeben sind, führt **Beginn der Fristen festlegen** zur [Einstellung dafür](fristen.md#beginn-nach-einem-umzug).
 
 Gibt es für ein Jahr keine Belege, rechnet Haben die Summen näherungsweise aus dem DATEV-Stapel: Erlöse und Aufwand nach Kontenklassen (SKR03 8 sowie 3 und 4, SKR04 4 sowie 5 und 6), die Steuer wie im [Abschluss aus dem Stapel](#abschluss-aus-dem-datev-stapel-gmbh-und-ug) oder aus den Steuerkonten. Bei § 13b und beim innergemeinschaftlichen Erwerb zählt nur der Nettobetrag; Umbuchungen zwischen Steuerkonten zählen nicht.
 
@@ -214,9 +243,11 @@ Hat ein Jahr Belege, klappt in seiner Karte **Umsatzsteuer je Monat** die Kennza
 | Kz 81, Kz 86 | Bemessungsgrundlage der Umsätze zu 19 bzw. 7 % |
 | Kz 66 | Vorsteuer aus Ausgabebelegen nach Belegdatum |
 | Kz 21, 41, 43, 45, 60 … | Sonderfälle nach der Steuerart der Rechnung; erscheinen nur, wenn im Jahr etwas drinsteht |
+| Kz 46, 47, 84, 85, 67, 89, 93, 61 | Bezüge, für die du die Steuer selbst schuldest (§ 13b, innergemeinschaftlicher Erwerb), nach Belegdatum; erscheinen nur, wenn im Jahr etwas drinsteht |
 | Steuerfrei | Kz 48 nach § 4 Nr. 8–29 UStG, als Kleinunternehmer ab 2025 ebenfalls Kz 48 ([Umsätze ohne Steuer](umsatzsteuer.md#umsätze-ohne-steuer-kz-21-41-43-45-und-48)) |
 | OSS | Fernverkäufe und elektronische Dienstleistungen über das OSS-Verfahren; gehören nicht in die Voranmeldung |
 | Andere Sätze | 0 %, Altsätze und unbekannte Steuerarten, nur zur Information |
+| Andere Bezüge | Ausgaben mit eigener Steuerart (sevDesk), § 13b oder innergemeinschaftlichem Erwerb (Lexware Office), deren Kennzahlen Haben nicht kennt oder nicht abgerufen hat; netto, nur zur Information |
 
 Bei Soll-Versteuerung zählen Einnahmen nach Belegdatum. Bei Ist-Versteuerung zählen sie im Monat der einzelnen Zahlungen; eine Teilzahlung lässt den Rest offen, Skonto, Mahnkosten und Forderungsausfälle zählen nicht, eine Zahlung an einer stornierten Rechnung ebenfalls nicht. Kz 21, 41, 45 und 60 zählen auch bei Ist-Versteuerung im Monat der Rechnung. Gutschriften mindern die Umsätze.
 
@@ -243,14 +274,14 @@ Die Bestätigung speichert Name, Uhrzeit und Notiz und lässt sich mit Grund zur
 
 ## Skripte im Browser
 
-Wo die Schnittstelle Daten nicht hergibt, holt ein Skript aus deiner Haben-Instanz sie in deinem angemeldeten Browser: die [Sicherung aus Lexware Office](lexoffice.md#sicherung-aus-der-web-oberfläche) sowie [Belege](fastbill.md#belege-die-fastbill-nur-im-browser-herausgibt) und [Buchungsstapel](fastbill.md#buchungsstapel-per-skript) aus FastBill. Du kopierst es in Haben mit **Skript kopieren**, fügst es in der Konsole der Entwicklerwerkzeuge (F12) ein und lädst die heruntergeladenen Dateien in Haben hoch. Es ändert beim Anbieter nichts und schickt nichts an Haben.
+Wo die Schnittstelle Daten nicht hergibt, holt ein Skript aus deiner Haben-Instanz sie in deinem angemeldeten Browser: die Sicherung aus [Lexware Office](lexoffice.md#sicherung-aus-der-web-oberfläche) und [sevDesk](sevdesk.md#sicherung-aus-der-web-oberfläche) sowie [Belege](fastbill.md#belege-die-fastbill-nur-im-browser-herausgibt) und [Buchungsstapel](fastbill.md#buchungsstapel-per-skript) aus FastBill. Du kopierst es in Haben mit **Skript kopieren**, fügst es in der Konsole der Entwicklerwerkzeuge (F12) ein und lädst die heruntergeladenen Dateien in Haben hoch. Es schickt nichts an Haben und ändert beim Anbieter nichts, außer dem [Auftrag für den DATEV-Export bei sevDesk](sevdesk.md#sicherung-aus-der-web-oberfläche).
 
 > [!WARNING]
 > Füge in die Konsole nur dieses Skript aus deiner eigenen Haben-Instanz ein, nie Code, den dir jemand schickt. Kein Support fragt dich danach.
 
 ### Darf ich das?
 
-Wir halten das für zulässig, können es aber nicht zusichern; das ist keine Rechtsberatung. Das Skript ist dafür gedacht, deine eigenen Daten zum Umzug mitzunehmen, nicht für den laufenden Betrieb. Du holst sie mit deiner eigenen Anmeldung, das Skript umgeht keinen Schutz und ändert nichts. Dafür sprechen:
+Wir halten das für zulässig, können es aber nicht zusichern; das ist keine Rechtsberatung. Das Skript ist dafür gedacht, deine eigenen Daten zum Umzug mitzunehmen, nicht für den laufenden Betrieb. Du holst sie mit deiner eigenen Anmeldung, das Skript umgeht keinen Schutz und ändert nichts an deinen Daten. Dafür sprechen:
 
 - **EU Data Act** ([Verordnung (EU) 2023/2854](https://eur-lex.europa.eu/eli/reg/2023/2854/oj), Art. 23 ff., seit 12. September 2025): Anbieter von Cloud- und Software-Diensten dürfen den Wechsel zu einem anderen Dienst und die Mitnahme deiner Daten nicht behindern.
 - **Datenübertragbarkeit** ([Art. 20 DSGVO](https://eur-lex.europa.eu/eli/reg/2016/679/oj)), soweit die Daten dich als Person betreffen, etwa als Einzelunternehmer.
@@ -320,7 +351,7 @@ Hat sich seit dem Anzeigen etwas geändert, lehnt Haben ab; lade die Seite neu. 
 | --- | --- |
 | Offene Posten | Schon übernommene Posten rechnet der Vorschlag heraus. Ein später übernommener Posten mit Datum davor bekommt Rechnung bzw. Beleg für den Bankabgleich, aber keine zweite Buchung gegen 9000 |
 | Anlagen | Ebenso; die Anlage verweist dann auf die Eröffnung |
-| Umsatzsteuer | Die Steuerkonten werden mit ihrem Saldo vorgetragen und zählen nicht in der Voranmeldung, denn sie gehören zu Zeiträumen des Vorjahres ([§ 18 Abs. 1](https://www.gesetze-im-internet.de/ustg_1980/__18.html), [§ 16 Abs. 1 Satz 2 UStG](https://www.gesetze-im-internet.de/ustg_1980/__16.html)). Die Zahllast für Dezember ordnest du im Bankabgleich als **Umsatzsteuer an das Finanzamt** zu (SKR03 1780, SKR04 3820) |
+| Umsatzsteuer | Die Steuerkonten werden mit ihrem Saldo vorgetragen und zählen nicht in der Voranmeldung, denn sie gehören zu Zeiträumen des Vorjahres ([§ 18 Abs. 1](https://www.gesetze-im-internet.de/ustg_1980/__18.html), [§ 16 Abs. 1 Satz 2 UStG](https://www.gesetze-im-internet.de/ustg_1980/__16.html)). Die Zahllast für Dezember ordnest du im Bankabgleich als **Umsatzsteuer-Voranmeldung (Zahlung oder Erstattung)** zu (SKR03 1780, SKR04 3820) |
 | Kasse | Der Kassenbestand wird Anfangsbestand im [Kassenbuch](kasse.md), ohne eigene Zeile |
 
 Stornieren lässt sich die Eröffnung wie jede manuelle Buchung, solange nichts ohne eigene Buchung auf ihr aufbaut (später übernommene Posten, Anlagen, ein Kassenbuch, das sonst negativ würde); sonst korrigierst du mit einer Umbuchung.

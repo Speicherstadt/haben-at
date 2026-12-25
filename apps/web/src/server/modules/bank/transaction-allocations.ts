@@ -2,12 +2,15 @@ import { darlehenText, kategorieAnzeige, steuerzahlungText } from "@haben/core";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { formatDate } from "../../../lib/format.ts";
 import { db, schema } from "../../db/index.ts";
+import { allocationFiles } from "./allocation-files.ts";
+import { allocationNotes } from "./allocation-notes.ts";
+import { automatischZugeordnetSql } from "./auto-zuordnung-kennzeichen.ts";
 import { buchungenZu } from "../buchhaltung/index.ts";
 import { gbrPartnerDerBuchung, loadCompany } from "../stammdaten/index.ts";
 import { ustvaLabels } from "../umsatzsteuer/index.ts";
 
-export async function transactionAllocations(id: string) {
-  const allocationRows = await db
+function allocationRowsForTransaction(id: string) {
+  const rows = db
     .select({
       id: schema.allocations.id,
       kind: schema.allocations.kind,
@@ -52,16 +55,31 @@ export async function transactionAllocations(id: string) {
       ownAccountNumber: schema.ownAccounts.account,
       ownAccountName: schema.ownAccounts.name,
       ownAccountParent: schema.ownAccounts.parentCategory,
+      /** Von der Automatik gebucht (auto-zuordnung-kennzeichen.ts) */
+      automatisch: automatischZugeordnetSql(sql`${schema.allocations.id}`).mapWith(Boolean),
     })
     .from(schema.allocations)
     .leftJoin(schema.invoices, eq(schema.invoices.id, schema.allocations.invoiceId))
     .leftJoin(schema.documents, eq(schema.documents.id, schema.allocations.documentId))
     .leftJoin(schema.loans, eq(schema.loans.id, schema.allocations.loanId))
     .leftJoin(schema.ownAccounts, eq(schema.ownAccounts.id, schema.allocations.ownAccountId))
-    .where(eq(schema.allocations.transactionId, id))
-    // Teile einer Aufteilung haben denselben Zeitstempel (eine Transaktion): Erlös vor Gebühr, damit die Reihenfolge feststeht
-    .orderBy(asc(schema.allocations.createdAt), desc(schema.allocations.amount), asc(schema.allocations.id));
+    .where(eq(schema.allocations.transactionId, id));
+  // Teile einer Aufteilung haben denselben Zeitstempel (eine Transaktion): Erlös vor Gebühr, damit die Reihenfolge feststeht
+  return rows.orderBy(asc(schema.allocations.createdAt), desc(schema.allocations.amount), asc(schema.allocations.id));
+}
+
+/** Auch bei gleichem Betrag, Leistungstag und Befreiungsgrund muss der Beleg zum richtigen Teil. */
+function leistungsangabe(tag: string | null, hilfsumsatz: boolean | null | undefined) {
+  if (!tag) return "";
+  const art = hilfsumsatz == null ? "" : hilfsumsatz ? " · Hilfsumsatz" : " · Hauptumsatz";
+  return ` · Leistung am ${formatDate(tag)}${art}`;
+}
+
+export async function transactionAllocations(id: string) {
+  const allocationRows = await allocationRowsForTransaction(id);
   const { kontenrahmen } = await loadCompany();
+  const files = await allocationFiles(allocationRows.filter((a) => a.category === "steuerfrei" && !a.reversesId).map((a) => a.id));
+  const notes = await allocationNotes(allocationRows.map((a) => a.id));
   const reversed = new Set(allocationRows.filter((a) => a.reversesId).map((a) => a.reversesId));
   const vatLabels = await ustvaLabels(allocationRows.flatMap((a) => (a.vatReturnId ? [a.vatReturnId] : [])));
   // Buchung jeder Zuordnung und die Gegenbuchung ihrer Aufhebung: der Weg vom Umsatz ins Journal (#1855)
@@ -74,6 +92,8 @@ export async function transactionAllocations(id: string) {
     .map(({ taxExemption, serviceDate, ...a }) => ({
       ...a,
       reversed: reversed.has(a.id),
+      note: notes.get(a.id) ?? null,
+      files: files.filter((f) => f.allocationId === a.id),
       buchungen: [a, ...allocationRows.filter((r) => r.reversesId === a.id)].flatMap((r) => buchungen.get(r.id) ?? []),
       vatReturnLabel: a.vatReturnId ? (vatLabels.get(a.vatReturnId) ?? null) : null,
       steuerLabel: a.taxType && a.taxYear !== null && a.taxItem ? steuerzahlungText({ art: a.taxType, jahr: a.taxYear, posten: a.taxItem }, a.amount) : null,
@@ -91,7 +111,7 @@ export async function transactionAllocations(id: string) {
                     : null,
               },
               kontenrahmen,
-            ) + (serviceDate ? ` · Leistung am ${formatDate(serviceDate)}` : "")
+            ) + leistungsangabe(serviceDate, taxExemption?.ancillary)
           : null,
     }));
 }

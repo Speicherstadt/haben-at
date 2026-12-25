@@ -1,6 +1,5 @@
 import { createServer, type Server } from "node:http";
 import { Message, type Segment } from "lib-fints";
-import { fintsDay } from "./map.ts";
 import { camtBericht, mt940 } from "./testbank-auszuege.ts";
 
 export { camtBericht };
@@ -93,6 +92,8 @@ export interface FintsTestbank {
      */
     camt: boolean;
     camtXml: Record<string, string[]>;
+    /** HKCAZ: jede Nachricht in einem eigenen HICAZ, wie bei einer Antwort in mehreren Teilen (3040 mit Aufsetzpunkt) */
+    camtGeteilt: boolean;
     anfragen: FintsTestbankAnfrage[];
   };
   schliessen(): Promise<void>;
@@ -173,7 +174,8 @@ function umsatzAntwort(bank: Bank, r: number, art: "HKKAZ" | "HKCAZ", iban = "",
   if (art === "HKCAZ") {
     const nachrichten = bank.zustand.camtXml[iban];
     if (!nachrichten?.length) return [`HIRMS:{n}:2:${r}+9010::Keine CAMT-Nachricht hinterlegt.`];
-    return [ausgefuehrt, `HICAZ:{n}:1:${r}+${iban}+${esc(CAMT_FORMAT)}+${nachrichten.map(binaer).join(":")}`];
+    const teile = bank.zustand.camtGeteilt ? nachrichten.map(binaer) : [nachrichten.map(binaer).join(":")];
+    return [ausgefuehrt, ...teile.map((teil) => `HICAZ:{n}:1:${r}+${iban}+${esc(CAMT_FORMAT)}+${teil}`)];
   }
   const daten = mt940(bank.blz, konto, bank.optionen.umsaetze?.[iban] ?? [], von, bis, bank.zustand.mt940Unlesbar);
   return [ausgefuehrt, `HIKAZ:{n}:7:${r}+${binaer(daten)}`];
@@ -256,13 +258,16 @@ function tanFortsetzung(bank: Bank, hktan: Seg & { tanProcess: string; orderRef?
   return { dialogId, segmente: [OK, ...umsatzAntwort(bank, ref(hktan), auftrag.art === "HKCAZ" ? "HKCAZ" : "HKKAZ", auftrag.iban, auftrag.von, auftrag.bis)] };
 }
 
+/** Tag, wie er im Auftrag steht: lib-fints liest ihn als Mitternacht UTC (dataElements/Dat.js), Tage in Auszügen dagegen lokal (fintsDay) */
+const tagImAuftrag = (datum: Date | undefined) => datum?.toISOString().slice(0, 10);
+
 /** HKKAZ: Umsätze als MT940, HKCAZ: als CAMT; mit SCA erst eine TAN-Anfrage */
 function umsatzAbruf(bank: Bank, segmente: Seg[], anfrage: FintsTestbankAnfrage, dialogId: string, art: "HKKAZ" | "HKCAZ"): Antwort {
   const kaz = feld<{ account: { iban?: string }; from?: Date; to?: Date }>(segmente, art)!;
   const hktan = feld(segmente, "HKTAN");
   const iban = kaz.account.iban;
-  const von = fintsDay(kaz.from);
-  const bis = fintsDay(kaz.to);
+  const von = tagImAuftrag(kaz.from);
+  const bis = tagImAuftrag(kaz.to);
   Object.assign(anfrage, { iban, von, bis });
   if (!hktan && bank.zustand.umsatzTanVerschwiegen) {
     // So antwortete die Consorsbank mit ihrem App-Verfahren (Speicherstadt/haben#654)
@@ -336,6 +341,7 @@ export async function startFintsTestbank(optionen: FintsTestbankOptionen): Promi
       mt940Unlesbar: false,
       camt: false,
       camtXml: {},
+      camtGeteilt: false,
       anfragen: [],
     },
     offen: new Map(),

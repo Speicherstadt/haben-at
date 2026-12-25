@@ -7,9 +7,12 @@ import {
   TAX_TREATMENTS,
   treatmentNote,
   type Cents,
+  type InvoiceDocumentType,
   type Millis,
   type TaxTreatment,
   type UnitLabel,
+  kalenderjahr,
+  datumDeutsch,
 } from "@haben/core";
 import type { InvoiceKind, InvoiceVariant } from "./types.ts";
 
@@ -49,6 +52,15 @@ export const TEXTS = {
   de: {
     titles: { rechnung: "Rechnung", storno: "Stornorechnung", korrektur: "Rechnungskorrektur", angebot: "Angebot" } as Record<InvoiceKind | "angebot", string>,
     variants: { abschlag: "Abschlagsrechnung", schluss: "Schlussrechnung" },
+    /** Belegarten, die anders heißen als „Rechnung“: eigener Titel und wie Storno und Korrektur den Beleg nennen (#3744) */
+    documentTypes: {
+      gutschrift: {
+        title: "Gutschrift",
+        reference: (number: string, date: string) => `zur Gutschrift ${number} vom ${date}`,
+        cancellation: "Die ursprüngliche Gutschrift wird storniert.",
+        correction: "Die ursprüngliche Gutschrift wird um den ausgewiesenen Betrag korrigiert.",
+      },
+    },
     confirmation: "Auftragsbestätigung",
     confirmationNumber: "Bestätigungsnummer",
     deliveryNote: "Lieferschein",
@@ -85,6 +97,8 @@ export const TEXTS = {
     grossColumn: "Brutto",
     totalNet: "Summe netto",
     subtotal: "Zwischensumme",
+    /** Textzeile nach einer Position im XML (#1210) */
+    afterLine: (number: string, text: string) => `Nach Pos. ${number}: ${text}`,
     /** Name einer Paketposition der E-Rechnung ohne Überschrift (#2084) */
     bundle: "Paket",
     documentDiscount: (label: string | null) => (label ? `Gesamtrabatt ${label}` : "Gesamtrabatt"),
@@ -117,6 +131,7 @@ export const TEXTS = {
     quoteTotal: "Angebotssumme",
     reference: (number: string, date: string) => `zur Rechnung ${number} vom ${date}`,
     fromQuote: (number: string, date: string) => `Gemäß unserem Angebot ${number} vom ${date}.`,
+    fromConfirmation: (number: string, date: string) => `Gemäß unserer Auftragsbestätigung ${number} vom ${date}.`,
     abschlagFromQuote: (number: string, date: string) => `Abschlag gemäß Angebot ${number} vom ${date}`,
     cancellation: "Die ursprüngliche Rechnung wird storniert.",
     correction: "Die ursprüngliche Rechnung wird um den ausgewiesenen Betrag korrigiert.",
@@ -137,6 +152,7 @@ export const TEXTS = {
     draft: { mark: "ENTWURF", girocode: "erscheint im endgültigen PDF", file: "Entwurf" },
     phone: "Tel.",
     accountHolder: "Kontoinhaber",
+    payee: "Zahlungsempfänger",
     taxNumber: "Steuernummer",
     vatId: "USt-IdNr.",
     weee: "WEEE-Reg.-Nr.",
@@ -149,15 +165,15 @@ export const TEXTS = {
       supervisoryBoardChair: "Vorsitz des Aufsichtsrats",
     },
     page: (n: string, total: string) => `Seite ${n} von ${total}`,
-    date: (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`,
+    date: datumDeutsch,
     /** Zeitraum kurz, damit er im Infoblock in eine Zeile passt: 01.–30.09.2026, 15.09.–14.10.2026, sonst beide Daten voll */
     period: (from: string, to: string) => {
       const tag = (iso: string) => `${iso.slice(8, 10)}.`;
       const monat = (iso: string) => `${iso.slice(5, 7)}.`;
-      const ende = `${tag(to)}${monat(to)}${to.slice(0, 4)}`;
+      const ende = `${tag(to)}${monat(to)}${kalenderjahr(to)}`;
       if (from.slice(0, 7) === to.slice(0, 7)) return `${tag(from)}–${ende}`;
-      if (from.slice(0, 4) === to.slice(0, 4)) return `${tag(from)}${monat(from)}–${ende}`;
-      return `${tag(from)}${monat(from)}${from.slice(0, 4)} – ${ende}`;
+      if (kalenderjahr(from) === kalenderjahr(to)) return `${tag(from)}${monat(from)}–${ende}`;
+      return `${tag(from)}${monat(from)}${kalenderjahr(from)} – ${ende}`;
     },
     money: (cents: Cents) => formatEuro(cents),
     rate: (rate: number) => formatRate(rate),
@@ -178,6 +194,14 @@ export const TEXTS = {
       string
     >,
     variants: { abschlag: "Partial invoice", schluss: "Final invoice" },
+    documentTypes: {
+      gutschrift: {
+        title: "Self-billed invoice",
+        reference: (number: string, date: string) => `relating to self-billed invoice ${number} of ${date}`,
+        cancellation: "The original self-billed invoice is cancelled.",
+        correction: "The original self-billed invoice is adjusted by the amount shown.",
+      },
+    },
     confirmation: "Order confirmation",
     confirmationNumber: "Confirmation number",
     deliveryNote: "Delivery note",
@@ -212,6 +236,7 @@ export const TEXTS = {
     grossColumn: "Gross",
     totalNet: "Total net",
     subtotal: "Subtotal",
+    afterLine: (number: string, text: string) => `After item ${number}: ${text}`,
     bundle: "Package",
     documentDiscount: (label: string | null) => (label ? `Discount ${label}` : "Discount"),
     lineDiscount: (label: string, amount: string | null) => `less ${label} discount${amount ? ` (${amount})` : ""}`,
@@ -241,6 +266,7 @@ export const TEXTS = {
     quoteTotal: "Quote total",
     reference: (number: string, date: string) => `relating to invoice ${number} of ${date}`,
     fromQuote: (number: string, date: string) => `As per our quote ${number} of ${date}.`,
+    fromConfirmation: (number: string, date: string) => `As per our order confirmation ${number} of ${date}.`,
     abschlagFromQuote: (number: string, date: string) => `Progress payment as per quote ${number} of ${date}`,
     cancellation: "The original invoice is cancelled.",
     correction: "The original invoice is adjusted by the amount shown.",
@@ -258,6 +284,7 @@ export const TEXTS = {
     draft: { mark: "DRAFT", girocode: "appears in the final PDF", file: "Draft" },
     phone: "Phone",
     accountHolder: "Account holder",
+    payee: "Payee",
     taxNumber: "Tax number",
     vatId: "VAT ID",
     weee: "WEEE reg. no.",
@@ -307,10 +334,19 @@ export const TEXTS = {
 
 export type Texts = (typeof TEXTS)[Language];
 
-/** Belegart einer Rechnung wie im Kopf des PDFs: Abschlags- und Schlussrechnung vor der Art */
-export function invoiceKindTitle(t: Pick<Texts, "titles" | "variants">, doc: { kind: InvoiceKind; variant?: InvoiceVariant | null }): string {
-  return doc.kind === "rechnung" && doc.variant ? t.variants[doc.variant] : t.titles[doc.kind];
+/** Belegart einer Rechnung wie im Kopf des PDFs: erhaltene Gutschrift, Abschlags- und Schlussrechnung vor der Art */
+export function invoiceKindTitle(
+  t: Pick<Texts, "titles" | "variants" | "documentTypes">,
+  doc: { kind: InvoiceKind; variant?: InvoiceVariant | null; documentType?: InvoiceDocumentType | null },
+): string {
+  if (doc.kind !== "rechnung") return t.titles[doc.kind];
+  if (doc.documentType) return t.documentTypes[doc.documentType].title;
+  return doc.variant ? t.variants[doc.variant] : t.titles.rechnung;
 }
+
+/** Bezug und Sätze von Storno und Korrektur; zu einer erhaltenen Gutschrift nennen sie diese statt der Rechnung */
+export const correctedTexts = (t: Texts, corrects: { documentType?: InvoiceDocumentType | null } | undefined) =>
+  corrects?.documentType ? t.documentTypes[corrects.documentType] : t;
 
 /**
  * Texte einer Sprache; mit einer Fremdwährung formatiert money Beträge in dieser Währung („1.234,56 USD“),

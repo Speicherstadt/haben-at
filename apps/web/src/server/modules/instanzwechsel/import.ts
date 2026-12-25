@@ -74,9 +74,28 @@ export async function importSettings(actor: string, archive: Uint8Array, today: 
   return result;
 }
 
+// Vor Version 22 standen alle eigenen Seiten hinter der Navigation. Vor #636 fehlte auch der Schalter.
+const alteSeite = customPageInputSchema.pick({ name: true, url: true }).extend({ openInNewTab: z.boolean().default(false) });
+
+function eigeneSeite(raw: Record<string, unknown>, version: number) {
+  if (version >= 22) return geprueft(customPageInputSchema, raw, "Eigene Seite");
+  const { name, url, openInNewTab } = geprueft(alteSeite, raw, "Eigene Seite");
+  return { name, url, openMode: openInNewTab ? ("new_tab" as const) : ("frame" as const) };
+}
+
+function firmaMitBelegtexten(company: Record<string, unknown>, version: number): Record<string, unknown> {
+  if (version >= 33) return company;
+  const zahlungssatz = typeof company.zahlungssatz === "string" ? company.zahlungssatz.trim() : "";
+  const schlusssatzAngebot = typeof company.schlusssatzAngebot === "string" ? company.schlusssatzAngebot.trim() : "";
+  const belegtexte: Record<string, unknown> = { ...(typeof company.belegtexte === "object" && company.belegtexte ? company.belegtexte : {}) };
+  if (zahlungssatz) belegtexte["rechnung.zahlung.ueberweisung"] = { de: zahlungssatz };
+  if (schlusssatzAngebot) belegtexte["angebot.schlusssatz"] = { de: schlusssatzAngebot };
+  return { ...company, belegtexte };
+}
+
 async function uebernehmen(tx: Tx, actor: string, datei: SettingsFile, today: string): Promise<SettingsImportResult> {
   if (datei.company) {
-    await firmendatenUebernehmen(tx, datei.company, today);
+    await firmendatenUebernehmen(tx, firmaMitBelegtexten(datei.company, datei.version), today);
     await firmaErgaenzen(tx, datei.company);
     await nummernformateUebernehmen(tx, datei.company);
   }
@@ -84,7 +103,9 @@ async function uebernehmen(tx: Tx, actor: string, datei: SettingsFile, today: st
   if (datei.einrichtung) await einrichtungUebernehmen(tx, datei.einrichtung);
   // In der Reihenfolge der Datei (Jahr, Monat): saveFrequencyIn ersetzt im selben Jahr alles ab dem Monat
   for (const raw of datei.vatFrequencies) await saveFrequencyIn(tx, geprueft(frequencySchema, raw, "Voranmeldungszeitraum"));
-  await gestaltungUebernehmen(tx, {
+  // Zahlungskonten vor den Markenprofilen, die eines nennen (#245)
+  await bankverbindungenUebernehmen(tx, datei.bankverbindungen);
+  const profile = await gestaltungUebernehmen(tx, {
     profiles: datei.letterheadProfiles,
     logo: datei.logo,
     background: datei.background,
@@ -94,9 +115,8 @@ async function uebernehmen(tx: Tx, actor: string, datei: SettingsFile, today: st
   // Einheiten vor den Artikeln, Kontakte vor ihren Ansprechpartnern und Textbausteinen
   await einheitenUebernehmen(tx, datei.units);
   await artikelUebernehmen(tx, datei.articles);
-  await bankverbindungenUebernehmen(tx, datei.bankverbindungen);
-  await kontakteUebernehmen(tx, actor, datei.contacts, datei.contactPersons);
-  await textbausteineUebernehmen(tx, datei.textBlocks);
+  await kontakteUebernehmen(tx, actor, datei.contacts, datei.contactPersons, profile);
+  await textbausteineUebernehmen(tx, datei.textBlocks, datei.version, profile);
   if (datei.company) await alteStandardEinleitungen(tx, datei.company);
   for (const raw of datei.ownAccounts) {
     const konto = geprueft(ownAccountSchema, raw, "Eigenes Konto");
@@ -104,7 +124,7 @@ async function uebernehmen(tx: Tx, actor: string, datei: SettingsFile, today: st
   }
   await standardanhaengeUebernehmen(tx, datei.quoteDefaultAttachments);
   for (const raw of datei.customPages) {
-    const seite = geprueft(customPageInputSchema, raw, "Eigene Seite");
+    const seite = eigeneSeite(raw, datei.version);
     await mitBezeichnung(`Eigene Seite „${seite.name}“`, () => insertCustomPage(tx, seite));
   }
   if (datei.procedureDetails) await putProcedureDetails(tx, geprueft(procedureDetailsSchema, datei.procedureDetails, "Angaben zur Verfahrensdokumentation"));

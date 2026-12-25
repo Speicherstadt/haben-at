@@ -5,8 +5,10 @@ import type { CompanyField } from "../lib/company-fields.ts";
 import { ELSTER_KIND_LABEL, elsterNotice } from "../lib/elster.ts";
 import { useAction } from "../lib/use-action.ts";
 import { submitEbilanzFn } from "../server/functions/abschluss.ts";
+import type { UnklareUebermittlung } from "../server/modules/elster/index.ts";
 import { ElsterSubmit, type ElsterSetup } from "./ElsterSubmit.tsx";
-import { HistoryList, outcomeError, outcomeStatus } from "./HistoryList.tsx";
+import { ERST_KLAEREN, UebermittlungKlaeren } from "./UebermittlungKlaeren.tsx";
+import { HistoryList, outcomeError, outcomeStatus, outcomeTicket } from "./HistoryList.tsx";
 import { AbschlussVermerk, type AbschlussVermerkStand } from "./abschluss/AbschlussVermerk.tsx";
 import { EinklappAbschnitt } from "./firma/EinklappAbschnitt.tsx";
 import { useElsterAuftrag } from "../lib/use-elster-auftrag.ts";
@@ -38,14 +40,27 @@ export interface EbilanzData {
  * E-Bilanz (§ 5b EStG) auf der Abschluss-Seite: offene Punkte, Prüfen und Senden über ERiC, Verlauf. Daneben „Schon anders
  * übermittelt?“ für die E-Bilanz der Steuerberatung (#2174); ist sie vermerkt, fehlt das Senden.
  */
-export function Ebilanz({ year, today, ebilanz, setup, closed }: { year: number; today: string; ebilanz: EbilanzData; setup: ElsterSetup; closed: boolean }) {
+export function Ebilanz({
+  year,
+  stichtag,
+  ebilanz,
+  setup,
+  closed,
+}: {
+  year: number;
+  stichtag: string;
+  ebilanz: EbilanzData;
+  setup: ElsterSetup & { unklar: UnklareUebermittlung | null };
+  closed: boolean;
+}) {
   const router = useRouter();
   const submit = useServerFn(submitEbilanzFn);
   const abwarten = useElsterAuftrag();
   const { busy, notice, setNotice, run } = useAction();
   const blocking = ebilanz.issues.some((i) => i.tone === "fehler");
-  const lockedHint =
-    ebilanz.sent && !ebilanz.iabBerichtigung
+  const lockedHint = setup.unklar
+    ? ERST_KLAEREN
+    : ebilanz.sent && !ebilanz.iabBerichtigung
       ? "Schon übermittelt. Eine berichtigte E-Bilanz geht über die Steuerberatung oder das ELSTER-Portal."
       : closed
         ? undefined
@@ -83,6 +98,7 @@ export function Ebilanz({ year, today, ebilanz, setup, closed }: { year: number;
         {ebilanz.history.length > 0 && <Verlauf history={ebilanz.history} />}
       </section>
       <div className="stack">
+        <UebermittlungKlaeren unklar={setup.unklar} />
         {!ebilanz.vermerk && (
           <ElsterSubmit
             setup={setup}
@@ -91,12 +107,14 @@ export function Ebilanz({ year, today, ebilanz, setup, closed }: { year: number;
             busy={busy}
             notice={notice}
             lockedHint={lockedHint}
-            confirmTitle={ebilanz.iabBerichtigung ? `Berichtigte E-Bilanz ${year} verbindlich senden?` : `E-Bilanz ${year} verbindlich senden?`}
-            confirmFacts={[
-              { label: "Meldung", value: "E-Bilanz" },
-              { label: "Zeitraum", value: String(year) },
-            ]}
-            confirmText={`Die E-Bilanz ${year} geht verbindlich an das Finanzamt.`}
+            bestaetigung={{
+              titel: ebilanz.iabBerichtigung ? `Berichtigte E-Bilanz ${year} verbindlich senden?` : `E-Bilanz ${year} verbindlich senden?`,
+              text: `Die E-Bilanz ${year} geht verbindlich an das Finanzamt.`,
+              fakten: [
+                { label: "Meldung", value: "E-Bilanz" },
+                { label: "Zeitraum", value: String(year) },
+              ],
+            }}
             footer="„Nur prüfen“ lässt ERiC die E-Bilanz gegen die Taxonomie und die Plausibilitätsregeln prüfen, ohne zu senden. Die PIN wird nicht gespeichert."
             onSubmit={(kind, pin) =>
               run(async () => {
@@ -107,7 +125,9 @@ export function Ebilanz({ year, today, ebilanz, setup, closed }: { year: number;
             }
           />
         )}
-        {!ebilanz.sent && <EbilanzVermerk year={year} today={today} vermerk={ebilanz.vermerk} closed={closed} offenAnfangs={!setup.herstellerIdConfigured} />}
+        {!ebilanz.sent && !setup.unklar && (
+          <EbilanzVermerk year={year} stichtag={stichtag} vermerk={ebilanz.vermerk} closed={closed} offenAnfangs={!setup.herstellerIdConfigured} />
+        )}
       </div>
     </div>
   );
@@ -119,13 +139,13 @@ export function Ebilanz({ year, today, ebilanz, setup, closed }: { year: number;
  */
 function EbilanzVermerk({
   year,
-  today,
+  stichtag,
   vermerk,
   closed,
   offenAnfangs,
 }: {
   year: number;
-  today: string;
+  stichtag: string;
   vermerk: AbschlussVermerkStand | null;
   closed: boolean;
   offenAnfangs: boolean;
@@ -144,7 +164,7 @@ function EbilanzVermerk({
         </p>
       )}
       {closed || vermerk ? (
-        <AbschlussVermerk art="ebilanz" year={year} today={today} vermerk={vermerk} />
+        <AbschlussVermerk art="ebilanz" year={year} stichtag={stichtag} vermerk={vermerk} />
       ) : (
         <p className="small" style={{ margin: 0 }}>
           Vermerken geht erst, wenn {year} abgeschlossen ist.
@@ -174,7 +194,7 @@ function Verlauf({ history }: { history: EbilanzEntry[] }) {
       entries={history.map((entry) => ({
         id: entry.id,
         title: ELSTER_KIND_LABEL[entry.kind],
-        facts: [entry.transferTicket && `Ticket ${entry.transferTicket}`],
+        facts: [outcomeTicket(entry)],
         error: outcomeError(entry),
         protocolHref: entry.hasPdf ? `/api/protokoll/${entry.id}` : undefined,
         status: outcomeStatus(entry.ok, entry.createdAt),

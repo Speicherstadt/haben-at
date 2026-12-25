@@ -3,6 +3,7 @@ import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 import { kleinunternehmerStand } from "./test-umsatz-stand.ts";
+import { mitKontierung } from "../belege/test-kontierung.ts";
 
 function dkbCsv(rows: string[][]) {
   const header = `"Girokonto";"DE12 1203 0000 1234 5678 90"\n""\n`;
@@ -149,20 +150,24 @@ describe.skipIf(!testDatabaseUrl)("EÜR aus dem Journal: Kleinunternehmer, Bewir
     docSeq++;
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, docSeq % 256, Math.floor(docSeq / 256), 7]);
     const { id } = await documents.uploadDocument(actor, { bytes, filename: `b${docSeq}.jpg` });
-    await documents.updateDocument(actor, id, {
-      supplierName: "Lieferant",
-      supplierUstId: "",
-      invoiceNumber: `R${docSeq}`,
-      documentDate: date,
-      dueDate: null,
-      category: extra.category ?? "edv",
-      payment: extra.payment ?? "bank",
-      note: "",
-      amounts,
-      privateShare: extra.privateShare ?? 0,
-      reverseCharge: extra.reverseCharge ?? null,
-      ...(extra.splits ? { splits: extra.splits } : {}),
-    });
+    await documents.updateDocument(
+      actor,
+      id,
+      mitKontierung({
+        supplierName: "Lieferant",
+        supplierUstId: "",
+        invoiceNumber: `R${docSeq}`,
+        documentDate: date,
+        dueDate: null,
+        category: extra.category ?? "edv",
+        payment: extra.payment ?? "bank",
+        note: "",
+        amounts,
+        privateShare: extra.privateShare ?? 0,
+        reverseCharge: extra.reverseCharge ?? null,
+        ...(extra.splits ? { positions: extra.splits } : {}),
+      }),
+    );
     await documents.bookDocument(actor, id);
     return id;
   }
@@ -327,7 +332,8 @@ describe.skipIf(!testDatabaseUrl)("EÜR aus dem Journal: Kleinunternehmer, Bewir
 
 /**
  * Feste Werte der EÜR je Test und Jahr. Bis #1116 verglich der Test die EÜR aus dem Journal mit der aus den Nebenbüchern;
- * die Werte sind die der Nebenbücher, wie sie die Rechnung aus dem Journal seither ergeben muss.
+ * die Werte sind die der Nebenbücher, wie sie die Rechnung aus dem Journal seither ergeben muss. Eine in Raten voll bezahlte
+ * Bewirtung ergibt die gebuchten Beträge: 70 % von 35,66 € und von 13,22 €, je gerundet, sind 24,96 € + 9,25 € = 34,21 €.
  */
 const ERWARTET: Record<string, ReturnType<typeof kurz>> = {
   "GmbH: eine manuelle Buchung auf ein Aufwandskonto ändert den Überschuss nach Zahlung nicht (Abschlussbuchung, keine Zahlung)|2026": {
@@ -355,15 +361,15 @@ const ERWARTET: Record<string, ReturnType<typeof kurz>> = {
       ["erstatteteUst", 0],
     ],
     ausgaben: [
-      ["ausgabe:bewirtung", 3422, "Abziehbarer Teil (70 %)"],
+      ["ausgabe:bewirtung", 3421, "Abziehbarer Teil (70 %)"],
       ["ausgabe:geschenke", 2381],
       ["vorsteuer", 0],
       ["gezahlteUst", 0],
     ],
-    gewinn: 27530,
-    bewirtung: 1466,
+    gewinn: 27531,
+    bewirtung: 1467,
     gewerbesteuer: 0,
-    monate: { einnahmen: [0, 0, 33333, 0, 0, 0, 0, 0, 0, 0, 0, 0], ausgaben: [0, 0, 2333, 3470, 0, 0, 0, 0, 0, 0, 0, 0] },
+    monate: { einnahmen: [0, 0, 33333, 0, 0, 0, 0, 0, 0, 0, 0, 0], ausgaben: [0, 0, 2333, 3469, 0, 0, 0, 0, 0, 0, 0, 0] },
   },
   "Regelbesteuert: Bewirtung zu 7 % und 19 % mit Teilzahlungen, Privatanteil, Aufteilung, § 13b (SKR03)|2026": {
     einnahmen: [
@@ -433,15 +439,15 @@ const ERWARTET: Record<string, ReturnType<typeof kurz>> = {
       ["erstatteteUst", 0],
     ],
     ausgaben: [
-      ["ausgabe:bewirtung", 3422, "Abziehbarer Teil (70 %)"],
+      ["ausgabe:bewirtung", 3421, "Abziehbarer Teil (70 %)"],
       ["ausgabe:geschenke", 2381],
       ["vorsteuer", 0],
       ["gezahlteUst", 0],
     ],
-    gewinn: 27530,
-    bewirtung: 1466,
+    gewinn: 27531,
+    bewirtung: 1467,
     gewerbesteuer: 0,
-    monate: { einnahmen: [0, 0, 33333, 0, 0, 0, 0, 0, 0, 0, 0, 0], ausgaben: [0, 0, 2333, 3470, 0, 0, 0, 0, 0, 0, 0, 0] },
+    monate: { einnahmen: [0, 0, 33333, 0, 0, 0, 0, 0, 0, 0, 0, 0], ausgaben: [0, 0, 2333, 3469, 0, 0, 0, 0, 0, 0, 0, 0] },
   },
   "Regelbesteuert: Bewirtung zu 7 % und 19 % mit Teilzahlungen, Privatanteil, Aufteilung, § 13b (SKR04)|2026": {
     einnahmen: [

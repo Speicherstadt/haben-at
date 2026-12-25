@@ -1,6 +1,7 @@
 import { SEV_FEED_NOTE, sevFeedTypeLabel } from "@haben/import";
 import { and, asc, between, eq, inArray, isNotNull } from "drizzle-orm";
 import { db, schema } from "../../db/index.ts";
+import { listDeletedSevdeskContacts } from "../stammdaten/index.ts";
 import { csv } from "./csv.ts";
 import type { ArchiveFile } from "./export-zip.ts";
 import { groupBy } from "./group-by.ts";
@@ -15,7 +16,7 @@ import { legacyContactFields } from "./sevdesk-zusatzdaten.ts";
 
 const encoder = new TextEncoder();
 
-const OBJECT_LABELS: Record<string, string> = {
+export const OBJECT_LABELS: Record<string, string> = {
   Contact: "Kontakt",
   Voucher: "Beleg",
   Invoice: "Rechnung",
@@ -40,8 +41,8 @@ async function inChunks<T>(ids: string[], query: (chunk: string[]) => Promise<T[
 
 type Entry = typeof schema.legacyFeedEntries.$inferSelect;
 
-/** Name des Kontakts bzw. Nummer des Belegs oder Auftrags je Objekt in sevDesk, soweit übernommen */
-async function references(entries: Entry[]): Promise<Map<string, string>> {
+/** Name des Kontakts bzw. Nummer des Belegs oder Auftrags je Objekt in sevDesk („Invoice/123“), soweit übernommen */
+export async function sevdeskReferences(entries: readonly { objectName: string; objectId: string }[]): Promise<Map<string, string>> {
   const ids = (name: string) => entries.filter((e) => e.objectName === name).map((e) => e.objectId);
   const result = new Map<string, string>();
   for (const c of await contactsBySevdeskId(ids("Contact"))) result.set(`Contact/${c.sevdeskId}`, c.name);
@@ -67,19 +68,23 @@ async function references(entries: Entry[]): Promise<Map<string, string>> {
   return result;
 }
 
-function contactsBySevdeskId(ids: string[]) {
-  return inChunks(ids, (chunk) =>
+/** Kontakte zu Kennungen aus sevDesk, zuerst die gelöschten (#3830): Bei gleicher Kennung gilt für den Aufrufer der letzte, also der bestehende */
+export async function contactsBySevdeskId(ids: string[]) {
+  const wanted = new Set(ids);
+  const deleted = (await listDeletedSevdeskContacts()).filter((c) => wanted.has(c.sevdeskId));
+  const contacts = await inChunks(ids, (chunk) =>
     db
       .select({ id: schema.contacts.id, sevdeskId: schema.contacts.sevdeskId, name: schema.contacts.name, kundennummer: schema.contacts.kundennummer })
       .from(schema.contacts)
       .where(inArray(schema.contacts.sevdeskId, chunk)),
   );
+  return [...deleted, ...contacts];
 }
 
 const createOf = (e: Entry) => (typeof e.raw.create === "string" ? e.raw.create : "");
 
 /** Zeitpunkt aus sevDesk („…+01:00“) in UTC wie die übrigen Zeitpunkte im Archiv; Unlesbares unverändert */
-const utc = (value: string) => {
+export const utc = (value: string) => {
   const time = Date.parse(value);
   return Number.isNaN(time) ? value : new Date(time).toISOString();
 };
@@ -91,7 +96,7 @@ export async function* sevdeskHistoryFiles(year: number): AsyncGenerator<Archive
     .where(and(isNotNull(schema.legacyFeedEntries.date), between(schema.legacyFeedEntries.date, yearStart(year), yearEnd(year))))
     .orderBy(asc(schema.legacyFeedEntries.date), asc(schema.legacyFeedEntries.externalId), asc(schema.legacyFeedEntries.createdAt));
   if (entries.length) {
-    const refs = await references(entries);
+    const refs = await sevdeskReferences(entries);
     yield {
       path: "sevdesk/verlauf.csv",
       content: csv(

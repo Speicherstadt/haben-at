@@ -2,6 +2,7 @@ import type { AccountableReceipt, AccountableVoucher } from "@haben/import";
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from "@haben/core";
 import type { LegacyCategoryRow, LegacyPayment } from "../../db/schema.ts";
 import { sniff } from "../../storage.ts";
+import { UEBER } from "./legacy-kategorie.ts";
 
 /** Jede Buchung aus Accountable beginnt so; kollidiert nicht mit den Kennungen von Lexoffice und sevDesk. */
 const ID_PREFIX = "accountable/";
@@ -23,6 +24,7 @@ const CATEGORY_BY_ACCOUNT: Record<string, ExpenseCategory> = {
   "4964": "software",
   "4930": "buero",
   "4980": "betriebsbedarf",
+  "4969": "entsorgung",
   "4920": "telefon",
   "4925": "internet",
   "4210": "miete",
@@ -42,10 +44,15 @@ const CATEGORY_BY_ACCOUNT: Record<string, ExpenseCategory> = {
   "6620": "geschenkeNichtAbziehbar",
   "6710": "verpackung",
   "6740": "ausgangsfrachten",
+  "6859": "entsorgung",
   "4945": "fortbildung",
   "4940": "literatur",
   "4805": "reparatur",
   "3200": "wareneinkauf",
+  "3800": "bezugsnebenkosten", // #3374
+  "5800": "bezugsnebenkosten",
+  "3850": "zoelle", // #3601
+  "5840": "zoelle",
   "3100": "fremdleistung",
 };
 
@@ -53,7 +60,7 @@ const CATEGORY_BY_ACCOUNT: Record<string, ExpenseCategory> = {
 const CATEGORY_HINTS: [RegExp, ExpenseCategory][] = [
   [/bewirtung/i, "bewirtung"],
   // Nur abziehbare Geschenke; „Geschenke über 50 €“ bzw. „nicht abzugsfähig“ sind nicht abziehbar (#2474)
-  [/^(?!.*(über|nicht abz)).*geschenk/i, "geschenke"],
+  [new RegExp(`^(?!.*(${UEBER}|nicht abz)).*geschenk`, "iu"), "geschenke"],
   [/geschenk/i, "geschenkeNichtAbziehbar"],
   [/software|lizenz/i, "software"],
   [/hosting|server|cloud|edv|it-/i, "edv"],

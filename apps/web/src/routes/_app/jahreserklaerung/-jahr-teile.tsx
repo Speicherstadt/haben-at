@@ -1,134 +1,116 @@
 import { formatEuro } from "@haben/core";
-import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import { Icon } from "../../../components/Icon.tsx";
-import { ELSTER_KIND_LABEL } from "../../../lib/elster.ts";
-import { formatDate } from "../../../lib/format.ts";
+import { type ReactNode, useState } from "react";
+import type { ConfirmFact } from "../../../components/ConfirmDialog.tsx";
+import { Status, Trait } from "../../../components/Status.tsx";
+import { useAfaBuchen } from "../../../components/AfaBuchen.tsx";
+import { NewTabLink } from "../../../components/NewTabLink.tsx";
+import { NoticeBanner } from "../../../components/NoticeBanner.tsx";
+import { ELSTER_KIND_LABEL, filingState, jahresergebnisFakt } from "../../../lib/elster.ts";
+import { formatDate, formatDateTime } from "../../../lib/format.ts";
+import { ohneAfa } from "../../../lib/offene-afa.ts";
 import { ScrollTable } from "../../../components/ScrollTable.tsx";
-import { HistoryList, outcomeError, outcomeStatus } from "../../../components/HistoryList.tsx";
+import { type HistoryEntry, HistoryList, outcomeError, outcomeStatus, outcomeTicket } from "../../../components/HistoryList.tsx";
+import { issuesCount, TaxReturnCard } from "../../../components/jahreserklaerung/TaxReturnCard.tsx";
+import { cardIssues, sperrgrund } from "../../../components/jahreserklaerung/TaxReturnIssues.tsx";
 import { ErklaerteZeilen } from "../../../components/jahreserklaerung/ErklaerteZeilen.tsx";
 import { EuerTabelle } from "../../../components/jahreserklaerung/EuerTabelle.tsx";
-import { SentPill } from "../../../components/jahreserklaerung/Reihenfolge.tsx";
 import type { Data } from "../../../components/jahreserklaerung/typen.ts";
 import { UstTabelle } from "../../../components/jahreserklaerung/UstTabelle.tsx";
 import { FORM_LABEL, SubmitPanel } from "./-jahr-senden.tsx";
 
-export type Issue = Data["ust"]["issues"][number];
-
-export const LINK_LABEL = {
-  "/einstellungen": "Zu den Einstellungen",
-  "/anlagen": "Zu den Anlagen",
-  "/umsatzsteuer": "Zur Umsatzsteuer",
-  "/bank": "Zur Bank",
-  "/pauschalen": "Zu den Pauschalen",
-} as const;
-
-/**
- * Die Hinweise eines Teils als Banner. Was die Abgabe sperrt, trägt Warnung (`alert`), für Screenreader mit dem Wort davor;
- * die erste Warnung ist das Ziel des Links aus der Karte daneben (`warnungId`, siehe `sperrgrund`).
- */
-export function Issues({ issues, warnungId }: { issues: Issue[]; warnungId: string }) {
-  const ersteWarnung = issues.find((issue) => issue.tone === "fehler");
-  return (
-    <>
-      {issues.map((issue) => {
-        const warnung = issue.tone === "fehler";
-        const ziel = issue === ersteWarnung;
-        return (
-          <div
-            key={issue.text}
-            id={ziel ? warnungId : undefined}
-            tabIndex={ziel ? -1 : undefined}
-            className={`banner ${warnung ? "" : "banner-info"}`}
-            role="status"
-          >
-            <Icon name={warnung ? "alert" : "info"} />
-            <span>
-              {warnung && <span className="visually-hidden">Warnung: </span>}
-              {issue.text} <IssueLink issue={issue} />
-            </span>
-          </div>
-        );
-      })}
-    </>
-  );
-}
-
-/** Der Link eines Hinweises dorthin, wo er sich beheben lässt; ein Zeitraum führt auf den betroffenen statt auf den laufenden (#869) */
-function IssueLink({ issue }: { issue: Issue }) {
-  if (!issue.link) return null;
-  if (issue.zeitraum) {
-    return (
-      <Link to="/umsatzsteuer/$zeitraum" params={{ zeitraum: issue.zeitraum }}>
-        {LINK_LABEL[issue.link]}
-      </Link>
-    );
-  }
-  if (issue.link === "/einstellungen") {
-    return (
-      <Link to="/einstellungen" search={{ ...(issue.bereich && { bereich: issue.bereich }), ...(issue.feld && { feld: issue.feld }) }}>
-        {issue.bereich === "firma" ? "Zu den Firmendaten" : LINK_LABEL[issue.link]}
-      </Link>
-    );
-  }
-  return <Link to={issue.link}>{LINK_LABEL[issue.link]}</Link>;
-}
-
-/**
- * Der Satz über dem gesperrten Knopf der Karte daneben (DESIGN.md › Gesperrte Knöpfe): Die Warnungen selbst stehen schon
- * als Banner im Teil, hier nur ihre Zahl und ein Link zur ersten, weil die Karte am Handy weit darunter steht. Ohne „bis …
- * geklärt“: Manche Warnung hebt sich in Haben nie auf, etwa die Nullerklärung, die nur über das ELSTER-Portal geht. Null,
- * wenn nichts sperrt.
- */
-export function sperrgrund(issues: Issue[], warnungId: string): ReactNode {
-  const anzahl = issues.filter((issue) => issue.tone === "fehler").length;
-  if (anzahl === 0) return null;
-  return (
-    <>
-      {anzahl === 1 ? "Gesperrt wegen einer Warnung." : `Gesperrt wegen ${anzahl} Warnungen.`}{" "}
-      <a href={`#${warnungId}`}>{anzahl === 1 ? "Zur Warnung" : "Zu den Warnungen"}</a>
-    </>
-  );
-}
-
 export function UstSection({ data }: { data: Data }) {
   const { ust } = data;
   return (
-    <section className="grid-main jump-target" id="ust" aria-labelledby="ust-heading">
-      <div className="card" style={{ gap: 12 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <h2 id="ust-heading" style={{ margin: 0 }}>
-            Umsatzsteuererklärung
-          </h2>
-          <SentPill teil={ust} />
-        </div>
-        <Issues issues={ust.issues} warnungId="ust-warnung" />
-        <ErklaerteZeilen form="ust" year={data.year} zeilen={ust.erklaert} vermerkt={ust.submitted !== null} />
-        <UstTabelle data={data} />
-      </div>
-      <SubmitPanel form="ust" data={data} sperrgrund={sperrgrund(ust.issues, "ust-warnung")} sent={Boolean(ust.sent)} submitted={ust.submitted} />
-    </section>
+    <TaxReturnCard
+      id="ust"
+      name="Umsatzsteuererklärung"
+      title="Umsatzsteuer"
+      state={filingState(ust)}
+      issues={cardIssues(ust.issues)}
+      // Nach einem Vermerk zählt der abgegebene Betrag, rechts steht Habens Rechnung
+      result={jahresergebnisFakt("ust", ust.submitted?.amount ?? ust.anzeige.abschluss)}
+      figures={
+        <>
+          <ErklaerteZeilen form="ust" year={data.year} zeilen={ust.erklaert} vermerkt={ust.submitted !== null} />
+          <UstTabelle data={data} />
+        </>
+      }
+      submission={<SubmitPanel form="ust" data={data} sperrgrund={sperrgrund(ust.issues)} sent={Boolean(ust.sent)} submitted={ust.submitted} />}
+    />
   );
 }
 
-export function EuerSection({ data }: { data: Data }) {
-  const { euer } = data;
+/**
+ * Der Abruf der Jahresaufstellung (#2934) hängt an der Datenlage, nicht an der Zahl der Anlage EÜR und nicht an der
+ * Rechtsform: Belege mit `arbeitszimmer` gibt es auch in der GbR. `vorhanden` entscheidet der Server
+ * (`arbeitszimmerAufstellungVorhanden`, dieselbe Entscheidung wie `arbeitszimmerAufstellungJahr`); `figures.arbeitszimmer`
+ * taugt dafür nicht, weil es einen Beleg erst mit der Zahlung trägt (§ 11 EStG).
+ */
+export function ArbeitszimmerAufstellungLink({ year, vorhanden }: { year: number; vorhanden: boolean }) {
+  if (!vorhanden) return null;
   return (
-    <section className="grid-main jump-target" id="euer" aria-labelledby="euer-heading">
-      <div className="card" style={{ gap: 12 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <h2 id="euer-heading" style={{ margin: 0 }}>
-            Anlage EÜR
-          </h2>
-          <SentPill teil={euer} />
-        </div>
-        <Issues issues={euer.issues} warnungId="euer-warnung" />
-        <ErklaerteZeilen form="euer" year={data.year} zeilen={euer.erklaert} vermerkt={euer.submitted !== null} />
-        <EuerTabelle data={data} />
-        {euer.anlagen.length > 0 && (
-          <div className="stack" style={{ gap: 8 }}>
-            <div className="section-label">Anlagenverzeichnis (Anlage AVEÜR)</div>
-            <div style={{ overflowX: "auto" }}>
+    <p className="small">
+      <NewTabLink href={`/api/jahreserklaerung/arbeitszimmer/${year}`}>Jahresaufstellung des Arbeitszimmers (PDF)</NewTabLink>{" "}
+      <span className="muted">Flächenanteil, Zeiträume und die Jahrespauschale getrennt; das Blatt addiert die beiden Wege nicht.</span>
+    </p>
+  );
+}
+
+/** `gewaehlt` und `onWahl`: der in der Adresse gewählte Eintrag der Liste „Anlage EÜR für“ (Suchparameter `betrieb`); nur mit Betrieben */
+export function EuerSection({ data, gewaehlt, onWahl }: { data: Data; gewaehlt: string | undefined; onWahl: (betrieb: string) => void }) {
+  const { betriebe } = data.euer;
+  return betriebe ? <EuerJeBetrieb data={data} betriebe={betriebe} gewaehlt={gewaehlt} onWahl={onWahl} /> : <EuerKarte data={data} />;
+}
+
+/**
+ * Die Anlage EÜR als Karte. Mit eingeschalteten Betrieben zeigt sie einen Betrieb (`betrieb`, `data.euer` und `data.euerRows` tragen dann
+ * dessen Werte, EuerJeBetrieb), ohne `betrieb` mit `gesamt` die Summe aller Betriebe ohne Abgabe (#484).
+ */
+function EuerKarte({
+  data,
+  betrieb,
+  ohneZuordnung = 0,
+  gesamt = false,
+}: {
+  data: Data;
+  betrieb?: { id: string; name: string } | undefined;
+  /** Gewinnwirkung der Buchungen ohne Zuordnung, die der Rückfall-Betrieb trägt */
+  ohneZuordnung?: number;
+  gesamt?: boolean;
+}) {
+  const { euer } = data;
+  const bezeichnung = betrieb ? `Anlage EÜR ${betrieb.name}` : gesamt ? "Anlage EÜR Gesamt" : "Anlage EÜR";
+  // Fehlt nur die AfA des Jahres, lässt sie sich hier buchen (#2884); die Anlage EÜR gibt es nie in GmbH und UG, Privatnutzung also immer
+  const afa = useAfaBuchen(euer.afaBuchen ?? ohneAfa(data.year), { person: true, zuDenAnlagen: true });
+  const afaKnopf = euer.afaBuchen?.buchbar ? (
+    <button type="button" className="btn btn-sm" onClick={afa.oeffnen} disabled={afa.busy}>
+      {afa.titel}
+    </button>
+  ) : null;
+  return (
+    <TaxReturnCard
+      id="euer"
+      name={bezeichnung}
+      title={bezeichnung}
+      state={gesamt ? null : filingState(euer)}
+      issues={cardIssues(euer.issues, { "afa-buchen": afaKnopf })}
+      result={jahresergebnisFakt("euer", euer.submitted?.amount ?? euer.gewinn)}
+      figures={
+        <>
+          <NoticeBanner notice={afa.notice} />
+          {afa.rueckfrage}
+          <ErklaerteZeilen form="euer" year={data.year} zeilen={euer.erklaert} vermerkt={euer.submitted !== null} betriebId={betrieb?.id} />
+          <EuerTabelle data={data} />
+          {ohneZuordnung !== 0 && (
+            <p className="small muted">
+              Davon ohne Zuordnung: {formatEuro(ohneZuordnung)}. Haben rechnet es diesem Betrieb zu, weil die Buchungen keine Kostenstelle eines Betriebs
+              tragen.
+            </p>
+          )}
+          <ArbeitszimmerAufstellungLink year={data.year} vorhanden={data.arbeitszimmerAufstellung} />
+          {euer.anlagen.length > 0 && (
+            <div className="field-group">
+              <div className="section-label">Anlagenverzeichnis (Anlage AVEÜR)</div>
               <ScrollTable className="report-table">
                 <thead>
                   <tr>
@@ -162,16 +144,99 @@ export function EuerSection({ data }: { data: Data }) {
                   ))}
                 </tbody>
               </ScrollTable>
+              <p className="small muted">
+                Anlagen, die im Jahr angeschafft wurden, stehen mit den Anschaffungskosten im Buchwert zu Beginn. Geringwertige Wirtschaftsgüter gehören nicht
+                ins Verzeichnis.
+              </p>
             </div>
-            <p className="small muted" style={{ margin: 0 }}>
-              Anlagen, die im Jahr angeschafft wurden, stehen mit den Anschaffungskosten im Buchwert zu Beginn. Geringwertige Wirtschaftsgüter gehören nicht ins
-              Verzeichnis.
-            </p>
-          </div>
-        )}
+          )}
+        </>
+      }
+      submission={
+        gesamt ? (
+          <p className="small muted">
+            Die Anlage EÜR gibst du je Betrieb ab. Gesamt zeigt die Summe aller Betriebe; übermitteln oder vermerken kannst du beim Betrieb.
+          </p>
+        ) : (
+          <SubmitPanel form="euer" data={data} betrieb={betrieb} sperrgrund={sperrgrund(euer.issues)} sent={Boolean(euer.sent)} submitted={euer.submitted} />
+        )
+      }
+    />
+  );
+}
+
+/**
+ * Mit eingeschalteten Betrieben: eine immer sichtbare Liste aller Betriebe und „Gesamt“ mit Stand und Ergebnis wählt, welche Karte darunter
+ * steht (Kacheln wie die Konten der Bankseite, DESIGN.md › Gewählte Karte). Die Wahl steht in der Adresse (DESIGN.md, Filter in der Adresse);
+ * ohne sie gilt der erste Betrieb ohne Abgabe, den die Seite beim Laden festhält, damit sie nach einer Abgabe nicht von selbst zum nächsten springt.
+ */
+function EuerJeBetrieb({
+  data,
+  betriebe,
+  gewaehlt: gewaehltInAdresse,
+  onWahl,
+}: {
+  data: Data;
+  betriebe: NonNullable<Data["euer"]["betriebe"]>;
+  gewaehlt: string | undefined;
+  onWahl: (betrieb: string) => void;
+}) {
+  const GESAMT = "gesamt";
+  const [anfang] = useState(() => betriebe.find((b) => !b.sent && !b.submitted)?.betrieb.id ?? GESAMT);
+  // Eine Adresse mit unbekanntem Betrieb (gelöschte Lesezeichen, anderes Jahr) fällt auf den Anfang zurück
+  const inAdresse = gewaehltInAdresse === GESAMT || betriebe.some((b) => b.betrieb.id === gewaehltInAdresse) ? gewaehltInAdresse : undefined;
+  const gewaehlt = inAdresse ?? anfang;
+  const eintrag = betriebe.find((b) => b.betrieb.id === gewaehlt);
+  const zeilen = data.euerBetriebe?.find((b) => b.id === gewaehlt)?.euerRows;
+  const kachel = (id: string, name: string, stand: ReactNode, ergebnis: ConfirmFact) => (
+    <button key={id} type="button" className="konto-kachel" aria-current={id === gewaehlt ? "page" : undefined} onClick={() => onWahl(id)}>
+      <span className="konto-kachel-zeile">
+        <span className="ellipsis">{name}</span>
+        {stand}
+      </span>
+      <span className="konto-kachel-zeile">
+        <span>{ergebnis.label}</span>
+        <span className="amount">{ergebnis.value}</span>
+      </span>
+    </button>
+  );
+  return (
+    // Die Liste gehört zur Karte darunter: enger Abstand
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="konten-kacheln betriebe-liste" role="group" aria-label="Anlage EÜR für">
+        {betriebe.map((b) => {
+          // Wie TaxReturnCard: offen zeigt die Zahl der offenen Punkte als Wort des Status, abgegeben den Stand und die Punkte dahinter
+          const punkte = issuesCount(cardIssues(b.issues));
+          const abgegeben = b.sent ? "Übermittelt" : b.submitted ? "Vermerkt" : null;
+          const stand = abgegeben ? (
+            <span>
+              <Status tone="ok" inline>
+                {abgegeben}
+              </Status>
+              {punkte && <> · {punkte}</>}
+            </span>
+          ) : (
+            (punkte ?? (
+              <Status tone="neutral" inline>
+                Offen
+              </Status>
+            ))
+          );
+          return kachel(b.betrieb.id, b.betrieb.name, stand, jahresergebnisFakt("euer", b.submitted?.amount ?? b.gewinn));
+        })}
+        {kachel(GESAMT, "Gesamt", <span>ohne Abgabe</span>, jahresergebnisFakt("euer", data.euer.gewinn))}
       </div>
-      <SubmitPanel form="euer" data={data} sperrgrund={sperrgrund(euer.issues, "euer-warnung")} sent={Boolean(euer.sent)} submitted={euer.submitted} />
-    </section>
+      {eintrag && zeilen ? (
+        <EuerKarte
+          key={eintrag.betrieb.id}
+          data={{ ...data, euer: { ...data.euer, ...eintrag }, euerRows: zeilen }}
+          betrieb={eintrag.betrieb}
+          ohneZuordnung={eintrag.ohneZuordnung}
+        />
+      ) : (
+        <EuerKarte key={GESAMT} data={data} gesamt />
+      )}
+    </div>
   );
 }
 
@@ -184,17 +249,37 @@ export function History({ data }: { data: Data }) {
           Noch nichts geprüft oder gesendet.
         </p>
       ) : (
-        <HistoryList
-          entries={data.history.map((entry) => ({
-            id: entry.id,
-            title: FORM_LABEL[entry.form],
-            facts: [`${ELSTER_KIND_LABEL[entry.kind]}${entry.correctsId ? " (Berichtigung)" : ""}`, entry.transferTicket && `Ticket ${entry.transferTicket}`],
-            error: outcomeError(entry),
-            protocolHref: entry.hasPdf ? `/api/protokoll/${entry.id}` : undefined,
-            status: outcomeStatus(entry.ok, entry.createdAt),
-          }))}
-        />
+        <HistoryList entries={historyEntries(data.history)} />
       )}
     </section>
   );
+}
+
+/** Vermerke außerhalb von Haben zuerst, damit sie beim Kürzen sichtbar bleiben (DESIGN.md, Verlauf), danach die Versuche aus Haben */
+function historyEntries(history: Data["history"]): HistoryEntry[] {
+  return history.toSorted((a, b) => Number(b.kind === "vermerk") - Number(a.kind === "vermerk")).map(historyEntry);
+}
+
+function historyEntry(entry: Data["history"][number]): HistoryEntry {
+  const vermerk = entry.kind === "vermerk";
+  // Je Betrieb steht eine eigene Anlage EÜR im Verlauf: der Name sagt, welche, auch wenn die Betriebe danach ausgeschaltet sind
+  const title = [FORM_LABEL[entry.form], entry.betriebName].filter(Boolean).join(" · ");
+  return {
+    id: entry.id,
+    title: vermerk ? (
+      <>
+        {title} <Trait>außerhalb von Haben</Trait>
+      </>
+    ) : (
+      title
+    ),
+    facts: [
+      vermerk ? `vermerkt ${formatDateTime(entry.createdAt)}` : `${ELSTER_KIND_LABEL[entry.kind]}${entry.correctsId ? " (Berichtigung)" : ""}`,
+      outcomeTicket(entry),
+    ],
+    error: outcomeError(entry),
+    protocolHref: entry.hasPdf ? `/api/protokoll/${entry.id}` : undefined,
+    // Beim Vermerk zählt der Tag laut Protokoll, nicht der der Erfassung
+    status: vermerk ? { label: "Abgegeben", tone: "ok", detail: entry.filedOn ? formatDate(entry.filedOn) : "" } : outcomeStatus(entry.ok, entry.createdAt),
+  };
 }

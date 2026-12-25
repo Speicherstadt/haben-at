@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { findDirectDebitBatch, findDirectDebitReturn, type CollectedDirectDebit, type DirectDebitState } from "@haben/core";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { withActor } from "../../db/actor.ts";
 import { bankDuplicateProposalEligibleSql, bankOpenAmountSql } from "../../db/bank-open.ts";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
@@ -43,7 +43,8 @@ async function returnedAmounts(itemIds: string[], q: Db | Tx): Promise<Map<strin
 /**
  * Lastschriften aus Haben mit ihrem Stand: zurück, wenn eine Rücklastschrift sie zurückgibt; gutgeschrieben, wenn die
  * Rechnung ganz erledigt ist (eingezogen wird nur der offene Teil, eine Teilzahlung davor zählt nicht als Gutschrift);
- * sonst eingereicht. Die jüngste Lastschrift einer Rechnung zählt, ältere sind zurückgegeben.
+ * sonst eingereicht. Die jüngste Lastschrift einer Rechnung zählt, ältere sind zurückgegeben. Nach Einzugstag und
+ * Rechnungsnummer sortiert, damit die Teile eines Sammlers nicht von der Lage der Zeilen in der Tabelle abhängen.
  */
 export async function collectedDirectDebits(q: Db | Tx = db): Promise<CollectedDirectDebit[]> {
   const rows = await q
@@ -61,7 +62,8 @@ export async function collectedDirectDebits(q: Db | Tx = db): Promise<CollectedD
     })
     .from(schema.sepaDirectDebitItems)
     .innerJoin(schema.invoices, eq(schema.invoices.id, schema.sepaDirectDebitItems.invoiceId))
-    .innerJoin(schema.sepaMandates, eq(schema.sepaMandates.id, schema.sepaDirectDebitItems.mandateId));
+    .innerJoin(schema.sepaMandates, eq(schema.sepaMandates.id, schema.sepaDirectDebitItems.mandateId))
+    .orderBy(asc(schema.sepaDirectDebitItems.collectionDate), asc(schema.invoices.number), asc(schema.sepaDirectDebitItems.id));
   const [returned, paid] = await Promise.all([
     returnedAmounts(
       rows.map((r) => r.id),
@@ -158,11 +160,13 @@ export async function allocateDirectDebitBatch(actor: string, transactionId: str
 
 /**
  * Ordnet eine Rücklastschrift ihrer Lastschrift zu: die Rechnung wieder offen, das Entgelt der Bank als Kontoführung und
- * Bankgebühren (SKR03 4970, SKR04 6855). Beide Teile bilden eine Aufteilung und werden nur zusammen aufgehoben.
+ * Bankgebühren (SKR03 4970, SKR04 6855). Beide Teile bilden eine Aufteilung und werden nur zusammen aufgehoben. Mit
+ * `geprueftItemId` wird nur gebucht, wenn noch diese Lastschrift passt: Die Automatik hat ihre Bedingungen an ihr geprüft.
  */
-export async function allocateDirectDebitReturn(actor: string, transactionId: string, partnerNumber?: number): Promise<void> {
+export async function allocateDirectDebitReturn(actor: string, transactionId: string, partnerNumber?: number, geprueftItemId?: string): Promise<void> {
   const match = await directDebitMatch(await transactionFor(transactionId));
   if (match?.kind !== "ruecklastschrift") throw new BankError("Zu diesem Umsatz passt keine zurückgegebene Lastschrift.");
+  if (geprueftItemId && match.itemId !== geprueftItemId) throw new BankError("Zu diesem Umsatz passt jetzt eine andere Lastschrift.");
   await withActor(actor, async (tx) => {
     const company = await openBooks(tx);
     const bank = await lockTransaction(tx, transactionId);

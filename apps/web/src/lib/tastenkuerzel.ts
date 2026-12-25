@@ -67,6 +67,11 @@ export const BANK_WECHSEL_GRUPPE = {
   },
 } as const satisfies KuerzelGruppe;
 
+export const BANK_BESTAETIGEN_GRUPPE = {
+  ...BANK,
+  kuerzel: { bestaetigen: { tasten: [["Enter"]], text: "Vorschlag des gewählten Umsatzes bestätigen, mit dem Fokus auf seiner Zeile" } },
+} as const satisfies KuerzelGruppe;
+
 export const BANK_MARKIEREN_GRUPPE = {
   ...BANK,
   kuerzel: { markieren: { tasten: [["Leertaste"]], text: "Umsatz mit bestätigbarem Vorschlag zum gemeinsamen Bestätigen markieren" } },
@@ -97,6 +102,20 @@ export const TEXTFELD_GRUPPE = {
   },
 } as const satisfies KuerzelGruppe;
 
+/**
+ * Der Viewer aus @speicherstadt/pdf zoomt mit Strg bzw. ⌘ und Plus, Minus und 0, solange der Fokus in seinen Seiten steht
+ * (dort statt der ganzen Seite); er wertet die Tasten selbst aus. Die Belegansicht meldet sie an
+ */
+export const SEITENANSICHT_GRUPPE = {
+  titel: "In der Seitenansicht eines Belegs",
+  doku: "[Seitenansicht eines Belegs]",
+  kuerzel: {
+    heran: { tasten: [["mod", "+"]], text: "heranzoomen", nurAnzeigen: true },
+    heraus: { tasten: [["mod", "-"]], text: "herauszoomen", nurAnzeigen: true },
+    einpassen: { tasten: [["mod", "0"]], text: "auf Breite einpassen", nurAnzeigen: true },
+  },
+} as const satisfies KuerzelGruppe;
+
 export const SUCHE_GRUPPE = {
   titel: GLOBAL,
   kuerzel: { oeffnen: { tasten: [PALETTE_KUERZEL, PALETTE_ALT_KUERZEL], text: "Suche öffnen", imFeld: true, imDialog: true } },
@@ -119,10 +138,12 @@ export const UEBERSICHT_GRUPPE = {
 export const KUERZEL_GRUPPEN: readonly KuerzelGruppe[] = [
   BANK_ZUORDNEN_GRUPPE,
   BANK_WECHSEL_GRUPPE,
+  BANK_BESTAETIGEN_GRUPPE,
   BANK_MARKIEREN_GRUPPE,
   BELEG_WECHSEL_GRUPPE,
   BELEG_BUCHEN_GRUPPE,
   TEXTFELD_GRUPPE,
+  SEITENANSICHT_GRUPPE,
   SUCHE_GRUPPE,
   SEITENLEISTE_GRUPPE,
   UEBERSICHT_GRUPPE,

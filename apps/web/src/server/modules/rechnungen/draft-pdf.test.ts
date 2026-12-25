@@ -100,7 +100,7 @@ describe.skipIf(!testDatabaseUrl)("Entwürfe als PDF (Postgres, Issue #342)", ()
     seen.quote.length = 0;
     seen.dunning.length = 0;
     await leeren(sql)`truncate mail_log, dunnings, quote_lines, quotes, quote_number_counters, journal_lines, journal_entries, invoice_lines,
-      invoices, invoice_number_counters, contact_versions, contacts, company cascade`;
+      invoices, invoice_number_counters, contact_persons, contact_versions, contacts, company cascade`;
     await sql`insert into company (id, name, strasse, plz, ort, email, steuernummer, ust_id, bundesland, iban, bic, bank, dunning)
       values (1, 'Testfirma', 'Musterstraße 1', '93047', 'Regensburg', 'rechnung@example.com', '198/113/10010', 'DE123456789', 'BY',
               'DE89370400440532013000', 'COBADEFFXXX', 'Commerzbank',
@@ -156,6 +156,21 @@ describe.skipIf(!testDatabaseUrl)("Entwürfe als PDF (Postgres, Issue #342)", ()
       });
     });
 
+    // Persönliche Anrede (#3129): das Entwurfs-PDF setzt {anrede} wie die Vorschau und das Festschreiben ein
+    it("setzt {anrede} nach der gewählten Person ein, ohne Anrede oder Person „Guten Tag“", async () => {
+      const people = await import("../stammdaten/contact-persons.ts");
+      const mara = await people.createContactPerson(actor, contactId, { name: "Mara Muster", anrede: "Sehr geehrte Frau Muster" });
+      const jonas = await people.createContactPerson(actor, contactId, { name: "Frau Jonas Beispiel" });
+      const intro = async (contactPersonId: string | null) => {
+        const draft = await invoices.createDraft(actor, invoiceDraft({ contactPersonId, intro: "{anrede}, vielen Dank für Ihren Auftrag." }));
+        await drafts.invoiceDraftPdf(draft.id);
+        return last<{ intro: string }>(seen.invoice).intro;
+      };
+      expect(await intro(mara)).toBe("Sehr geehrte Frau Muster, vielen Dank für Ihren Auftrag.");
+      expect(await intro(jonas)).toBe("Guten Tag, vielen Dank für Ihren Auftrag.");
+      expect(await intro(null)).toBe("Guten Tag, vielen Dank für Ihren Auftrag.");
+    });
+
     it("Korrektur geht an die Anschrift der ursprünglichen Rechnung und nennt sie", async () => {
       const original = await invoices.finalizeInvoice(actor, (await invoices.createDraft(actor, invoiceDraft())).id, kleinunternehmerStand);
       await sql`update contacts set name = 'Nordwerk Neu GmbH' where id = ${contactId}`;
@@ -202,7 +217,7 @@ describe.skipIf(!testDatabaseUrl)("Entwürfe als PDF (Postgres, Issue #342)", ()
 
   describe("Angebot", () => {
     it("PDF aus dem Entwurf ohne Nummer; das festgeschriebene hat keins", async () => {
-      const draft = await quotes.createQuoteDraft(actor, quoteDraft());
+      const draft = await invoices.createQuoteDraft(actor, quoteDraft());
       const before = await untouched();
       const file = await drafts.quoteDraftPdf(draft.id);
       expect(file?.filename).toBe("Angebot-Entwurf-2026-10-01.pdf");
@@ -215,7 +230,7 @@ describe.skipIf(!testDatabaseUrl)("Entwürfe als PDF (Postgres, Issue #342)", ()
     });
 
     it("ohne Kunden eine Meldung", async () => {
-      const draft = await quotes.createQuoteDraft(actor, quoteDraft({ contactId: null }));
+      const draft = await invoices.createQuoteDraft(actor, quoteDraft({ contactId: null }));
       await expect(drafts.quoteDraftPdf(draft.id)).rejects.toThrow("Für das Entwurfs-PDF fehlt noch der Kunde.");
     });
   });

@@ -12,11 +12,11 @@
     "./vorauszahlung-zeitraum": "./src/vorauszahlung-zeitraum.ts"
   },
   "scripts": {
-    "typecheck": "bun --bun tsc -p ."
+    "typecheck": "bun check --no-script -p ."
   },
   "dependencies": {
     "@haben/core": "workspace:*",
-    "fast-xml-parser": "^5.11.2",
+    "fast-xml-parser": "^5.12.1",
     "koffi": "^3.3.2"
   },
   "devDependencies": {

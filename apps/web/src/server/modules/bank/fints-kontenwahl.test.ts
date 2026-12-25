@@ -83,6 +83,7 @@ describe.skipIf(!testDatabaseUrl)("Konten wählen beim Verbinden über FinTS (Po
         "Neu angelegt: Testbank Girokonto …2051, Testbank Tagesgeld …9890. Name und Zweck (z. B. Steuerkonto) legst du unter Bank mit „Name und Zweck“ fest.",
         "1 Konten in Fremdwährung (USD) werden nicht abgerufen, Haben bucht nur in Euro.",
       ],
+      verbindungId: expect.any(String),
     });
     expect(await ibans()).toEqual([GIRO, TAGESGELD]);
     // Das abgewählte Konto bekommt kein Konto in Haben und keine Umsätze; Haben fragt die Bank nicht einmal danach
@@ -102,7 +103,7 @@ describe.skipIf(!testDatabaseUrl)("Konten wählen beim Verbinden über FinTS (Po
     expect(fertig).toMatchObject({ art: "fertig", ok: true });
     if (fertig.art !== "fertig") return;
     expect(fertig.hinweise[0]).toBe(
-      "Nicht mehr abgerufen: Testbank Tagesgeld …9890. Die Umsätze bleiben; gehört ein Konto nicht zu dieser Firma, schließt du es unter Bank mit „Gehört nicht zu dieser Firma“ aus.",
+      "Nicht mehr abgerufen: Testbank Tagesgeld …9890. Die Umsätze bleiben; ein fremdes oder versehentlich angelegtes Konto schließt du unter Bank mit „Konto ausschließen“ aus.",
     );
     expect(await ibans()).toEqual([GIRO]);
     expect(await umsaetze(TAGESGELD)).toBe(1);
@@ -137,6 +138,17 @@ describe.skipIf(!testDatabaseUrl)("Konten wählen beim Verbinden über FinTS (Po
       vorgang.vorgangVerwerfen(ACTOR, id);
     } finally {
       await sql`update bank_accounts set excluded_at = null where iban = ${TAGESGELD}`;
+    }
+  });
+
+  it("wählt ein stillgelegtes Konto nicht vor (#2899)", async () => {
+    await sql`update bank_accounts set closed_on = '2099-12-31' where iban = ${TAGESGELD}`;
+    try {
+      const { id, vorwahl } = await bisZurWahl("2026-10-25");
+      expect(vorwahl).toEqual({ [GIRO]: true, [TAGESGELD]: false, [PRIVAT]: false });
+      vorgang.vorgangVerwerfen(ACTOR, id);
+    } finally {
+      await sql`update bank_accounts set closed_on = null where iban = ${TAGESGELD}`;
     }
   });
 
@@ -212,7 +224,7 @@ describe.skipIf(!testDatabaseUrl)("Konten wählen beim Verbinden über FinTS (Po
   });
 
   it("nennt ein ausgeschlossenes Konto nicht unter „Nicht mehr abgerufen“", async () => {
-    // Bisher abgerufen: Girokonto und Tagesgeld; das Tagesgeld ist inzwischen als „Gehört nicht zu dieser Firma“ ausgeschlossen
+    // Bisher abgerufen: Girokonto und Tagesgeld; das Tagesgeld ist inzwischen als fremd ausgeschlossen
     expect(await ibans()).toEqual([GIRO, TAGESGELD]);
     await sql`update bank_accounts set excluded_at = now() where iban = ${TAGESGELD}`;
     try {
@@ -223,10 +235,41 @@ describe.skipIf(!testDatabaseUrl)("Konten wählen beim Verbinden über FinTS (Po
         neu: 0,
         meldung: "Testbank verbunden, 0 neue Umsätze.",
         hinweise: ["1 Konten in Fremdwährung (USD) werden nicht abgerufen, Haben bucht nur in Euro."],
+        verbindungId: expect.any(String),
       });
       expect(await ibans()).toEqual([GIRO]);
     } finally {
       await sql`update bank_accounts set excluded_at = null where iban = ${TAGESGELD}`;
+    }
+  });
+
+  it("zählt eine Lücke im Zeitraum als teilweise, nicht als ok (#2874)", async () => {
+    const [v] = await sql`select id, accounts from fints_connections where bank_code = ${BLZ}`;
+    // Append-only: ein voriger Import mit abweichendem Endsaldo; der Abrufstand springt darüber
+    await sql`
+      insert into bank_imports (bank_account_id, filename, sha256, format, period_from, period_to, closing_balance, added, skipped)
+      values ((select id from bank_accounts where iban = ${GIRO}), 'Testlücke', 'luecke', 'fints', '2026-10-25', '2026-10-26', 123456, 0, 0)`;
+    await sql`update fints_connections set accounts = ${JSON.stringify(v!.accounts.map((a: { iban: string }) => (a.iban === GIRO ? { ...a, syncedTo: "2026-11-20" } : a)))}::jsonb where id = ${v!.id}`;
+    expect(await abruf.fintsAbrufen(ACTOR, v!.id, "2026-11-20")).toMatchObject({ art: "fertig", ok: true });
+    const [lauf] = await sql`select ergebnis, meldung from abruf_laeufe order by id desc limit 1`;
+    expect(lauf!.ergebnis).toBe("teilweise");
+    expect(lauf!.meldung).toMatch(/^Lücke: /);
+  });
+
+  it("nennt ein stillgelegtes Konto nicht unter „Nicht mehr abgerufen“ (#2899)", async () => {
+    // Der Test davor hat das Tagesgeld abgewählt: wieder aufnehmen, dann stilllegen und abwählen
+    const { id: wieder } = await bisZurWahl("2026-10-27");
+    await vorgang.vorgangFortsetzen(ACTOR, wieder, { konten: [GIRO, TAGESGELD] });
+    expect(await ibans()).toEqual([GIRO, TAGESGELD]);
+    await sql`update bank_accounts set closed_on = '2099-12-31' where iban = ${TAGESGELD}`;
+    try {
+      const { id } = await bisZurWahl("2026-10-28");
+      const fertig = await vorgang.vorgangFortsetzen(ACTOR, id, { konten: [GIRO] });
+      expect(fertig).toMatchObject({ art: "fertig", ok: true });
+      expect(JSON.stringify(fertig)).not.toContain("Nicht mehr abgerufen");
+      expect(await ibans()).toEqual([GIRO]);
+    } finally {
+      await sql`update bank_accounts set closed_on = null where iban = ${TAGESGELD}`;
     }
   });
 });

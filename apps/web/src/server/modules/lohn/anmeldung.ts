@@ -11,13 +11,14 @@ import {
   type LstaKennzahlen,
   type LstaTurnus,
   type LstaZeitraum,
+  kalenderjahr,
 } from "@haben/core";
 import { buildLStAXml, LSTA_JAHRE, LSTA_JAHRE_TEXT, lstaAusfuellliste, type ElsterClient, type ElsterResult } from "@haben/elster";
-import { and, asc, desc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withActor } from "../../db/actor.ts";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
-import { ericKennt, PRODUKT_VERSION, uebermitteln, type ElsterVorgang } from "../elster/index.ts";
+import { type Abgabeart, ericKennt, PRODUKT_VERSION, protokollSpalten, SPERRE, uebermitteln, type ElsterVorgang } from "../elster/index.ts";
 import { companyIssueSentences, loadCompany } from "../stammdaten/index.ts";
 import { turnusDesJahres } from "./anmeldung-turnus.ts";
 import { LohnError } from "./employees.ts";
@@ -71,6 +72,8 @@ const alsLsta = (a: Awaited<ReturnType<typeof abrechnungenImBereich>>[number]): 
   kirchensteuer: a.kirchensteuer,
   konfession: a.mitarbeiter.lohn.konfession,
 });
+
+const jahrUnterstuetzt = (jahr: number) => (LSTA_JAHRE as readonly number[]).includes(jahr);
 
 const passt = (z: LstaZeitraum, turnus: LstaTurnus) => lstaKey(lstaZeitraumAm(lstaBereich(z).start, turnus)) === lstaKey(z);
 
@@ -126,12 +129,12 @@ export async function lstaOverview(zeitraum: LstaZeitraum, today: string, q: Db 
     q
       .select({ id: schema.payslips.id })
       .from(schema.payslips)
-      .where(and(isNull(schema.payslips.lockedAt), gte(schema.payslips.zahltag, start), lt(schema.payslips.zahltag, end))),
+      .where(and(isNull(schema.payslips.lockedAt), ne(schema.payslips.stufe, "C"), gte(schema.payslips.zahltag, start), lt(schema.payslips.zahltag, end))),
   ]);
   const issues: LstaIssue[] = [];
   const firma = companyIssueSentences(company);
   if (firma.length > 0) issues.push({ tone: "error", text: firma.join(" "), companyData: true });
-  if (!(LSTA_JAHRE as readonly number[]).includes(zeitraum.year)) {
+  if (!jahrUnterstuetzt(zeitraum.year)) {
     issues.push({ tone: "error", text: `Die Lohnsteuer-Anmeldung kennt Haben für ${LSTA_JAHRE_TEXT}, nicht für ${zeitraum.year}.` });
   }
   if (!passt(zeitraum, turnus.turnus)) {
@@ -186,12 +189,12 @@ const addTage = (iso: string, tage: number) => new Date(Date.parse(`${iso}T00:00
 const formatTag = (iso: string) => iso.split("-").reverse().join(".");
 
 /**
- * Anmeldungszeiträume mit festgeschriebenen Abrechnungen (nach Zahltag und dem Anmeldungszeitraum des Jahres) und alle
+ * Anmeldungszeiträume mit festgeschriebenen Abrechnungen aus unterstützten Jahren (nach Zahltag) und alle
  * mit einer Echtübermittlung; `angemeldet`, wenn die zuletzt gesendeten Kennzahlen noch stimmen.
  */
 export async function lstaZeitraeume(today: string, q: Db | Tx = db): Promise<(LstaZeitraum & { key: string; angemeldet: boolean; gesendet: boolean })[]> {
   const p = schema.payslips;
-  const tage = await q
+  const zahltage = await q
     .selectDistinct({ zahltag: p.zahltag })
     .from(p)
     .leftJoin(schema.payslipCancellations, eq(schema.payslipCancellations.payslipId, p.id))
@@ -201,11 +204,12 @@ export async function lstaZeitraeume(today: string, q: Db | Tx = db): Promise<(L
     .selectDistinct({ year: s.year, zeitraum: s.zeitraum })
     .from(s)
     .where(and(eq(s.kind, "send"), eq(s.ok, true)));
+  const tage = zahltage.filter(({ zahltag }) => jahrUnterstuetzt(kalenderjahr(zahltag)));
   const jahre = new Map<number, LstaTurnus>();
-  for (const year of new Set(tage.map((t) => Number(t.zahltag.slice(0, 4))))) jahre.set(year, (await turnusDesJahres(year, q)).turnus);
+  for (const year of new Set(tage.map((t) => kalenderjahr(t.zahltag)))) jahre.set(year, (await turnusDesJahres(year, q)).turnus);
   const zeitraeume = new Map<string, LstaZeitraum>();
   for (const { zahltag } of tage) {
-    const z = lstaZeitraumAm(zahltag, jahre.get(Number(zahltag.slice(0, 4)))!);
+    const z = lstaZeitraumAm(zahltag, jahre.get(kalenderjahr(zahltag))!);
     zeitraeume.set(lstaKey(z), z);
   }
   for (const z of gesendet) zeitraeume.set(lstaKey(z), z);
@@ -267,6 +271,15 @@ export interface LstaSubmitOptions {
   today: string;
 }
 
+export const lstaAbgabe: Abgabeart<{ zeitraum: LstaZeitraum; berichtigt: boolean; kennzahlen: LstaKennzahlen }, "lsta"> = {
+  art: "lsta",
+  titel: ({ zeitraum }) => `Lohnsteuer-Anmeldung ${lstaLabel(zeitraum)}`,
+  protokollieren: async (tx, versuch) => {
+    const { zeitraum, berichtigt, kennzahlen } = versuch.daten;
+    await tx.insert(schema.lstaSubmissions).values({ year: zeitraum.year, zeitraum: zeitraum.zeitraum, berichtigt, kennzahlen, ...protokollSpalten(versuch) });
+  },
+};
+
 /**
  * Prüft oder übermittelt die Anmeldung eines Zeitraums. Nach der ersten Echtübermittlung geht jede weitere als
  * berichtigte Anmeldung; stimmen die Kennzahlen mit der zuletzt gesendeten, gibt es nichts zu senden. Jeder Versuch
@@ -275,33 +288,17 @@ export interface LstaSubmitOptions {
 export function submitLsta(actor: string, client: ElsterClient, options: LstaSubmitOptions): Promise<ElsterResult> {
   const { zeitraum } = options;
   return uebermitteln(client, {
-    sperre: `haben.lsta.${lstaKey(zeitraum)}`,
+    actor,
+    sperre: SPERRE.lsta(zeitraum),
     vorgang: options.kind,
     herstellerId: options.herstellerId,
     pin: options.pin,
     vorbereiten: async ({ test, herstellerId }) => {
       const angaben = await xmlAngaben(zeitraum, options.kind, options.today);
       const xml = buildLStAXml({ ...angaben, herstellerId, produktVersion: PRODUKT_VERSION, test });
-      return { xml, daten: angaben };
+      return { xml, daten: { zeitraum, berichtigt: angaben.berichtigt, kennzahlen: angaben.kennzahlen } };
     },
-    protokollieren: (result, xml, angaben) =>
-      withActor(actor, (tx) =>
-        tx.insert(schema.lstaSubmissions).values({
-          year: zeitraum.year,
-          zeitraum: zeitraum.zeitraum,
-          berichtigt: angaben.berichtigt,
-          kennzahlen: angaben.kennzahlen,
-          kind: options.kind,
-          ok: result.ok,
-          code: result.code,
-          message: result.message,
-          transferTicket: result.transferTicket ?? null,
-          requestXml: xml,
-          responseXml: result.responseXml,
-          serverResponseXml: result.serverResponseXml,
-          protocolPdf: result.pdf ? Buffer.from(result.pdf) : null,
-        }),
-      ),
+    abgabe: lstaAbgabe,
   });
 }
 

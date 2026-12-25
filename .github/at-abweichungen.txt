@@ -1,3 +1,25 @@
 # Dateien von Haben, die Haben AT vorläufig selbst ändert (.claude/rules/haben-at.md, Abschnitt „Erst im Fork“).
 # Eine Zeile je Datei: Pfad, Leerzeichen, Issue in Haben, bei Bedarf eine kurze Begründung.
 # Beispiel: packages/core/src/posting.ts Speicherstadt/haben#2808
+apps/web/src/lib/land.ts Speicherstadt/haben#2359 LAND_AT bei VITE_HABEN_LAND=AT, die vorgesehene Stelle für Forks (haben-at#46)
+apps/web/package.json Speicherstadt/haben#2359 Abhängigkeit @haben/at für land.ts
+Containerfile Speicherstadt/haben#2359 package.json von packages/at vor bun install, sonst fehlt @haben/at im Build
+apps/firmenportal/Containerfile Speicherstadt/haben#2359 package.json von packages/at vor bun install, sonst bricht bun install --frozen-lockfile ab
+apps/web/src/components/TaxRateField.tsx Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/components/VorsteuerAnteil.tsx Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/lib/steuersaetze.ts Speicherstadt/haben#2804 neue Datei, wählt nach land die Steuersätze am Eingangsbeleg (haben-at#77)
+apps/web/src/lib/tax-rate-field.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/routes/_app/belege/-beleg-felder.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/routes/_app/belege/-beleg-positionen-aktionen.tsx Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/routes/_app/belege/-beleg-positionen-tabelle.tsx Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/routes/_app/belege/-beleg-pruefung.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/routes/_app/belege/-beleg-satz-vom-beleg.ts Speicherstadt/haben#2804 naechsterSatz nimmt die Sätze als Parameter (haben-at#77)
+apps/web/src/routes/_app/belege/-beleg-satz-vom-beleg.tsx Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/routes/_app/belege/-beleg-steuer-gehalten.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/routes/_app/belege/-beleg-summen.tsx Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/server/modules/api/belege-bearbeiten-schemas.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/server/modules/belege/average-rate-confirmation.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/server/modules/belege/beleg-schema.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/server/modules/belege/buchungsreife.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/server/modules/belege/kostenstellen-vorgabe.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/server/modules/belege/steuersatz-lesen.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)

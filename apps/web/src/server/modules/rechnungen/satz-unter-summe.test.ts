@@ -4,6 +4,7 @@ import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 import { kleinunternehmerStand } from "../auswertungen/test-umsatz-stand.ts";
+import { pdfOf } from "../../test-erzeugtes-pdf.ts";
 
 /*
  * Eigener Satz unter der Summe aus den Firmendaten (#1211): Zahlungssatz der Rechnung und Schlusssatz des Angebots mit den
@@ -14,6 +15,7 @@ describe.skipIf(!testDatabaseUrl)("Eigener Satz unter der Summe (Postgres, #1211
   let quotes: typeof import("./quotes.ts");
   let preview: typeof import("./document-preview.ts");
   let contacts: typeof import("../stammdaten/contacts.ts");
+  let stammdaten: typeof import("../stammdaten/index.ts");
   let sql: postgres.Sql;
   let contactId: string;
   const actor = "test-user";
@@ -26,6 +28,7 @@ describe.skipIf(!testDatabaseUrl)("Eigener Satz unter der Summe (Postgres, #1211
     quotes = await import("./quotes.ts");
     preview = await import("./document-preview.ts");
     contacts = await import("../stammdaten/contacts.ts");
+    stammdaten = await import("../stammdaten/index.ts");
   }, 30_000);
 
   afterAll(async () => {
@@ -34,11 +37,12 @@ describe.skipIf(!testDatabaseUrl)("Eigener Satz unter der Summe (Postgres, #1211
 
   beforeEach(async () => {
     await leeren(sql)`truncate mail_log, quote_lines, quotes, quote_number_counters, journal_lines, journal_entries, invoice_lines, invoices,
-      invoice_number_counters, contact_versions, contacts, company cascade`;
+      invoice_number_counters, contact_versions, contacts, letterhead_profiles, company cascade`;
     await sql`insert into company (id, name, strasse, plz, ort, email, steuernummer, ust_id, bundesland, iban, bic, bank, payment_term_days,
-                zahlungssatz, schlusssatz_angebot)
+                belegtexte)
       values (1, 'Testfirma', 'Musterstraße 1', '93047', 'Regensburg', 'rechnung@example.com', '198/113/10010', 'DE123456789', 'BY',
-              'DE89370400440532013000', 'COBADEFFXXX', 'Commerzbank', 14, ${zahlungssatz}, ${schlusssatz})`;
+              'DE89370400440532013000', 'COBADEFFXXX', 'Commerzbank', 14,
+              ${JSON.stringify({ "rechnung.zahlung.ueberweisung": { de: zahlungssatz }, "angebot.schlusssatz": { de: schlusssatz } })}::jsonb)`;
     contactId = (
       await contacts.createContact(actor, {
         kundennummer: "10001",
@@ -58,9 +62,10 @@ describe.skipIf(!testDatabaseUrl)("Eigener Satz unter der Summe (Postgres, #1211
 
   const zeile = { description: "Wartung", quantity: 1000, unit: "Psch." as const, unitPrice: 10_000, taxRate: 1900 as const };
   const textOf = (pdf: Uint8Array) => execFileSync("pdftotext", ["-", "-"], { input: pdf, encoding: "utf8" }).replace(/\s+/g, " ");
-  const rechnungsEntwurf = (language: "de" | "en" = "de") =>
+  const rechnungsEntwurf = (language: "de" | "en" = "de", letterheadProfileId: string | null = null) =>
     invoices.createDraft(actor, {
       contactId,
+      letterheadProfileId,
       issueDate: "2026-11-02",
       serviceFrom: null,
       serviceTo: null,
@@ -70,9 +75,10 @@ describe.skipIf(!testDatabaseUrl)("Eigener Satz unter der Summe (Postgres, #1211
       note: "",
       lines: [zeile],
     });
-  const angebotsEntwurf = () =>
-    quotes.createQuoteDraft(actor, {
+  const angebotsEntwurf = (letterheadProfileId: string | null = null) =>
+    invoices.createQuoteDraft(actor, {
       contactId,
+      letterheadProfileId,
       issueDate: "2026-11-02",
       validUntil: "2026-11-30",
       serviceFrom: null,
@@ -84,7 +90,7 @@ describe.skipIf(!testDatabaseUrl)("Eigener Satz unter der Summe (Postgres, #1211
 
   it("setzt den eigenen Zahlungssatz beim Festschreiben mit Werten ins PDF; BT-20 im XML bleibt", async () => {
     const rechnung = await invoices.finalizeInvoice(actor, (await rechnungsEntwurf()).id, kleinunternehmerStand);
-    const text = textOf(rechnung.pdf!);
+    const text = textOf(await pdfOf(rechnung));
     expect(text).toContain(`Bitte zahle 119,00 € bis zum 16.11.2026 auf DE89 3704 0044 0532 0130 00, Zweck ${rechnung.number}.`);
     expect(text).not.toContain("Bitte überweisen Sie");
     expect(parseEInvoiceXml(rechnung.xml!).paymentTerms).toBe("Zahlbar ohne Abzug bis zum 16.11.2026 (14 Tage).");
@@ -92,22 +98,22 @@ describe.skipIf(!testDatabaseUrl)("Eigener Satz unter der Summe (Postgres, #1211
 
   it("lässt englischen Rechnungen den englischen Satz", async () => {
     const rechnung = await invoices.finalizeInvoice(actor, (await rechnungsEntwurf("en")).id, kleinunternehmerStand);
-    const text = textOf(rechnung.pdf!);
+    const text = textOf(await pdfOf(rechnung));
     expect(text).toContain("Please transfer the amount by");
     expect(text).not.toContain("Bitte zahle");
   }, 60_000);
 
   it("nimmt ohne eigenen Satz die Vorgabe", async () => {
-    await sql`update company set zahlungssatz = '', schlusssatz_angebot = ''`;
+    await sql`update company set belegtexte = '{}'::jsonb`;
     const rechnung = await invoices.finalizeInvoice(actor, (await rechnungsEntwurf()).id, kleinunternehmerStand);
-    expect(textOf(rechnung.pdf!)).toContain("Bitte überweisen Sie den Betrag bis zum 16.11.2026 unter Angabe der Rechnungsnummer.");
+    expect(textOf(await pdfOf(rechnung))).toContain("Bitte überweisen Sie den Betrag bis zum 16.11.2026 unter Angabe der Rechnungsnummer.");
     const angebot = await quotes.finalizeQuote(actor, (await angebotsEntwurf()).id);
-    expect(textOf(angebot.pdf!)).toContain("Dieses Angebot gilt bis zum 30.11.2026. Wir freuen uns auf Ihren Auftrag.");
+    expect(textOf(await pdfOf(angebot))).toContain("Dieses Angebot gilt bis zum 30.11.2026. Wir freuen uns auf Ihren Auftrag.");
   }, 60_000);
 
   it("setzt den eigenen Schlusssatz beim Festschreiben eines Angebots", async () => {
     const angebot = await quotes.finalizeQuote(actor, (await angebotsEntwurf()).id);
-    const text = textOf(angebot.pdf!);
+    const text = textOf(await pdfOf(angebot));
     expect(text).toContain("Gilt bis 30.11.2026. Wir freuen uns auf deinen Auftrag.");
     expect(text).not.toContain("Dieses Angebot gilt");
   }, 60_000);
@@ -119,43 +125,63 @@ describe.skipIf(!testDatabaseUrl)("Eigener Satz unter der Summe (Postgres, #1211
     expect(textOf(angebot!.pdf)).toContain("Gilt bis 30.11.2026. Wir freuen uns auf deinen Auftrag.");
   }, 60_000);
 
+  const eingabe = (kind: "rechnung" | "angebot", letterheadProfileId: string | null = null) =>
+    preview.documentPreviewSchema.parse({
+      kind,
+      letterheadProfileId,
+      number: "",
+      issueDate: "2026-11-02",
+      dueDate: "2026-11-16",
+      validUntil: "2026-11-30",
+      serviceFrom: null,
+      serviceTo: null,
+      paymentTermDays: 14,
+      contactId,
+      buyerOrderReference: "",
+      sellerOrderReference: "",
+      despatchAdviceReference: "",
+      lines: [zeile],
+      discount: null,
+      plan: [],
+      intro: "",
+      note: "",
+      taxTreatment: "regulaer",
+      exemptionReason: "",
+      priceMode: "netto",
+      language: "de",
+      variant: null,
+      corrects: null,
+      currency: "EUR",
+      skonto: [],
+      sepaMandateId: null,
+      design: {},
+    });
+  const vorschau = async (...angaben: Parameters<typeof eingabe>) =>
+    (await preview.documentPreview(eingabe(...angaben))).text
+      .flatMap((part) => part.lines)
+      .join(" ")
+      .replace(/\s+/g, " ");
+
   it("zeigt beide Sätze in der Vorschau aus dem Formular", async () => {
-    const eingabe = (kind: "rechnung" | "angebot") =>
-      preview.documentPreviewSchema.parse({
-        kind,
-        number: "",
-        issueDate: "2026-11-02",
-        dueDate: "2026-11-16",
-        validUntil: "2026-11-30",
-        serviceFrom: null,
-        serviceTo: null,
-        paymentTermDays: 14,
-        contactId,
-        buyerOrderReference: "",
-        sellerOrderReference: "",
-        despatchAdviceReference: "",
-        lines: [zeile],
-        discount: null,
-        plan: [],
-        intro: "",
-        note: "",
-        taxTreatment: "regulaer",
-        exemptionReason: "",
-        priceMode: "netto",
-        language: "de",
-        variant: null,
-        corrects: null,
-        currency: "EUR",
-        skonto: [],
-        sepaMandateId: null,
-        design: {},
-      });
-    const text = async (kind: "rechnung" | "angebot") =>
-      (await preview.documentPreview(eingabe(kind))).text
-        .flatMap((part) => part.lines)
-        .join(" ")
-        .replace(/\s+/g, " ");
-    expect(await text("rechnung")).toContain("Bitte zahle 119,00 € bis zum 16.11.2026");
-    expect(await text("angebot")).toContain("Gilt bis 30.11.2026. Wir freuen uns auf deinen Auftrag.");
+    expect(await vorschau("rechnung")).toContain("Bitte zahle 119,00 € bis zum 16.11.2026");
+    expect(await vorschau("angebot")).toContain("Gilt bis 30.11.2026. Wir freuen uns auf deinen Auftrag.");
+  }, 60_000);
+
+  it("nimmt in Vorschau, Entwurf und festgeschriebenem PDF den Satz des Markenprofils, was dort fehlt aus den Firmendaten (#245)", async () => {
+    const studio = await stammdaten.markenprofilAnlegen(actor, { name: "Studio", brand: "", email: "", phone: "", website: "", bankverbindungId: null });
+    await stammdaten.saveBelegtext(actor, { slug: "rechnung.zahlung.ueberweisung", sprache: "de", text: "Überweise dem Studio bis {faellig}." }, studio);
+    const satz = "Überweise dem Studio bis 16.11.2026.";
+    expect(await vorschau("rechnung", studio)).toContain(satz);
+    expect(await vorschau("rechnung")).not.toContain(satz);
+    const entwurf = await rechnungsEntwurf("de", studio);
+    expect(textOf((await invoices.invoiceDraftPdf(entwurf.id))!.pdf)).toContain(satz);
+    const rechnung = await invoices.finalizeInvoice(actor, entwurf.id, kleinunternehmerStand);
+    expect(textOf(await pdfOf(rechnung))).toContain(satz);
+    // Den Schlusssatz hat die Marke nicht, er kommt aus den Firmendaten
+    expect(textOf(await pdfOf(await quotes.finalizeQuote(actor, (await angebotsEntwurf(studio)).id)))).toContain("Wir freuen uns auf deinen Auftrag.");
+    await stammdaten.saveBelegtext(actor, { slug: "angebot.schlusssatz", sprache: "de", text: "Bis {gueltig}, dein Studio." }, studio);
+    const angebot = await angebotsEntwurf(studio);
+    expect(textOf((await invoices.quoteDraftPdf(angebot.id))!.pdf)).toContain("Bis 30.11.2026, dein Studio.");
+    expect(textOf(await pdfOf(await quotes.finalizeQuote(actor, angebot.id)))).toContain("Bis 30.11.2026, dein Studio.");
   }, 60_000);
 });

@@ -11,6 +11,8 @@ Den Ablauf eines Jahres zeigt [GmbH und UG](gmbh.md), die Buchungslogik für all
 
 ## Saldenvortrag und Eröffnung (GmbH und UG)
 
+Wo diese Seite 1. Januar und 31.12. nennt, gelten bei einem abweichenden [Wirtschaftsjahr](einrichtung.md#rechtsform-einzelunternehmen-gmbh-oder-ug) dessen erster und letzter Tag. Ausnahme: Verlustvorträge stehen immer zum 31.12., zum Schluss des Veranlagungszeitraums (§ 10d Abs. 4 EStG, § 10a GewStG).
+
 Eine GmbH oder UG bilanziert: Ihre Bestandskonten laufen über den Jahreswechsel weiter. Haben trägt deshalb in der Saldenliste, im Kontenblatt und in den Kacheln der Seite **Konten** zum 1. Januar vor:
 
 - **Bestandskonten** (Anlagen, Bank, Kasse, Forderungen, Verbindlichkeiten, Steuern, Eigenkapital, Gesellschafter) mit ihrem Saldo aus allen Vorjahren.
@@ -21,7 +23,7 @@ Eine GmbH oder UG bilanziert: Ihre Bestandskonten laufen über den Jahreswechsel
 | Gewinnvortrag vor Verwendung | 0860 | 2970 |
 | Verlustvortrag vor Verwendung | 0868 | 2978 |
 
-Die Summe aller Vorträge ist null wie im Journal. Bestandskonten sind nach DATEV im SKR04 die Klassen 0 bis 3, im SKR03 die Klassen 0, 1 und 7 sowie 3970 bis 3989; die Klasse 9 trägt ebenfalls vor.
+Die Summe aller Vorträge ist null wie im Journal. Bestandskonten sind nach DATEV im SKR04 die Klassen 0 bis 3, im SKR03 die Klassen 0, 1 und 7 sowie 3970 bis 3989; die Klasse 9 trägt ebenfalls vor, ebenso Debitoren und Kreditoren (10000 bis 99999) aus einem [Belegimport](belegimport.md#zahlungen-journal-und-eür).
 
 - **Berechnet, nicht gebucht:** Bucht jemand nachträglich ins Vorjahr (eine Rechnung vom 31.12., eine Abschlussbuchung), stimmt der Vortrag sofort wieder.
 - **Kontenrahmen:** Vorgetragen wird im Kontenrahmen der Firmendaten; bei GmbH und UG ist er deshalb ab der ersten Buchung fest. Im Einzelunternehmen mit EÜR beginnt jedes Jahr bei null.
@@ -46,8 +48,7 @@ Sind alle Bestände übernommen, ist 9000 ausgeglichen.
 
 ## Jahresabschluss (GmbH und UG)
 
-> [!WARNING]
-> Haben rechnet jedes Geschäftsjahr als Kalenderjahr mit Stichtag 31.12. Für ein abweichendes Wirtschaftsjahr (§ 4a Abs. 1 Satz 2 Nr. 2 EStG, § 7 Abs. 4 KStG) sind Abschluss, Hinterlegung, E-Bilanz und Steuern falsch ([Nur das Kalenderjahr als Wirtschaftsjahr](einrichtung.md#rechtsform-einzelunternehmen-gmbh-oder-ug)).
+Stichtag ist der letzte Tag des Wirtschaftsjahres aus den Firmendaten, bei Beginn Januar der 31.12. ([Wirtschaftsjahr](einrichtung.md#rechtsform-einzelunternehmen-gmbh-oder-ug), auch zum Rumpfwirtschaftsjahr).
 
 Unter **Buchhaltung › Jahresabschluss** zeigt Haben für eine GmbH oder UG Bilanz und Gewinn- und Verlustrechnung eines Jahres in der Form einer Kleinstkapitalgesellschaft (§ 267a HGB):
 
@@ -93,21 +94,37 @@ Hat die Bilanz eine Vorjahresspalte, steht der Vorjahresstichtag darunter; was d
 
 **Jahr abschließen:** Wenn die Steuerberatung den Abschluss freigegeben hat, schließt der Knopf **‹Jahr› abschließen** (etwa „2025 abschließen“) im Abschnitt **Jahr abschließen** das Jahr ab, nach einer Rückfrage mit Häkchen. Vorher muss das Jahr vorbei sein. Haben prüft zusätzlich:
 
-- Die AfA aller Anlagen und jeder Beleg mit Datum im Jahr sind gebucht.
-- Für jeden Monat, den **Monat abrechnen** rechnen kann, liegt ab dem ersten festgeschriebenen Monat eine gültige, festgeschriebene und gebuchte Lohnabrechnung vor; Entwürfe sperren immer.
+- Die AfA aller Anlagen ist gebucht und jeder Abschreibungsplan berechenbar. Fällt für das Jahr keine Steuer an, kann der Abschluss sie [mitbuchen](#fehlende-afa-mit-dem-abschluss-buchen).
+- Jeder Beleg mit Datum im Jahr ist gebucht.
+- Für jeden Monat, den **Monat abrechnen** rechnen kann, liegt ab dem ersten festgeschriebenen Monat eine gültige, festgeschriebene und gebuchte Lohnabrechnung vor. Bearbeitbare Entwürfe sperren immer.
 - Die Vortragskonten sind ausgeglichen, die Saldenvortragskonten 9000 bis 9009 zusammen; jedes Konto mit Saldo ist der Bilanz oder GuV zugeordnet und Aktiva und Passiva stimmen überein.
 
 Unter **Offene Punkte** stehen:
 
-- die sperrenden Fehler;
-- als Hinweis, ohne zu sperren, Lohnmonate, die Haben nicht rechnen kann oder die als [Kein Lohn in Haben](lohn.md#kein-lohn-in-haben) vermerkt sind; eine externe Abrechnung prüft Haben nicht.
+- die sperrenden Fehler, mit „Vor dem Abschluss:“ davor;
+- fehlende AfA, die der Abschluss [mitbucht](#fehlende-afa-mit-dem-abschluss-buchen); sie sperrt nicht;
+- als Hinweis, ohne zu sperren, Lohnmonate, die Haben nicht rechnen kann oder die als [Kein Lohn in Haben](lohn.md#kein-lohn-in-haben) vermerkt sind; eine externe Abrechnung prüft Haben nicht. Ebenso erscheinen AfA und Privatnutzung früherer Jahre, die sich [nicht mehr buchen lassen](anlagen.md#afa-buchen).
+
+<a id="fehlende-afa-mit-dem-abschluss-buchen"></a>**Fehlende AfA:** Lässt sich das Jahr schon buchen ([ab dem letzten Monat des Wirtschaftsjahres, kein früheres Jahr zuerst zu buchen](anlagen.md#afa-buchen)), steht unter **Offene Punkte** derselbe Knopf **AfA … buchen** wie unter Anlagen, sonst ein Link dorthin.
+
+Der Abschluss bucht die AfA mit, wenn
+
+- das Jahr vorbei und [kein früheres Jahr zuerst zu buchen](anlagen.md#afa-buchen) ist,
+- Hebesatz und Verlustvorträge gespeichert sind und für das Jahr weder Körperschaft- noch Gewerbesteuer anfällt, etwa im Verlustjahr,
+- kein Verlustrücktrag angegeben ist und
+- keine Steuerrückstellung für das Jahr gebucht ist.
+
+Die Rückfrage nennt dann Zahl der Anlagen, Summe und den Restbuchwert von Abgängen, und **AfA buchen und ‹Jahr› abschließen** bucht und schließt in einem Schritt. Geht dabei etwas schief, ist auch die AfA nicht gebucht. Bilanz und GuV auf der Seite enthalten sie erst nach dem Buchen; wollt ihr sie vorher sehen oder E-Bilanz und Erklärungen vorab prüfen, bucht zuerst nur die AfA.
+
+Fallen Steuern an, bucht zuerst die AfA, danach die [Rückstellungen](#körperschaft--und-gewerbesteuer-gmbh-und-ug), und schließt erst dann ab: Die AfA mindert den Gewinn und damit die Steuern, und nach dem Abschluss lässt sich eine zu hohe Rückstellung nicht mehr ändern. Ist die Rückstellung schon gebucht, [storniert](buchhaltung.md#manuelle-und-freie-buchungen) sie und bucht sie nach der AfA neu; eine zu hohe Rückstellung mindert Haben nicht von selbst. Habt ihr einen Verlustrücktrag angegeben, prüft ihn nach der AfA, denn mit dem Verlust ändert sich auch, was sich zurücktragen lässt.
 
 Bilanzfehler sperren auch das Senden der E-Bilanz und, solange das Jahr offen ist, der Körperschaft- und Gewerbesteuererklärung; in einem abgeschlossenen Jahr stehen sie bei den Erklärungen als Hinweis.
 
-Nach dem Abschluss:
+Haben gleicht jede Buchung samt Zeilen mit ihrem versiegelten Dokument ab. Stimmt etwas nicht, bleibt das Jahr offen. Prüft dann das [Änderungsprotokoll](buchhaltung.md#manipulationserkennung-hash-kette-und-siegel).
 
-- nimmt das Jahr keine Buchung mehr an, auch keine Gegenbuchung; das sperrt auch die Datenbank selbst. Rückgängig machen lässt sich der Abschluss nicht.
-- hält Haben Zahl und Prüfwert der Buchungen des Jahres fest; die Seite rechnet ihn bei jedem Aufruf nach und zeigt, ob die Buchungen seitdem unverändert sind. Der Abschluss steht mit Prüfwert im Änderungsprotokoll.
+Der Abschluss ist endgültig. Die Datenbank lehnt danach jede Buchung für dieses Jahr ab, auch eine Gegenbuchung. Im Änderungsprotokoll stehen die Anzahl der Buchungen und ein Prüfwert über ihre Dokumente. Beim Öffnen der Seite wiederholt Haben den Abgleich, prüft Anzahl und Prüfwert und zeigt, ob es den Abschluss bestätigen kann.
+
+Bei älteren Abschlüssen prüft Haben den bisherigen Wert einmal beim Update und protokolliert die Umstellung. Der ursprüngliche Prüfwert bleibt erhalten. Stimmt er nicht mit den Buchungen überein, kann Haben den Abschluss nicht bestätigen.
 
 Fehler im abgeschlossenen Jahr korrigiert ihr im laufenden Jahr, wie es das Handelsrecht vorsieht.
 
@@ -115,7 +132,7 @@ Fehler im abgeschlossenen Jahr korrigiert ihr im laufenden Jahr, wie es das Hand
 
 Unter **Jahresabschluss › Gesellschafterprotokoll** erstellt Haben eine PDF-Vorlage zur Feststellung des Jahresabschlusses und zum Vortrag des Gewinns oder Verlusts auf neue Rechnung. Die Feststellung und Ergebnisverwendung beschließt der Gesellschafter ([§ 46 Nr. 1 GmbHG](https://www.gesetze-im-internet.de/gmbhg/__46.html)); bei einer Einpersonen-GmbH ist der Beschluss unverzüglich niederzuschreiben und zu unterschreiben ([§ 48 Abs. 3 GmbHG](https://www.gesetze-im-internet.de/gmbhg/__48.html)).
 
-1. Prüfe den vollständigen Jahresabschluss und ob der Gesellschaftsvertrag den vollständigen Ergebnisvortrag erlaubt ([§ 29 Abs. 2 GmbHG](https://www.gesetze-im-internet.de/gmbhg/__29.html)). Schließe dann das Jahr in Haben ab. Bei verändertem Abschlussstand oder Bilanzfehlern ist die Erstellung gesperrt.
+1. Prüfe den vollständigen Jahresabschluss und ob der Gesellschaftsvertrag den vollständigen Ergebnisvortrag erlaubt ([§ 29 Abs. 2 GmbHG](https://www.gesetze-im-internet.de/gmbhg/__29.html)). Schließe dann das Jahr in Haben ab. Kann Haben den Abschluss nicht bestätigen oder gibt es Bilanzfehler, ist die Erstellung gesperrt.
 2. Wähle **Beschlussvorlage erstellen**. Trage Alleingesellschafter, Ort und Beschlusstag sowie Bezeichnung und Datum der vollständigen Abschlussfassung ein. Firma, Sitz und Registerangaben kommen aus den Firmendaten. Sind Beteiligungen in den Angaben zur Körperschaftsteuer hinterlegt, müssen sie genau diesen Gesellschafter mit 100 % ausweisen.
 3. Prüfe die Beträge und bestätige alleinige Beteiligung sowie Prüfung des Abschlusses. Die Vorlage enthält die Bilanzsumme, das handelsrechtliche Jahresergebnis und den bisherigen Gewinn-/Verlustvortrag. Grundlage sind die [Vortragskonten](#saldenvortrag-und-eröffnung-gmbh-und-ug), nicht steuerliche Verlustbescheide ([§ 29 Abs. 1 und 2 GmbHG](https://www.gesetze-im-internet.de/gmbhg/__29.html)).
 4. Öffne **Vorlage als PDF öffnen**, prüfe sie und unterschreibe sie. **Unterschriebenes Protokoll ablegen** nimmt ein PDF bis 20 MB an. Bestätige, dass die Datei unterschrieben ist und zu dieser Vorlage einschließlich Beschlusstag gehört. Haben erkennt oder prüft die Unterschrift nicht.
@@ -154,7 +171,7 @@ Die GuV gehört nicht zur Hinterlegung. Die Angaben unter der Bilanz und ein ein
 - **Kosten:** 18,50 € Gebühr (Nr. 1420 des [Kostenverzeichnisses zum JVKostG](https://www.gesetze-im-internet.de/jvkostg/anlage.html)), für ein PDF dazu 1,75 Cent je sichtbarem Zeichen zuzüglich Umsatzsteuer ([Gebühren und Entgelte](https://www.publikations-plattform.de/order/D051Preisliste.pdf), Stand November 2026). Ein gescanntes Dokument kostet 2,50 Cent je Zeichen.
 
 > [!WARNING]
-> Prüfe das PDF vor dem Hochladen mit der Steuerberatung. Nicht abgebildet sind eine Gesellschaft in Liquidation (§ 264 Abs. 1a Satz 2 HGB) und Geschäftsjahre, die nicht am 31.12. enden.
+> Prüfe das PDF vor dem Hochladen mit der Steuerberatung. Nicht abgebildet ist eine Gesellschaft in Liquidation (§ 264 Abs. 1a Satz 2 HGB).
 >
 > Das Eigenkapital steht als ein Posten ohne gezeichnetes Kapital: Das genügt bei der Kleinstkapitalgesellschaft (§ 266 Abs. 1 Satz 4 HGB, nur die Posten mit Buchstaben).
 
@@ -186,10 +203,10 @@ Ohne gespeicherte Angaben schlägt Haben die des Vorjahres vor, mindestens den M
 | + nicht abziehbare Aufwendungen | gebuchte Körperschaftsteuer und Soli (§ 10 Nr. 2 KStG), Gewerbesteuer (§ 4 Abs. 5b EStG), Steuern für Vorjahre und Erstattungen, Kapitalertragsteuer, die Konten für nicht abziehbare Geschenke, Bewirtung und Betriebsausgaben, dazu 30 % der Bewirtungskosten (§ 4 Abs. 5 Nr. 2 EStG; Haben bucht die Bewirtung voll) |
 | = Einkommen | zugleich Gewinn aus Gewerbebetrieb (§ 7 GewStG) |
 | − Verlustabzug | bis 1 Mio. € voll, darüber 70 % (2024 bis 2027, § 10d Abs. 2 EStG), sonst 60 % |
-| Körperschaftsteuer | 15 % des zu versteuernden Einkommens in vollen Euro; Soli 5,5 % davon, Bruchteile eines Cents fallen weg |
+| Körperschaftsteuer | 15 % des zu versteuernden Einkommens in vollen Euro, das Ergebnis auf volle Euro abgerundet ([§ 31 Abs. 1 Satz 2 KStG](https://www.gesetze-im-internet.de/kstg_1977/__31.html)); Soli 5,5 % davon, Bruchteile eines Cents fallen weg |
 | + Hinzurechnung § 8 Nr. 1 GewStG | Ein Viertel des Betrags über 200.000 €. Zur Summe zählen Zinsen (voll, auch die zur Finanzierung des Anlagevermögens aus den [Darlehen](bank-steuern-darlehen.md#darlehen) und auf Kontokorrentkonten), Renten und dauernde Lasten (voll), Anteile typisch stiller Gesellschafter (voll, mit Vorzeichen), Miete und Leasing beweglicher Wirtschaftsgüter (20 %, für Elektrofahrzeuge und Fahrräder von 2020 bis 2030 10 %), unbeweglicher (50 %) und Aufwand für Rechte (25 %). Maßgeblich sind die DATEV-Konten mit Kennzeichen G und die Konten für Zinsen und Miete an Gesellschafter mit Kennzeichen K, samt Unterkonten (DATEV-Kontenrahmen 2026). Ohne Aufwendungen nach § 8b KStG und Vergütungen an Mitunternehmer. |
 | − Gewerbeverlust | bis 1 Mio. € voll, darüber 60 % (§ 10a GewStG) |
-| Gewerbesteuer | Gewerbeertrag auf volle 100 € abgerundet, ohne Freibetrag (Kapitalgesellschaft), Messzahl 3,5 %, mal Hebesatz |
+| Gewerbesteuer | Gewerbeertrag auf volle 100 € abgerundet, ohne Freibetrag (Kapitalgesellschaft), Messzahl 3,5 %, der Messbetrag auf volle Euro abgerundet ([R 14.1 Satz 3 GewStR](https://gewsth.bundesfinanzministerium.de/gewsth/2024/A-Gewerbesteuergesetz/IV-Steuermessbetrag/Paragraf-14/paragraf-14.html)), mal Hebesatz |
 
 ??? info "Typisch stille Beteiligung"
 
@@ -199,7 +216,7 @@ Zu den Entgelten für Schulden zählen gewinnmindernd abgesetzte Zinsen zu betri
 
 **Leasing für Elektrofahrzeuge und Fahrräder** liest Haben von SKR03 4575 bzw. SKR04 6565 mit den Unterkonten bis 4579 bzw. 6569 (§ 8 Nr. 1 Buchst. d Satz 2, § 36 Abs. 4 GewStG); vor 2020 und ab 2031 zählt es wie übriges Leasing. Ob ein Vertrag die Voraussetzungen erfüllt, prüft Haben nicht. Belege mit „Kfz: Leasing“ landen auf 4570 bzw. 6560; auf 4575 bzw. 6565 bringst du die Raten mit einer [manuellen Buchung](buchhaltung.md#manuelle-und-freie-buchungen) 4575 an 4570 bzw. 6565 an 6560.
 
-**Rückstellungen zum 31.12.‹Jahr› buchen** nennt in einer Rückfrage Stichtag und Beträge und bucht dann als Umbuchung zum 31.12., was zur Steuer noch fehlt. Weil die gebuchten Steuern wieder hinzugerechnet werden, ändert eine gebuchte Rückstellung das Ergebnis nicht.
+**Rückstellungen zum 31.12.‹Jahr› buchen** nennt in einer Rückfrage Stichtag und Beträge und bucht dann als Umbuchung zum 31.12., was zur Steuer noch fehlt. Weil die gebuchten Steuern wieder hinzugerechnet werden, ändert eine gebuchte Rückstellung das Ergebnis nicht. Hat eine frühere Version die Rückstellung mit Messbetrag und Körperschaftsteuer auf den Cent genau gebucht, gilt sie als vollständig, auch wenn die Steuer jetzt ein paar Euro niedriger ist.
 
 - **Buchung:** Körperschaftsteuer und Soli an Körperschaftsteuerrückstellung (SKR03 0963, SKR04 3040), Gewerbesteuer an Gewerbesteuerrückstellung (0956 bzw. 3035).
 - **Vorauszahlungen,** auf die Steueraufwandskonten gebucht (SKR03 2200, 2208, 4320; SKR04 7600, 7608, 7610), sind abgezogen; im Bankabgleich ordnest du sie als [Steuerzahlung](bank-steuern-darlehen.md#steuerzahlungen) des laufenden Jahres zu. Übersteigen sie die Steuer, bucht Haben keine Erstattung; die Forderung gegen das Finanzamt bucht ihr mit der Steuerberatung.
@@ -249,7 +266,7 @@ Ohne Auszahlungstag fließt die Ausschüttung am Tag nach dem Beschluss zu (§ 4
 
 In der **Körperschaftsteuererklärung** des Jahres stehen die Ausschüttungen in der Anlage KSt 1 F. Dort stehen auch der ausschüttbare Gewinn und der Abzug vom Einlagekonto. Das Einlagekonto mindert sich nur um den Betrag, den die Steuerbescheinigung an die Gesellschafter als Leistung aus dem Einlagekonto ausweist (§ 27 Abs. 3 und 5 KStG). Haben setzt den berechneten Teil als bescheinigt an.
 
-Ein **Storno** ist eine Gegenbuchung und geht nur, solange die Anmeldung nicht echt übermittelt ist. Danach korrigiert eine berichtigte Anmeldung über das ELSTER-Portal.
+Ein **Storno** ist eine Gegenbuchung und geht nur, solange die Anmeldung nicht echt übermittelt und keine Übermittlung [unklar](elster-abgabe.md#unklare-übermittlung-klären) ist. Danach korrigiert eine berichtigte Anmeldung über das ELSTER-Portal.
 
 **Steuerbescheinigung** (§ 45a Abs. 2 EStG). Die GmbH bescheinigt jedem Gesellschafter als Schuldner der Kapitalerträge, was sie ausgeschüttet und einbehalten hat; er braucht die Bescheinigung für seine Einkommensteuererklärung. Unter jeder gebuchten Ausschüttung steht je Gesellschafter ein Link **Steuerbescheinigung … (PDF)**.
 
@@ -259,7 +276,7 @@ Ein **Storno** ist eine Gegenbuchung und geht nur, solange die Anmeldung nicht e
 - **Was fehlt, steht dort:** Fehlt die Anschrift, die Identifikationsnummer (eine Steuernummer genügt nicht) oder bei Kirchensteuer der Name der Religionsgemeinschaft, zeigt Haben das statt des Links und erzeugt keine unvollständige Bescheinigung. Den Religionsschlüssel aus dem Kirchensteuerabzugsmerkmal braucht nur die Kapitalertragsteuer-Anmeldung; die Bescheinigung verlangt den Namen.
 - **Ab dem Zahlungstag:** Weil der Zahlungstag zu bescheinigen ist, gibt es die Bescheinigung erst ab dem Zufluss; zu einer stornierten Ausschüttung gibt es keine.
 - **Unterschrift:** Die Bescheinigung ist maschinell erstellt und nennt den Aussteller; eine Unterschrift braucht sie dann nicht (§ 45a Abs. 2 Satz 3 EStG).
-- **Übergabe und Aufbewahrung:** Gib jedem Gesellschafter seine Bescheinigung und leg eine Kopie zu den Unterlagen der Ausschüttung. Haben speichert die Bescheinigung nicht, sondern erzeugt sie bei jedem Abruf neu, mit dem Tag des Abrufs als Ausstellungsdatum. Ist eine ausgegebene Bescheinigung falsch, ersetzt die GmbH sie unverzüglich durch eine berichtigte, die als solche gekennzeichnet ist, und meldet die Berichtigung ihrem Betriebsstättenfinanzamt nach § 93c AO ([§ 45a Abs. 5 EStG](https://www.gesetze-im-internet.de/estg/__45a.html)); für eine falsche Bescheinigung haftet sie (Abs. 6). Eine berichtigte Bescheinigung erzeugt Haben nicht.
+- **Übergabe und Aufbewahrung:** Gib jedem Gesellschafter seine Bescheinigung und leg eine Kopie zu den Unterlagen der Ausschüttung. Haben speichert die Bescheinigung nicht, sondern erzeugt sie bei jedem Abruf neu, mit dem Tag des Abrufs als Ausstellungsdatum. Die Datei heißt `Steuerbescheinigung-<Zahlungstag>-<Gesellschafter>-<Firma>.pdf`, mit dem heutigen Namen aus den Firmendaten. Ist eine ausgegebene Bescheinigung falsch, ersetzt die GmbH sie unverzüglich durch eine berichtigte, die als solche gekennzeichnet ist, und meldet die Berichtigung ihrem Betriebsstättenfinanzamt nach § 93c AO ([§ 45a Abs. 5 EStG](https://www.gesetze-im-internet.de/estg/__45a.html)); für eine falsche Bescheinigung haftet sie (Abs. 6). Eine berichtigte Bescheinigung erzeugt Haben nicht.
 
 > [!WARNING]
 > Haben fragt die Kirchensteuerabzugsmerkmale nicht selbst beim Bundeszentralamt für Steuern ab (KiStAM-Abfrage, jährlich zwischen 1. September und 31. Oktober); trag sie aus der Antwort ein. Nicht abgedeckt sind Ausschüttungen aus der Kapitalrücklage, verdeckte Gewinnausschüttungen, Gesellschafter im Ausland, Freistellungsaufträge und Nichtveranlagungsbescheinigungen. Die Steuerbescheinigung deckt nur Gesellschafter mit steuerlicher Identifikationsnummer ab, also natürliche Personen; für eine Gesellschaft als Gesellschafterin stellt sie die Steuerberatung aus.
@@ -270,12 +287,12 @@ Eine Kapitalgesellschaft übermittelt Bilanz und GuV elektronisch an das Finanza
 
 **Taxonomie** (BMF-Schreiben vom 10. Juni 2025 und 8. Juni 2026):
 
-| Wirtschaftsjahr | Taxonomie | ERiC |
+| Wirtschaftsjahr beginnt | Taxonomie | ERiC |
 | --- | --- | --- |
-| bis 2026 | HGB-Taxonomie 6.9 | ab 43 |
-| ab 2027 | HGB-Taxonomie 6.10 | ab 45; Echtfälle voraussichtlich ab dem ERiC-Release im Mai 2027 |
+| bis 31.12.2026 | HGB-Taxonomie 6.9 | ab 43 |
+| ab 01.01.2027 | HGB-Taxonomie 6.10 | ab 45; Echtfälle voraussichtlich ab dem ERiC-Release im Mai 2027 |
 
-Mit einem älteren ERiC nennt der Abschnitt für 2027 einen offenen Punkt und sendet nicht.
+Ein Wirtschaftsjahr vom 01.10.2026 bis 30.09.2027 (2027) hat also noch 6.9. Im Rumpfwirtschaftsjahr ([Wirtschaftsjahr](einrichtung.md#rechtsform-einzelunternehmen-gmbh-oder-ug)) beginnt der Zeitraum der E-Bilanz am Gründungsdatum aus den [Angaben zu den Erklärungen](jahreserklaerung.md#körperschaft--und-gewerbesteuererklärung-gmbh-und-ug), und die Taxonomie richtet sich nach diesem Beginn. Im Jahr danach beginnt das Vorjahr der E-Bilanz am Gründungsdatum. Mit einem älteren ERiC nennt der Abschnitt für ein Jahr mit 6.10 einen offenen Punkt und sendet nicht.
 
 **Was gesendet wird:** ein Einzelabschluss nach deutschem Steuerrecht, Kerntaxonomie, GuV nach dem Gesamtkostenverfahren, mit
 
@@ -290,12 +307,13 @@ Den Kontennachweis sendet Haben in 6.9 und 6.10 mit (Technischer Leitfaden 6.10,
 **Zuordnung der Konten:** Jedes Konto, das Haben selbst bucht, hat eine feste Position, abhängig vom Saldo wie im Kleinst-Abschluss. Dabei gilt:
 
 - Die Zwischenkonten der Umsatzsteuer, etwa für „erstattet bereits Bezahltes“ (SKR03 1548, SKR04 1434) und die geparkte Steuer nach § 13b (SKR03 1725, SKR04 3865), stehen im Soll unter den sonstigen Vermögensgegenständen, im Haben unter den Verbindlichkeiten aus Umsatzsteuer.
-- Die [nicht steuerbare Einnahme](bank.md#auf-eine-kategorie-buchen) (SKR03 2742, SKR04 4970) und [Karten-Cashback](bank.md#auf-eine-kategorie-buchen) (SKR03 8603, SKR04 4830) stehen in den sonstigen Erträgen.
+- Die [Verrechnungskonten der Umsatzsteuer](umsatzsteuer.md#umbuchung-der-steuerkonten-im-abschluss), auch „Umsatzsteuer laufendes Jahr“ (SKR03 1789, SKR04 3840) aus dem Journal einer Kanzlei, stehen bei den Umsatzsteuerforderungen bzw. Umsatzsteuerverbindlichkeiten.
+- Die [nicht steuerbare Einnahme](bank.md#auf-eine-kategorie-buchen) (SKR03 2742, SKR04 4970) sowie [Karten-Cashback und sonstige betriebliche Erträge](bank.md#auf-eine-kategorie-buchen) (SKR03 8603, SKR04 4830) stehen in den sonstigen Erträgen.
 - Gesellschafterkonten des DATEV-Kontenrahmens stehen auf den Positionen für Gesellschafter (§ 42 Abs. 3 GmbHG); Ausleihungen an Gesellschafter brauchen einen Anlagenspiegel, den Haben dafür nicht führt.
 - Feste Positionen haben auch die Konten, die Haben der [Gewerbesteuer hinzurechnet](#körperschaft--und-gewerbesteuer-gmbh-und-ug), die Erlöse aus dem [Verkauf einer Anlage](anlagen.md#verkauf) und im Eigenkapital gezeichnetes Kapital, Gewinn- und Verlustvortrag und die gesetzliche Rücklage einer UG nach [§ 5a Abs. 3 GmbHG](https://www.gesetze-im-internet.de/gmbhg/__5a.html) (SKR03 0846, SKR04 2930).
 - Andere Konten, etwa aus einer manuellen Buchung, kommen auf die Auffangposition ihres Postens. Anlagevermögen, Eigenkapital und Steuern haben keine; ein solches Konto nennt der Abschnitt als offenen Punkt, und die E-Bilanz geht nicht raus, bis es umgebucht ist.
 
-**Senden** wie unter [Abgabe an ELSTER](elster-abgabe.md#direkt-aus-haben): **Nur prüfen** geht schon vor dem Abschluss, echt senden erst, wenn das Jahr [abgeschlossen](#jahresabschluss-gmbh-und-ug) ist. Haben bietet eine Berichtigung an, wenn sich die steuerlichen Anlagenwerte durch [IAB](anlagen.md#investitionsabzugsbetrag-nach--7g-estg) oder [Sonder-AfA](anlagen.md#sonder-afa-nach--7g-estg) ändern; andere Berichtigungen reichst du über die Steuerberatung oder Mein ELSTER ein. Jeder Versuch steht mit Werten, XML und Übertragungsprotokoll im Verlauf.
+**Senden** wie unter [Abgabe an ELSTER](elster-abgabe.md#direkt-aus-haben): **Nur prüfen** geht schon vor dem Abschluss, sobald die AfA gebucht ist, echt senden erst, wenn das Jahr [abgeschlossen](#jahresabschluss-gmbh-und-ug) ist. Haben bietet eine Berichtigung an, wenn sich die steuerlichen Anlagenwerte durch [IAB](anlagen.md#investitionsabzugsbetrag-nach--7g-estg) oder [Sonder-AfA](anlagen.md#sonder-afa-nach--7g-estg) ändern; andere Berichtigungen reichst du über die Steuerberatung oder Mein ELSTER ein. Jeder Versuch steht mit Werten, XML und Übertragungsprotokoll im Verlauf.
 
 > [!WARNING]
 > Die E-Bilanz verwendet die gebuchten Werte und übernimmt die steuerlichen Abweichungen durch [IAB](anlagen.md#investitionsabzugsbetrag-nach--7g-estg) und [Sonder-AfA](anlagen.md#sonder-afa-nach--7g-estg). Bucht vorher die Rückstellungen für [Körperschaft- und Gewerbesteuer](#körperschaft--und-gewerbesteuer-gmbh-und-ug) und eure übrigen Abschlussbuchungen. Lasst die E-Bilanz von der Steuerberatung ansehen, bevor ihr echt sendet.

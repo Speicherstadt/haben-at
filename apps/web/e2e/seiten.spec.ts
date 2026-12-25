@@ -1,9 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import { day, fakeEigeneSeite, firstLink, SESSION, YEAR } from "./daten.ts";
-import { gehe, warteAufHydrierung } from "./warten.ts";
+import { bilder, gehe, warteAufHydrierung } from "./warten.ts";
 
 /**
- * Lädt jede Seite (Desktop und Handy) mit den Daten aus app.spec.ts: Jede Seite muss laden, eine Überschrift
+ * Lädt jede Seite (Desktop und Handy) mit den Daten aus dem Grundbestand: Jede Seite muss laden, eine Überschrift
  * haben und darf auf dem Handy nicht breiter sein als der Bildschirm. Eine neue Seite gehört in ROUTES.
  * Bilder für README und Doku macht zz-doku-screenshots.spec.ts.
  */
@@ -31,6 +31,7 @@ async function routes(page: Page): Promise<[string, string | null][]> {
     ["rechnung", details.rechnung],
     ["mahnwesen", "/rechnungen/mahnwesen"],
     ["wiederkehrend", "/rechnungen/wiederkehrend"],
+    ["freigeben", "/rechnungen/freigeben"],
     ["lastschriften", "/lastschriften"],
     ["artikel", "/artikel"],
     ["leistungen", "/leistungen"],
@@ -45,10 +46,12 @@ async function routes(page: Page): Promise<[string, string | null][]> {
     ["kasse", "/kasse"],
     ["darlehen", "/darlehen"],
     ["bank", "/bank"],
+    ["bank-auszuege", "/bank/auszuege"],
     ["bank-verbinden", "/bank/verbinden/stripe"],
     ["bank-verbindungen-weiterleitung", "/bank/verbindungen"],
     ["anlagen", "/anlagen"],
     ["anlage-neu", "/anlagen/neu"],
+    ["fahrzeug-neu", "/anlagen/fahrzeuge/neu"],
     ["csv-import", "/csv-import?art=kontakte"],
     ["buchungen", `/buchungen?jahr=${YEAR}&monat=${month}`],
     ["buchung-erfassen", "/buchungen/neu"],
@@ -70,13 +73,18 @@ async function routes(page: Page): Promise<[string, string | null][]> {
     ["auswertungen", "/auswertungen"],
     ["bwa", `/auswertungen/bwa?jahr=${YEAR}&zeitraum=jahr`],
     ["liquiditaet", "/auswertungen/liquiditaet?horizont=12m"],
+    ["vertraege", "/auswertungen/vertraege"],
+    ["kunden", `/auswertungen/kunden?jahr=${YEAR}`],
     ["kontakte", "/kontakte"],
     ["kontakt", details.kontakt],
     ["archiv", "/archiv"],
     ["archiv-auftraege", "/archiv?ansicht=auftraege"],
     ["archiv-auftrag", "/archiv/auftrag/723bf34b-f8ab-48f0-b391-656af4b72a96"],
     ["einstellungen", "/einstellungen"],
+    ["gewinnermittlung", "/einstellungen/gewinnermittlung"],
+    ["umzug", "/einstellungen/umzug"],
     ["einstellungen-bereiche", "/einstellungen?bereich=bereiche"],
+    ["einstellungen-belegtexte", "/einstellungen?bereich=belegtexte"],
     ["einrichtung", "/einrichtung"],
     ["einstellungen-gestaltung", "/einstellungen?bereich=gestaltung"],
     ["einstellungen-elster", "/einstellungen?bereich=elster"],
@@ -90,6 +98,7 @@ async function routes(page: Page): Promise<[string, string | null][]> {
     ["einstellungen-seiten", "/einstellungen?bereich=seiten"],
     ["einstellungen-sicherheit", "/einstellungen?bereich=sicherheit"],
     ["steuerberatung", "/steuerberatung"],
+    ["zugang", "/zugang"],
     ["passwort-neu", "/passwort-neu/ungueltig"],
     ["sso-erneuern", "/sso/erneuern?v=123e4567-e89b-42d3-a456-426614174000"],
     ["eigene-seite", details.eigeneSeite],
@@ -120,6 +129,8 @@ for (let teil = 0; teil < TEILE_COUNT; teil++) {
       await expect(page.getByRole("heading", { level: 1 }).first(), `${path} hat eine Überschrift (Desktop)`).toBeVisible();
       // Kein waagrechtes Scrollen der ganzen Seite und keine abgeschnittenen Kopf-Aktionen auf dem Handy (#1790)
       await page.setViewportSize(MOBIL);
+      // Die Überschrift ist schon sichtbar, bevor der ResizeObserver die Positionsliste auf Handybreite umstellt.
+      await bilder(page);
       await expect(page.getByRole("heading", { level: 1 }).first(), `${path} hat eine Überschrift (Handy)`).toBeVisible();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect.soft(overflow, `${path} ist nicht breiter als das Handy`).toBeLessThanOrEqual(1);
@@ -233,7 +244,7 @@ test("Jahreswechsler der Auswertungen: jedes Jahr höchstens einmal, Vor- und Fo
 
 test("Jahr im Seitenkopf: Auswahl und Pfeile wechseln das Jahr, Neu laden und Zurück behalten es (#2112)", async ({ page }) => {
   const kopf = page.locator(".page-head");
-  const auswahl = kopf.getByRole("navigation", { name: "Jahr wählen" }).getByLabel("Jahr", { exact: true });
+  const auswahl = kopf.getByRole("navigation", { name: "Zeitraum wählen" }).getByLabel("Jahr", { exact: true });
   await gehe(page, "/kasse");
   await expect(auswahl).toHaveValue(String(YEAR));
   await auswahl.selectOption(String(YEAR - 1));
@@ -387,6 +398,7 @@ test("Tablet (768 px, 861 px) und schmales Handy (320 px): kein Überlauf und ke
     `/konten/1200?jahr=${YEAR}`,
     `/auswertungen/bwa?jahr=${YEAR}&zeitraum=jahr`,
     "/auswertungen/liquiditaet?horizont=12m",
+    "/auswertungen/vertraege",
     "/einstellungen?bereich=rechnungen",
   ];
   for (const viewport of [
@@ -531,7 +543,7 @@ test("Übersicht: Lange Rechnungsnummern in „Letzte Rechnungen“ überdecken 
 });
 
 /* #2465: In der Rechnungsliste (feste Nummernspalte, wie Angebote) bricht eine lange Nummer ohne Trennstelle um, statt in die
-   nächste Spalte zu laufen. Die Nummer wird nur im Browser eingesetzt. Das Mahnwesen prüft app.spec.ts: Nach „ablauf“ ist
+   nächste Spalte zu laufen. Die Nummer wird nur im Browser eingesetzt. Das Mahnwesen prüft app.spec.ts: Im Grundbestand ist
    keine Rechnung mehr überfällig */
 test("Rechnungsliste: Eine Nummer mit 36 Zeichen bricht in ihrer Spalte um (#2465)", async ({ page }) => {
   for (const viewport of [

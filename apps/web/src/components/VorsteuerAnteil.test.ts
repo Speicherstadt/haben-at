@@ -3,19 +3,28 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { VorsteuerAnteil, parseVorsteuerAnteil, privatanteilHinweis, steuerSpalte, vorsteuerAnteilWeichtAb, zeilenAnteil } from "./VorsteuerAnteil.tsx";
 
-function render(patch: Partial<ComponentProps<typeof VorsteuerAnteil>> = {}) {
+type Props = ComponentProps<typeof VorsteuerAnteil>;
+
+function render(patch: Partial<Props & Props["beleg"]> = {}) {
+  const { value, company, booked, storedDeduction, prozentAmBeleg, saetzeOhneAbzug, unterGrenze, positionen, ...rest } = patch;
   return renderToStaticMarkup(
     createElement(VorsteuerAnteil, {
-      value: "50",
+      beleg: {
+        value: value ?? "50",
+        company: company ?? { kleinunternehmer: false, ohneVorsteuerabzug: false },
+        booked: booked ?? false,
+        storedDeduction: storedDeduction ?? true,
+        prozentAmBeleg,
+        saetzeOhneAbzug,
+        unterGrenze,
+        positionen,
+      },
       rows: [{ key: 1, taxRate: 1900, net: 10_000, tax: 1_900, vorsteuerAnteil: "" }],
-      company: { kleinunternehmer: false, ohneVorsteuerabzug: false },
-      booked: false,
-      storedDeduction: true,
       privateShare: 0,
       asset: false,
       onChange() {},
       onRateChange() {},
-      ...patch,
+      ...rest,
     }),
   );
 }
@@ -58,6 +67,14 @@ describe("Vorsteueranteil im Beleg", () => {
     expect(html).toMatch(/<input[^>]*value="0"[^>]*disabled/);
     expect(html).toContain("Nicht abziehbare Geschenke: ohne Vorsteuer (§ 15 Abs. 1a UStG).");
   });
+  it("zeigt trotz früherer Fehleingabe die wirksame Sperre unterhalb der Mindestnutzung (#2078)", () => {
+    const rows = [{ key: 1, taxRate: 1900, net: 500, tax: 95, vorsteuerAnteil: "110" }];
+    const html = render({ rows, saetzeOhneAbzug: [1900], unterGrenze: [1900] });
+    expect(html).toMatch(/Abziehbare Vorsteuer <strong class="amount">0,00\s€/);
+    expect(html).toMatch(/Aufwand <span class="amount">5,95\s€/);
+    expect(html).toContain("Weniger als 10 % betriebliche Nutzung");
+    expect(render({ rows })).toContain("Vorschau nach gültiger Eingabe");
+  });
   it("liest den Anteil eines Satzes mit Geschenken ungebucht als 0, gebucht wie gespeichert", () => {
     const beleg = { value: "", company: { kleinunternehmer: false, ohneVorsteuerabzug: false }, booked: false, storedDeduction: true, saetzeOhneAbzug: [1900] };
     expect(zeilenAnteil(beleg, "", 1900)).toBe(0);
@@ -75,6 +92,42 @@ describe("Vorsteueranteil im Beleg", () => {
     expect(html).toContain("119,00 €");
     expect(html).not.toContain("Abweichend je Steuersatz");
   });
+  it("rechnet einen gebuchten gemischten Satz je Betrieb und nennt die Positionsanteile", () => {
+    const html = render({
+      value: "",
+      booked: true,
+      positionen: [
+        { category: "telefon", taxRate: 1900, tax: 950, vorsteuerAnteil: 10_000 },
+        { category: "telefon", taxRate: 1900, tax: 950, vorsteuerAnteil: 0 },
+      ],
+    });
+    expect(html).toMatch(/Abziehbare Vorsteuer <strong class="amount">9,50\s€/);
+    expect(html).toMatch(/Nicht abziehbare Steuer <span class="amount">9,50\s€/);
+    expect(html).toContain("Vorsteueranteil bei 19 % je Betrieb");
+    expect(html).toContain("Der Abzug gilt je Position nach ihrem Betrieb.");
+    expect(html).not.toContain("Gespeicherter Beleganteil: 100 %.");
+  });
+
+  it("nennt bei gebuchten verschiedenen Sätzen je Betrieb keinen falschen Beleganteil von 100 %", () => {
+    const html = render({
+      value: "",
+      booked: true,
+      rows: [
+        { key: 1, taxRate: 1900, net: 10_000, tax: 1_900, vorsteuerAnteil: "100" },
+        { key: 2, taxRate: 700, net: 10_000, tax: 700, vorsteuerAnteil: "0" },
+      ],
+      positionen: [
+        { category: "buero", taxRate: 1900, tax: 1_900, vorsteuerAnteil: 10_000 },
+        { category: "literatur", taxRate: 700, tax: 700, vorsteuerAnteil: 0 },
+      ],
+    });
+    expect(html).toMatch(/Abziehbare Vorsteuer <strong class="amount">19,00\s€/);
+    expect(html).toMatch(/Nicht abziehbare Steuer <span class="amount">7,00\s€/);
+    expect(html).toContain("Der Abzug gilt je Position nach ihrem Betrieb.");
+    expect(html).not.toContain("Gespeicherter Beleganteil: 100 %.");
+    expect(html).not.toContain("Leer = Beleganteil (100 %).");
+  });
+
   it("liest alte gebuchte Belege aus ihrem Boolean und ignoriert heutige Firmendaten", () => {
     const html = render({ value: "", booked: true, storedDeduction: false, company: { kleinunternehmer: false, ohneVorsteuerabzug: false } });
     expect(html).toContain("Gespeicherter Beleganteil: 0 %.");

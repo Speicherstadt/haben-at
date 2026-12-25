@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setupTestDb, testDatabaseUrl } from "../../test-db.ts";
@@ -19,7 +20,7 @@ describe.skipIf(!testDatabaseUrl)("REST-API für festgeschriebene Auftragsbestä
     api = await import("./index.ts");
     rechnungen = await import("../rechnungen/index.ts");
     const { createContact } = await import("../stammdaten/index.ts");
-    const { CONTACT_DEFAULTS } = await import("./schemas.ts");
+    const { CONTACT_DEFAULTS } = await import("./contacts-schemas.ts");
     const { createMcpToken, setMcpEnabled } = await import("../mcp/index.ts");
     await sql`insert into "user"(id, name, email, role) values (${actor}, 'Testkonto', 'konto@example.test', 'inhaber')`;
     await sql`insert into company (id, name, strasse, plz, ort, email, steuernummer, bundesland, iban, bic, bank)
@@ -63,6 +64,11 @@ describe.skipIf(!testDatabaseUrl)("REST-API für festgeschriebene Auftragsbestä
     });
   });
 
+  it("nennt quotePosition auch im veröffentlichten Schema", async () => {
+    const doc = await (await call("GET", "/openapi.json")).json();
+    expect(Object.keys(doc.components.schemas.OrderConfirmationDetail.properties.lines.items.properties)).toContain("quotePosition");
+  });
+
   it.each(["1999-12-31", "2126-10-08"])("weist Belegdatum %s außerhalb des Jahresarchivs ab", async (issueDate) => {
     const external = { externalSource: "testshop", externalId: issueDate };
     expect((await call("POST", path, { ...external, issueDate, contactId, lines })).status).toBe(400);
@@ -98,23 +104,28 @@ describe.skipIf(!testDatabaseUrl)("REST-API für festgeschriebene Auftragsbestä
     const pdf = () => call("GET", `${path}/${first.id}/pdf`, undefined, reader);
     const download = await pdf();
     expect(download.headers.get("content-type")).toBe("application/pdf");
-    expect(download.headers.get("content-disposition")).toContain("Auftragsbestaetigung-AB-2026-001.pdf");
+    expect(download.headers.get("content-disposition")).toBe("attachment; filename*=UTF-8''Auftragsbestaetigung-AB-2026-001-Belegtest-Alpha.pdf");
     const bytes = Buffer.from(await download.arrayBuffer());
     expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
     await sql`update company set name = 'Belegtest Gamma' where id = 1`;
-    expect(Buffer.from(await (await pdf()).arrayBuffer())).toEqual(bytes);
+    const renamed = await pdf();
+    expect(renamed.headers.get("content-disposition")).toBe(download.headers.get("content-disposition"));
+    expect(Buffer.from(await renamed.arrayBuffer())).toEqual(bytes);
     expect(await (await call("POST", path, { ...input, lines: [{ ...lines[0], unitPrice: 3000 }] })).json()).toEqual(first);
     expect(await sql`select 1 from invoices`).toHaveLength(0);
     expect(await sql`select 1 from journal_entries`).toHaveLength(0);
     expect(await sql`select 1 from mail_log`).toHaveLength(0);
     expect(await sql`select 1 from quotes`).toHaveLength(0);
     expect(
-      await sql`select actor, new_value -> 'omitted_sha256' ->> 'pdf' as hash
+      await sql`select actor, new_value ->> 'pdf_sha256' as hash, new_value -> 'omitted_sha256' -> 'pdf' as spalte
       from audit_log where table_name = 'order_confirmations' and row_id = ${first.id}`,
-    ).toEqual([{ actor: expect.stringMatching(/^api:.*:auftragsbestaetigungen:anlegen$/), hash: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
+      // Das PDF liegt im Dokumentenspeicher (#2835): Der Eintrag nennt seinen SHA-256 und die leere Spalte
+    ).toEqual([
+      { actor: expect.stringMatching(/^api:.*:auftragsbestaetigungen:anlegen$/), hash: createHash("sha256").update(bytes).digest("hex"), spalte: null },
+    ]);
     await expect(sql`update order_confirmations set pdf = 'falsch'`).rejects.toThrow();
     await expect(sql`delete from order_confirmations`).rejects.toThrow();
-    await expect(sql`truncate order_confirmations`).rejects.toThrow();
+    await expect(sql`truncate order_confirmations, order_confirmation_number_counters, delivery_note_number_counters`).rejects.toThrow();
   });
 
   it("verwendet nur ausgewählte Angebotspositionen und vergibt nach einem Fehler keine Nummer", async () => {
@@ -195,13 +206,55 @@ describe.skipIf(!testDatabaseUrl)("REST-API für festgeschriebene Auftragsbestä
       serviceFrom: "2028-03-15",
       serviceTo: "2028-03-20",
       lines: [
-        { position: 1, description: "Bausatz Alpha", itemNumber: "ART-1", unit: "Stk.", net: 5000, confirmed: 2000, delivered: 0, inDrafts: 0, open: 2000 },
+        {
+          position: 1,
+          quotePosition: null,
+          description: "Bausatz Alpha",
+          itemNumber: "ART-1",
+          unit: "Stk.",
+          net: 5000,
+          confirmed: 2000,
+          delivered: 0,
+          inDrafts: 0,
+          open: 2000,
+          invoiced: 0,
+          invoicedInDrafts: 0,
+        },
       ],
       references: { quote: null, invoices: [], deliveryNotes: [] },
     });
     const missing = crypto.randomUUID();
     expect((await call("GET", `${path}/${missing}`, undefined, reader)).status).toBe(404);
     expect((await call("GET", `${path}/${missing}/pdf`, undefined, reader)).status).toBe(404);
+  });
+
+  it("bestätigt Teilmengen eines Angebots und nennt, was je Position schon bestätigt ist (#3182)", async () => {
+    const draft = await rechnungen.createQuoteDraft(actor, {
+      contactId,
+      issueDate: "2029-06-01",
+      validUntil: "2029-06-30",
+      serviceFrom: null,
+      serviceTo: null,
+      note: "",
+      lines: [{ ...lines[0]!, quantity: 20_000 }],
+    });
+    const quote = await rechnungen.finalizeQuote(actor, draft.id);
+    await annehmen(quote.id, "2029-06-01T09:00:00+02:00");
+    const input = { externalSource: "testshop", externalId: "TEIL-1", quoteId: quote.id, issueDate: "2029-06-02" };
+    expect((await call("POST", path, { ...input, lines: [] })).status).toBe(400);
+    const unknown = await call("POST", path, { ...input, lines: [{ position: 9, quantity: 1000 }] });
+    expect(unknown.status).toBe(422);
+    const created = await call("POST", path, { ...input, lines: [{ position: 1, quantity: 5000 }], buyerOrderReference: "PO-5" });
+    expect(created.status).toBe(201);
+    const confirmation = await created.json();
+    expect(confirmation).toMatchObject({ net: 12_500 });
+    expect(await (await call("GET", `${path}/${confirmation.id}`, undefined, reader)).json()).toMatchObject({
+      buyerOrderReference: "PO-5",
+      lines: [{ position: 1, quotePosition: 1, confirmed: 5000 }],
+    });
+    expect(await (await call("GET", `/angebote/${quote.id}`, undefined, unrelated)).json()).toMatchObject({
+      lines: [{ position: 1, quantity: 20_000, confirmed: 5000 }],
+    });
   });
 
   it("übernimmt Lieferanschrift (#913) und gegliederte Nummern (#2259) des Angebots", async () => {

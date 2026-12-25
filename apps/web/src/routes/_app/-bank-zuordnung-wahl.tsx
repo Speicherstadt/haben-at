@@ -3,7 +3,17 @@ import { Link } from "@tanstack/react-router";
 import { Field } from "../../components/Field.tsx";
 import { AUFLADUNG_OPTION } from "../../components/KategorieFelder.tsx";
 import { ueberzahlungOption } from "../../components/UeberzahlungFelder.tsx";
-import { DARLEHEN_OPTION, DIRECT_HINT, type Data, type Detail, type DirectChoice, KATEGORIE_OPTION, STEUER_OPTION, itemLabel } from "./-bank-daten.ts";
+import {
+  DARLEHEN_OPTION,
+  DIRECT_HINT,
+  type Data,
+  type Detail,
+  type DirectChoice,
+  KATEGORIE_OPTION,
+  STEUER_OPTION,
+  UST_VORANMELDUNG_HINT,
+  itemLabel,
+} from "./-bank-daten.ts";
 
 type Candidate = Detail["candidates"][number];
 
@@ -22,6 +32,7 @@ export function KandidatWahl({
   return (
     <Field
       label="Rechnung, Beleg oder Voranmeldung"
+      hideLabel
       hint={candidates.length === 0 && "Keine offenen Rechnungen, gebuchten Belege oder Voranmeldungen in dieser Richtung."}
       error={error}
     >
@@ -36,7 +47,7 @@ export function KandidatWahl({
             )
           }
         >
-          <option value="">Bitte wählen</option>
+          <option value="">Rechnung oder Beleg wählen</option>
           {candidates.map((c) => (
             <option key={`${c.type}:${c.id}`} value={`${c.type}:${c.id}`}>
               {itemLabel(c)} · {c.partyName} · offen {formatEuro(Math.abs(c.open))}
@@ -71,6 +82,12 @@ export function BuchungsartWahl({
       hint={
         <>
           {DIRECT_HINT}
+          {value === "ustVorauszahlung" && (
+            <>
+              <br />
+              {UST_VORANMELDUNG_HINT}
+            </>
+          )}
           {ausgabe && value !== "kategorie" && value !== "aufladung" && value !== "ueberzahlung" && (
             <>
               <br />
@@ -79,6 +96,7 @@ export function BuchungsartWahl({
           )}
         </>
       }
+      announceHint
     >
       {(control) => (
         <select {...control} value={value} onChange={(e) => onChange(e.target.value as DirectChoice)}>

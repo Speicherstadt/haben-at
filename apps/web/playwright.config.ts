@@ -1,4 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ABZUG_AUS,
@@ -7,6 +9,7 @@ import {
   DURCHLAEUFE,
   databaseUrlFuer,
   type Durchlauf,
+  EB_ABRUF_PORT,
   EB_KONTENWAHL_PORT,
   ENABLE_BANKING_PORT,
   ETSY_PORT,
@@ -22,11 +25,15 @@ import {
   MIT_DATEN,
   type Projekt,
   portFuer,
-  projekteFuerTeil,
+  projekteAusAufruf,
+  mitAbhaengigkeiten,
   SEVDESK_PORT,
+  specDatei,
+  STORES_PORT,
   STRIPE_PORT,
   VIVID_PORT,
 } from "./e2e/durchlaeufe.ts";
+import { gruppiere, ladeLaufzeiten, projekteFuerTeil, rang } from "./e2e/zuschnitt.ts";
 
 /**
  * Ende-zu-Ende-Tests gegen einen echten Server mit eigener, leerer Datenbank.
@@ -37,25 +44,52 @@ import {
  */
 const baseURL = `http://localhost:${portFuer()}`;
 const durchlaeufe = Object.keys(DURCHLAEUFE) as Durchlauf[];
-// Nur die Projekte und Server des CI-Teils aus E2E_TEIL (e2e/durchlaeufe.ts: TEILE); ohne Angabe alle
+// Nur die Projekte und Server des CI-Teils aus E2E_TEIL (e2e/zuschnitt.ts); ohne Angabe alle
 const imTeil = projekteFuerTeil();
 const gewaehlt = (projekt: Projekt) => !imTeil || imTeil.includes(projekt);
-// Mit E2E_ABZUG=1 beginnen die Gruppen von „mit-daten“ (MIT_DATEN) mit dem Abzug eines früheren Laufs, ohne „ablauf“ (e2e/abzug.ts)
-const ausAbzug = Boolean(process.env.E2E_ABZUG);
-if (gewaehlt("abzug") && !gewaehlt("ablauf") && !ausAbzug) {
-  throw new Error(`E2E_TEIL=${process.env.E2E_TEIL} braucht E2E_ABZUG=1 (Abzug aus e2e-vorlauf oder lokalem Lauf ohne E2E_ABZUG).`);
-}
-const hauptserver = HAUPTPROJEKTE.some(gewaehlt);
 
 const chromium = { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } };
 
-/** Datenbank leeren, migrieren, Server starten; je Durchlauf (e2e/durchlaeufe.ts) ein eigener */
+/** Adressen der nachgebauten APIs von Google Play, App Store Connect, Etsy und Amazon */
+function storesUndMarktplaetze(durchlauf?: Durchlauf): Record<string, string> {
+  return {
+    // Google Play und App Store Connect (#2099) in stores-abruf.spec.ts; jeder Server zeigt dorthin, damit kein Test Google
+    // oder Apple fragt
+    GOOGLE_PLAY_TOKEN_URL: `http://127.0.0.1:${STORES_PORT}/token`,
+    GOOGLE_PLAY_STORAGE_URL: `http://127.0.0.1:${STORES_PORT}`,
+    APP_STORE_CONNECT_URL: `http://127.0.0.1:${STORES_PORT}`,
+    // Etsy Payments (#1133) nur im Durchlauf „etsy-abruf“ gegen die nachgebaute API; sonst die echten Adressen, die ohne
+    // gespeicherten Zugang nie gefragt werden
+    ...(durchlauf === "etsy-abruf"
+      ? {
+          ETSY_API_URL: `http://127.0.0.1:${ETSY_PORT}/v3/application`,
+          ETSY_TOKEN_URL: `http://127.0.0.1:${ETSY_PORT}/v3/public/oauth/token`,
+          ETSY_AUTH_URL: `http://127.0.0.1:${ETSY_PORT}/oauth/connect`,
+        }
+      : {}),
+    // Amazon (#1947) nur im Durchlauf „amazon-abruf“ gegen die nachgebaute SP-API; sonst die echten Adressen, die ohne gespeicherten Zugang nie gefragt werden
+    ...(durchlauf === "amazon-abruf"
+      ? { AMAZON_SP_API_URL: `http://127.0.0.1:${AMAZON_PORT}`, AMAZON_LWA_TOKEN_URL: `http://127.0.0.1:${AMAZON_PORT}/auth/o2/token` }
+      : {}),
+  };
+}
+
+/**
+ * Port der nachgebauten API von Enable Banking: „eb-kontenwahl“ und „enablebanking-abruf“ laufen gleichzeitig und haben je eine
+ * eigene, alle übrigen zeigen auf die in belege-steuern-einstellungen.spec.ts. Ohne gespeicherten Zugang fragt kein Server dort an
+ */
+function enableBankingPort(durchlauf?: Durchlauf): number {
+  if (durchlauf === "eb-kontenwahl") return EB_KONTENWAHL_PORT;
+  return durchlauf === "enablebanking-abruf" ? EB_ABRUF_PORT : ENABLE_BANKING_PORT;
+}
+
+/** Server starten, je Durchlauf (e2e/durchlaeufe.ts) ein eigener; Datenbank leeren und migrieren übernimmt e2e/vorbereiten.ts */
 function webServer(durchlauf?: Durchlauf) {
   const serverPort = portFuer(durchlauf);
   const suffix = durchlauf ? `-${durchlauf}` : "";
   const serverURL = `http://localhost:${serverPort}`;
   return {
-    command: "bun e2e/reset-db.ts && bun run db:migrate && bun e2e/start-server.ts",
+    command: "bun e2e/start-server.ts",
     url: `${serverURL}/login`,
     timeout: 180_000,
     reuseExistingServer: false,
@@ -71,9 +105,11 @@ function webServer(durchlauf?: Durchlauf) {
       DOCUMENTS_DIR: `${process.env.E2E_DOCUMENTS_DIR ?? "test-results/e2e-belege"}${suffix}`,
       ERIC_DIR: `test-results/e2e-eric${suffix}`,
       HABEN_SCHEDULER: "off",
+      // Der Hauptserver und der Durchlauf durch die Oberfläche (app.spec.ts) samt Abschnitten erzwingen die CSP wie im Betrieb
+      HABEN_CSP: (!durchlauf || durchlauf === "ablauf" || ABZUG_AUS[durchlauf] === "ablauf") && process.env.E2E_SERVER_COMMAND ? "enforce" : "report-only",
       HABEN_UPDATE_CHECK: "off",
-      E2E_BMF_STUB: durchlauf === "belege-steuern-bank" ? "1" : "",
-      // muss zu SETUP_CODE in e2e/app.spec.ts passen
+      E2E_BMF_STUB: durchlauf === "belege-steuern-fremdwaehrung" ? "1" : "",
+      // muss zu SETUP_CODE in e2e/einrichtung.ts passen
       HABEN_SETUP_CODE: "e2e-einrichtungscode",
       // Vorlage und Schriften für das Rechnungs-PDF; der gebaute Server findet sie sonst nicht
       HABEN_EINVOICE_DIR: fileURLToPath(new URL("../../packages/dokumente", import.meta.url)),
@@ -81,14 +117,30 @@ function webServer(durchlauf?: Durchlauf) {
       ELSTER_HERSTELLER_ID: "",
       // Langsames ERiC (#1300), muss zu ERIC_DAUER_MS in elster-hintergrund.spec.ts passen
       ELSTER_SIMULIERT_DAUER_MS: durchlauf === "elster-hintergrund" ? "4000" : "",
+      // Systemversand nur im Durchlauf „firmen“. Port 1 nimmt keine Mails an.
+      HABEN_SYSTEM_SMTP_URL: durchlauf === "firmen" ? "smtps://127.0.0.1:1" : "",
+      HABEN_MAIL_SMTP_HOST: "",
+      HABEN_MAIL_SMTP_PORT: "",
+      HABEN_MAIL_SMTP_SECURE: "",
+      HABEN_MAIL_SMTP_USER: "",
+      HABEN_MAIL_SMTP_PASSWORD: "",
+      HABEN_MAIL_SMTP_PASSWORD_FILE: "",
+      HABEN_MAIL_FROM: "",
+      HABEN_MAIL_IMAP_HOST: "",
+      HABEN_MAIL_IMAP_PORT: "",
+      HABEN_MAIL_IMAP_SECURE: "",
+      HABEN_MAIL_IMAP_USER: "",
+      HABEN_MAIL_IMAP_PASSWORD: "",
+      HABEN_MAIL_IMAP_PASSWORD_FILE: "",
+      HABEN_MAIL_IMAP_FOLDER: "",
+      HABEN_SYSTEM_SMTP_URL_FILE: "",
+      HABEN_SYSTEM_MAIL_FROM: durchlauf === "firmen" ? "haben@betreiber.example" : "",
       ANTHROPIC_API_KEY: "",
       EXTRACTION_PROVIDER: "",
       // KI-Auslesung (#1735) nur im Durchlauf „ki-warteschlange“ gegen den nachgebauten Dienst; sonst ist sie aus
       EXTRACTION_BASE_URL: durchlauf === "ki-warteschlange" ? `http://127.0.0.1:${KI_PORT}/v1` : "",
       EXTRACTION_MODEL: durchlauf === "ki-warteschlange" ? "e2e-modell" : "",
-      // Nachgebaute API in belege-steuern-einstellungen.spec.ts, für „eb-kontenwahl“ die in eb-kontenwahl.spec.ts; ohne
-      // gespeicherten Zugang fragt kein Server dort an
-      ENABLE_BANKING_API_URL: `http://127.0.0.1:${durchlauf === "eb-kontenwahl" ? EB_KONTENWAHL_PORT : ENABLE_BANKING_PORT}`,
+      ENABLE_BANKING_API_URL: `http://127.0.0.1:${enableBankingPort(durchlauf)}`,
       ENABLE_BANKING_APP_ID: "",
       ENABLE_BANKING_KEY: "",
       ENABLE_BANKING_KEY_FILE: "",
@@ -102,15 +154,7 @@ function webServer(durchlauf?: Durchlauf) {
       LAYOUTS_PACKAGES_URL: `http://127.0.0.1:${LAYOUT_PAKETE_PORT}`,
       // Kontoabruf über FinTS (#654) nur im Durchlauf „fints-abruf“; sonst bleibt FinTS aus wie ohne Registrierungsnummer
       FINTS_PRODUKT_ID: durchlauf === "fints-abruf" ? FINTS_PRODUKT_E2E : "",
-      // Etsy Payments (#1133) nur im Durchlauf „etsy-abruf“ gegen die nachgebaute API; sonst die echten Adressen, die ohne
-      // gespeicherten Zugang nie gefragt werden
-      ...(durchlauf === "etsy-abruf"
-        ? {
-            ETSY_API_URL: `http://127.0.0.1:${ETSY_PORT}/v3/application`,
-            ETSY_TOKEN_URL: `http://127.0.0.1:${ETSY_PORT}/v3/public/oauth/token`,
-            ETSY_AUTH_URL: `http://127.0.0.1:${ETSY_PORT}/oauth/connect`,
-          }
-        : {}),
+      ...storesUndMarktplaetze(durchlauf),
       // PayPal (#1512) nur im Durchlauf „paypal-abruf“ gegen die nachgebaute API; sonst die echten Hosts, die ohne
       // gespeicherten Zugang nie gefragt werden
       ...(durchlauf === "paypal-abruf" ? { PAYPAL_API_URL: `http://127.0.0.1:${PAYPAL_PORT}` } : {}),
@@ -127,13 +171,10 @@ function webServer(durchlauf?: Durchlauf) {
       // Schlüssel nie gefragt wird
       ...(durchlauf === "stripe-abruf" ? { STRIPE_API_URL: `http://127.0.0.1:${STRIPE_PORT}` } : {}),
       ...(durchlauf === "vivid-abruf" ? { VIVID_API_URL: `http://127.0.0.1:${VIVID_PORT}` } : {}),
-      // Amazon (#1947) nur im Durchlauf „amazon-abruf“ gegen die nachgebaute SP-API; sonst die echten Adressen, die ohne gespeicherten Zugang nie gefragt werden
-      ...(durchlauf === "amazon-abruf"
-        ? { AMAZON_SP_API_URL: `http://127.0.0.1:${AMAZON_PORT}`, AMAZON_LWA_TOKEN_URL: `http://127.0.0.1:${AMAZON_PORT}/auth/o2/token` }
-        : {}),
       // Firma wechseln (#504) nur im Durchlauf „firmen“: diese Instanz und zwei andere
       HABEN_FIRMEN: durchlauf === "firmen" ? habenFirmen(serverURL) : "",
       // Betreiber-Angaben (#949) nur im Durchlauf „firmen“, dem einer gehosteten Instanz; sonst wie ohne die Variablen
+      HABEN_BETREIBER_DIR: "",
       HABEN_BETREIBER_NAME: durchlauf === "firmen" ? BETREIBER.name : "",
       HABEN_BETREIBER_SUPPORT_URL: durchlauf === "firmen" ? BETREIBER.support : "",
       HABEN_BETREIBER_IMPRESSUM_URL: durchlauf === "firmen" ? BETREIBER.impressum : "",
@@ -142,73 +183,110 @@ function webServer(durchlauf?: Durchlauf) {
   };
 }
 
-/** Dateien je Gruppe von „mit-daten“, nach den gemessenen CI-Zeiten auf drei ausgeglichene Gruppen verteilt */
-const gruppen: Record<(typeof MIT_DATEN)[number], { testMatch: string[] }> = {
-  "mit-daten": {
+// Die Dateien von „mit-daten“ nach gemessener Dauer auf die Gruppen verteilt (e2e/zuschnitt.ts, e2e/laufzeiten.json)
+const laufzeiten = ladeLaufzeiten();
+const gruppen = gruppiere(laufzeiten);
+
+const projekte = [
+  // Legt über die Server-Module in Sekunden an, was „mit-daten“ liest, und speichert die Sitzung (e2e/grundbestand)
+  { name: "grundbestand", testMatch: "grundbestand.setup.ts", use: chromium },
+  // Lesen, was „grundbestand“ angelegt hat, mit dessen Sitzung (e2e/daten.ts). Drei Gruppen ähnlicher Dauer für drei
+  // CI-Teile; Playwright startet „grundbestand“ auch mit, wenn nur eine dieser Dateien laufen soll
+  ...MIT_DATEN.map((name) => ({ name, testMatch: gruppen[name], dependencies: ["grundbestand"], use: chromium })),
+  // Das Blatt am Handy auch in WebKit, der Engine von Safari am iPhone (Tastatur über visualViewport, Fokus, Top Layer);
+  // läuft im Nacht- und Release-Workflow (ci-voll.yml) sowie im PR bei passenden Änderungen (e2e-webkit)
+  { name: "handy-webkit", testMatch: "auswahl-blatt.spec.ts", grep: /Handy:/, dependencies: ["grundbestand"], use: { ...devices["iPhone 13"] } },
+  // Durchläufe mit eigenem Server und eigener Datenbank, von Anfang an daneben: die GmbH, weil die Rechtsform ab der
+  // ersten Buchung fest ist, die übrigen, damit app.spec.ts kurz bleibt
+  ...durchlaeufe.map((durchlauf) => ({
+    name: durchlauf,
+    testMatch: durchlauf === "gmbh" ? [specDatei(durchlauf), "csp.spec.ts"] : specDatei(durchlauf),
+    // Ein Abschnitt beginnt mit dem Abzug seines Durchlaufs (e2e/abzug.ts)
+    dependencies: ABZUG_AUS[durchlauf] ? [ABZUG_AUS[durchlauf]] : [],
+    use: { ...chromium, baseURL: `http://localhost:${portFuer(durchlauf)}` },
+  })),
+  // Braucht keine Daten aus der App
+  {
+    name: "ohne-daten",
     testMatch: [
-      "anmeldestatus.spec.ts",
-      "auswahl-dialog.spec.ts",
-      "bankverbindungen.spec.ts",
-      "barrierefreiheit.spec.ts",
-      "bestaetigung.spec.ts",
-      "dateiauswahl.spec.ts",
-      "einstellungen-export.spec.ts",
-      "handy-felder.spec.ts",
-      "karten-handy.spec.ts",
-      "listen-zeitraum.spec.ts",
-      "zz-doku-screenshots.spec.ts",
+      "elster-helfer.spec.ts",
+      "elster-helfer-erweiterung.spec.ts",
+      "keep-alive.spec.ts",
+      "langsame-anfrage.spec.ts",
+      "beenden.spec.ts",
+      "eigener-server.spec.ts",
+      "doku-startseite.spec.ts",
+      "datenbankrolle.spec.ts",
+      "design-variablen.spec.ts",
+      "felder-fehler.spec.ts",
+      "knoepfe.spec.ts",
+      "navigation-kontrast.spec.ts",
+      "navigation-rollen.spec.ts",
     ],
+    use: chromium,
   },
-  "mit-daten-2": {
-    testMatch: [
-      "anmelden.spec.ts",
-      "befehlspalette.spec.ts",
-      "belegvorschau.spec.ts",
-      "bwa.spec.ts",
-      "datumsfelder.spec.ts",
-      "firmenname.spec.ts",
-      "gestaltung.spec.ts",
-      "ankerziele.spec.ts",
-      "kopfzeile.spec.ts",
-      "liquiditaet.spec.ts",
-      "rechtsform.spec.ts",
-      "status-anordnung.spec.ts",
-      "vorschau.spec.ts",
-      "zahlungsziel-vorlagen.spec.ts",
-    ],
-  },
-  "mit-daten-3": {
-    testMatch: [
-      "auswahl-blatt.spec.ts",
-      "bank-sortierung.spec.ts",
-      "basiszinssatz.spec.ts",
-      "beleg-wort.spec.ts",
-      "knopfreihenfolge.spec.ts",
-      "fundstellen.spec.ts",
-      "layouts.spec.ts",
-      "nav-einfahrbar.spec.ts",
-      "platzhalter.spec.ts",
-      "seiten.spec.ts",
-      "seitenansicht.spec.ts",
-      "seitenwechsel.spec.ts",
-      "steuerberatung.spec.ts",
-      "theme-picker.spec.ts",
-      "verfahrensdokumentation.spec.ts",
-    ],
-  },
-};
+]
+  .filter((projekt) => gewaehlt(projekt.name as Projekt))
+  // Playwright verteilt die Testgruppen einer Phase in dieser Reihenfolge auf die Worker: das längste Projekt zuerst
+  .sort((a, b) => rang(laufzeiten, gruppen, a.name) - rang(laufzeiten, gruppen, b.name));
+
+// Server nur für die Projekte aus `--project` und ihre Abhängigkeiten; ohne `--project` für alle des Teils. Die Worker
+// laden die Konfiguration ohne `--project`, starten aber keine Server
+const ausAufruf = projekteAusAufruf();
+const mitAufruf = ausAufruf && mitAbhaengigkeiten(projekte, ausAufruf);
+const mitServer = (projekt: Projekt) => gewaehlt(projekt) && (!mitAufruf || mitAufruf.has(projekt));
+
+/**
+ * Playwright startet die Server aus `webServer` nacheinander und wartet auf jeden. Der erste Eintrag setzt deshalb die
+ * Datenbanken aller zurück und migriert sie gleichzeitig (e2e/vorbereiten.ts) und startet dann alle Server auf einmal
+ * (e2e/server-gleichzeitig.ts). Die übrigen Einträge warten nur, bis ihr Server antwortet: Antwortet er schon, nimmt
+ * Playwright ihn (reuseExistingServer), sonst läuft ein Platzhalter, bis er antwortet. Belegt ein alter Prozess einen der
+ * Ports, bricht server-gleichzeitig.ts vor dem Start ab, statt dass ein Eintrag den alten nimmt.
+ */
+function gleichzeitig(server: ReturnType<typeof webServer>[]) {
+  const [erster, ...weitere] = server;
+  if (!erster) return [];
+  const datenbanken = server.map(({ env }) => ({ DATABASE_URL: env.DATABASE_URL, MIGRATION_DATABASE_URL: env.MIGRATION_DATABASE_URL }));
+  // Nur die Variablen, die bei einem Server vom Aufruf abweichen, die aber für jeden: alle Umgebungen ganz wären für eine
+  // Variable zu groß, und server-gleichzeitig.ts nimmt diese Namen aus dem Aufruf heraus
+  const umgebungen = server.map(({ env }): Record<string, string> => env);
+  const namen = new Set(umgebungen.flatMap((env) => Object.keys(env).filter((name) => process.env[name] !== env[name])));
+  const eigene = umgebungen.map((env) => Object.fromEntries(Object.entries(env).filter(([name]) => namen.has(name))));
+  // server-gleichzeitig.ts schreibt seine Prozessnummer hierher, server-warten.ts merkt daran, wenn es endet
+  // (nicht in test-results: das leert Playwright beim Start), je Aufruf von Playwright eine eigene, damit zwei Läufe mit
+  // gleichem E2E_PORT sich nicht stören
+  const pid = { E2E_SERVER_PID: join(tmpdir(), `haben-e2e-server-${process.pid}.pid`) };
+  return [
+    {
+      ...erster,
+      command: "bun e2e/vorbereiten.ts && bun e2e/server-gleichzeitig.ts",
+      // Das Zeitlimit gilt bis zur ersten Antwort, also auch für das Vorbereiten: ein lokaler Volllauf mit allen
+      // Durchläufen brauchte dafür über 150 s
+      timeout: erster.timeout + datenbanken.length * 5_000,
+      env: { ...erster.env, ...pid, E2E_VORBEREITEN: JSON.stringify(datenbanken), E2E_SERVER: JSON.stringify(eigene) },
+    },
+    ...weitere.map((eintrag) => ({
+      ...eintrag,
+      command: "bun e2e/server-warten.ts",
+      reuseExistingServer: true,
+      env: { ...eintrag.env, ...pid },
+      timeout: erster.timeout + datenbanken.length * 5_000,
+    })),
+  ];
+}
 
 export default defineConfig({
   testDir: "e2e",
   testMatch: "**/*.spec.ts",
-  // „ablauf“ läuft für sich nacheinander, die Gruppen von „mit-daten“ danach verteilt auf die Worker; die übrigen Durchläufe
+  // „ablauf“ läuft für sich nacheinander, die Gruppen von „mit-daten“ nach „grundbestand“ verteilt auf die Worker; die übrigen Durchläufe
   // mit eigenem Server und „ohne-daten“ von Anfang an daneben
   fullyParallel: true,
   workers: 4,
   retries: 0,
   timeout: 120_000,
   expect: { timeout: 15_000 },
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  // Der Wächter über die Dauer je Projekt prüft nur mit E2E_DAUER_PRUEFEN=1 (e2e/dauern.ts)
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["./e2e/dauer-reporter.ts"]] : "list",
   use: {
     baseURL,
     locale: "de-DE",
@@ -226,45 +304,6 @@ export default defineConfig({
       ...(process.env.DOKU_SCREENSHOTS ? { args: ["--lang=de-DE"] } : {}),
     },
   },
-  projects: [
-    // Der Betrieb in der leeren Datenbank, Schritt für Schritt (test.describe.configure serial in der Datei); legt
-    // an, was „mit-daten“ liest
-    ...(ausAbzug ? [] : [{ name: "ablauf", testMatch: "app.spec.ts", use: chromium }]),
-    // Sichert den Stand nach „ablauf“ und spielt ihn ein (e2e/abzug.ts); mit E2E_ABZUG=1 nur den eines früheren Laufs
-    { name: "abzug", testMatch: "abzug.setup.ts", dependencies: ausAbzug ? [] : ["ablauf"], use: chromium },
-    // Lesen nur, was „ablauf“ angelegt hat, mit dessen Sitzung (e2e/daten.ts), aus dem Abzug. Drei Gruppen ähnlicher Dauer
-    // für drei CI-Teile (TEILE); Playwright startet „abzug“ (und ohne E2E_ABZUG „ablauf“) auch mit, wenn nur eine dieser
-    // Dateien laufen soll
-    ...MIT_DATEN.map((name) => ({ name, ...gruppen[name], dependencies: ["abzug"], use: chromium })),
-    // Das Blatt am Handy auch in WebKit, der Engine von Safari am iPhone (Tastatur über visualViewport, Fokus, Top Layer);
-    // läuft im Nacht- und Release-Workflow (ci-voll.yml) sowie im PR bei passenden Änderungen (e2e-webkit)
-    { name: "handy-webkit", testMatch: "auswahl-blatt.spec.ts", grep: /Handy:/, dependencies: ["abzug"], use: { ...devices["iPhone 13"] } },
-    // Durchläufe mit eigenem Server und eigener Datenbank, von Anfang an daneben: die GmbH, weil die Rechtsform ab der
-    // ersten Buchung fest ist, die übrigen, damit app.spec.ts kurz bleibt
-    ...durchlaeufe.map((durchlauf) => ({
-      name: durchlauf,
-      testMatch: `${durchlauf}.spec.ts`,
-      // Ein Abschnitt beginnt mit dem Abzug seines Durchlaufs (e2e/abzug.ts)
-      dependencies: ABZUG_AUS[durchlauf] ? [ABZUG_AUS[durchlauf]] : [],
-      use: { ...chromium, baseURL: `http://localhost:${portFuer(durchlauf)}` },
-    })),
-    // Braucht keine Daten aus der App
-    {
-      name: "ohne-daten",
-      testMatch: [
-        "elster-helfer.spec.ts",
-        "elster-helfer-erweiterung.spec.ts",
-        "langsame-anfrage.spec.ts",
-        "beenden.spec.ts",
-        "doku-startseite.spec.ts",
-        "datenbankrolle.spec.ts",
-        "felder-fehler.spec.ts",
-        "knoepfe.spec.ts",
-        "navigation-kontrast.spec.ts",
-        "navigation-rollen.spec.ts",
-      ],
-      use: chromium,
-    },
-  ].filter((projekt) => gewaehlt(projekt.name as Projekt)),
-  webServer: [...(hauptserver ? [webServer()] : []), ...durchlaeufe.filter(gewaehlt).map(webServer)],
+  projects: projekte,
+  webServer: gleichzeitig([...(HAUPTPROJEKTE.some(mitServer) ? [webServer()] : []), ...durchlaeufe.filter(mitServer).map(webServer)]),
 });

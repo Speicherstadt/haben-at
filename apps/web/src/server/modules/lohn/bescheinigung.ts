@@ -1,12 +1,12 @@
-import { lstbKmId, toElsterSteuernummer, type LstbWerte } from "@haben/core";
-import { buildLstbAusdruckPdf } from "@haben/dokumente";
+import { lstbKmId, toElsterSteuernummer, type LstbWerte, kalenderjahrZeitraum } from "@haben/core";
+import { buildLstbAusdruckPdf, companyFilename } from "@haben/dokumente";
 import { buildLStBStornoXml, buildLStBXml, lstbOhneSchnittstelle, type ElsterClient, type ElsterResult, type LStBAnweisung } from "@haben/elster";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withActor } from "../../db/actor.ts";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import type { LstbAngaben } from "../../db/schema.ts";
-import { ericKennt, PRODUKT_VERSION, uebermitteln, type ElsterVorgang } from "../elster/index.ts";
+import { type Abgabeart, ericKennt, PRODUKT_VERSION, protokollSpalten, SPERRE, uebermitteln, underSendLock, type ElsterVorgang } from "../elster/index.ts";
 import { loadCompany } from "../stammdaten/index.ts";
 import { ausdruckQuelle, firmenfehler, type LstbMitarbeiter, lstbMitarbeiter, uebermittelt } from "./bescheinigung-stand.ts";
 import { LohnError } from "./employees.ts";
@@ -79,7 +79,6 @@ async function mitarbeiterStand(employeeId: string, year: number, heute: string,
   return m;
 }
 
-const sperre = (employeeId: string, year: number) => `haben.lstb.${employeeId}.${year}`;
 const nummer = (m: LstbMitarbeiter) => m.verlauf.filter(uebermittelt).length + 1;
 
 /** Nach Ablauf der Frist ist bei einer Korrektur der Grund anzugeben (Kommentar im Beispiel ELO_DatenLieferung_LStB_202501_Korrektur.xml) */
@@ -102,39 +101,28 @@ export interface LstbSubmitOptions {
   heute: string;
 }
 
-interface Vorbereitet {
+interface GesendeteBescheinigung {
+  employeeId: string;
+  year: number;
   art: "neu" | "korrektur" | "storno";
+  /** Mit ihr verweisen Korrektur und Storno auf diese Bescheinigung */
   kmId: string;
   refKmId: string | null;
   werte: LstbWerte | null;
   angaben: LstbAngaben;
+  /** Tag der Übermittlung */
+  datum: string;
+  grund: string;
 }
 
-function protokoll(actor: string, options: LstbSubmitOptions, grund = "") {
-  return (result: ElsterResult, xml: string, v: Vorbereitet) =>
-    withActor(actor, (tx) =>
-      tx.insert(schema.lstbSubmissions).values({
-        employeeId: options.employeeId,
-        year: options.year,
-        art: v.art,
-        kind: options.kind,
-        kmId: v.kmId,
-        refKmId: v.refKmId,
-        werte: v.werte,
-        angaben: v.angaben,
-        datum: options.heute,
-        grund,
-        ok: result.ok,
-        code: result.code,
-        message: result.message,
-        transferTicket: result.transferTicket ?? null,
-        requestXml: xml,
-        responseXml: result.responseXml,
-        serverResponseXml: result.serverResponseXml,
-        protocolPdf: result.pdf ? Buffer.from(result.pdf) : null,
-      }),
-    );
-}
+export const lstbAbgabe: Abgabeart<GesendeteBescheinigung, "lstb"> = {
+  art: "lstb",
+  titel: ({ art, year, angaben: { arbeitnehmer } }) =>
+    `${{ neu: "", korrektur: "Korrektur der ", storno: "Storno der " }[art]}Lohnsteuerbescheinigung ${year} für ${arbeitnehmer.vorname} ${arbeitnehmer.nachname}`,
+  protokollieren: async (tx, versuch) => {
+    await tx.insert(schema.lstbSubmissions).values({ ...versuch.daten, ...protokollSpalten(versuch) });
+  },
+};
 
 /**
  * Prüft oder übermittelt die Bescheinigung eines Mitarbeiters über ERiC: neu, oder als Korrektur der zuletzt übermittelten,
@@ -143,7 +131,8 @@ function protokoll(actor: string, options: LstbSubmitOptions, grund = "") {
 export function submitLstb(actor: string, client: ElsterClient, options: LstbSubmitOptions): Promise<ElsterResult> {
   const { employeeId, year, heute } = options;
   return uebermitteln(client, {
-    sperre: sperre(employeeId, year),
+    actor,
+    sperre: SPERRE.lstb(employeeId, year),
     vorgang: options.kind,
     herstellerId: options.herstellerId,
     pin: options.pin,
@@ -181,15 +170,19 @@ export function submitLstb(actor: string, client: ElsterClient, options: LstbSub
       return {
         xml,
         daten: {
+          employeeId,
+          year,
           art: m.naechste,
           kmId: anweisung.kmId,
           refKmId: anweisung.art === "Korrektur" ? anweisung.refKmId : null,
           werte,
           angaben: a,
-        } satisfies Vorbereitet,
+          datum: heute,
+          grund: "",
+        },
       };
     },
-    protokollieren: protokoll(actor, options),
+    abgabe: lstbAbgabe,
   });
 }
 
@@ -197,7 +190,8 @@ export function submitLstb(actor: string, client: ElsterClient, options: LstbSub
 export function stornoLstb(actor: string, client: ElsterClient, options: LstbSubmitOptions & { grund: string }): Promise<ElsterResult> {
   const { employeeId, year, heute } = options;
   return uebermitteln(client, {
-    sperre: sperre(employeeId, year),
+    actor,
+    sperre: SPERRE.lstb(employeeId, year),
     vorgang: options.kind,
     herstellerId: options.herstellerId,
     pin: options.pin,
@@ -212,8 +206,8 @@ export function stornoLstb(actor: string, client: ElsterClient, options: LstbSub
       const kmId = lstbKmId({
         jahr: year,
         idnr: a.arbeitnehmer.idnr,
-        von: aktuell.werte?.von ?? `${year}-01-01`,
-        bis: aktuell.werte?.bis ?? `${year}-12-31`,
+        von: aktuell.werte?.von ?? kalenderjahrZeitraum(year).von,
+        bis: aktuell.werte?.bis ?? kalenderjahrZeitraum(year).bis,
         steuernummer13: a.arbeitgeber.steuernummer13,
         ordnungsmerkmal: a.arbeitnehmer.ordnungsmerkmal,
         art: "Storno",
@@ -230,9 +224,10 @@ export function stornoLstb(actor: string, client: ElsterClient, options: LstbSub
         produktVersion: PRODUKT_VERSION,
         test,
       });
-      return { xml, daten: { art: "storno", kmId, refKmId: aktuell.kmId, werte: null, angaben: a } satisfies Vorbereitet };
+      const daten = { employeeId, year, art: "storno" as const, kmId, refKmId: aktuell.kmId, werte: null, angaben: a, datum: heute, grund: options.grund };
+      return { xml, daten };
     },
-    protokollieren: protokoll(actor, options, options.grund),
+    abgabe: lstbAbgabe,
   });
 }
 
@@ -244,8 +239,7 @@ export function stornoLstb(actor: string, client: ElsterClient, options: LstbSub
 export async function vermerkeLstb(actor: string, input: z.input<typeof lstbVermerkSchema>, heute: string): Promise<void> {
   const v = lstbVermerkSchema.parse(input);
   if (v.datum > heute) throw new LohnError("Der Tag der Übermittlung liegt in der Zukunft.");
-  await withActor(actor, async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${sperre(v.employeeId, v.year)}))`);
+  const vermerken = async (tx: Tx) => {
     const m = await mitarbeiterStand(v.employeeId, v.year, heute, tx);
     const offen = !m.aktuell || m.aktuell.art === "storno";
     let werte: LstbWerte | null = null;
@@ -279,17 +273,22 @@ export async function vermerkeLstb(actor: string, input: z.input<typeof lstbVerm
       responseXml: "",
       serverResponseXml: "",
     });
-  });
+  };
+  await underSendLock(SPERRE.lstb(v.employeeId, v.year), "send", () => withActor(actor, vermerken));
 }
 
 const dateiname = (name: string) => name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
 
-/** Ausdruck für den Arbeitnehmer nach amtlichem Muster (§ 41b Abs. 1 Satz 3 EStG) als PDF, oder sein Entwurf */
+/**
+ * Ausdruck für den Arbeitnehmer nach amtlichem Muster (§ 41b Abs. 1 Satz 3 EStG) als PDF, oder sein Entwurf. Den Betrieb
+ * nennt nur der Dateiname der übermittelten Bescheinigung (#2535), mit dem Namen, der bei ihr gespeichert ist.
+ */
 export async function lstbAusdruck(employeeId: string, year: number, heute: string): Promise<{ pdf: Uint8Array; filename: string } | null> {
   const m = (await lstbMitarbeiter(year, heute)).find((x) => x.id === employeeId);
   const quelle = m && ausdruckQuelle(m);
   if (!m || !quelle) return null;
   const doc = { ...quelle, angaben: quelle.angaben ?? (await angaben(employeeId, year, db)), heute };
-  const filename = `Lohnsteuerbescheinigung-${year}-${dateiname(m.name)}${doc.uebermittlung ? "" : "-Entwurf"}.pdf`;
+  const stem = `Lohnsteuerbescheinigung-${year}-${dateiname(m.name)}`;
+  const filename = doc.uebermittlung ? companyFilename(stem, doc.angaben.arbeitgeber.name, "pdf") : `${stem}-Entwurf.pdf`;
   return { pdf: buildLstbAusdruckPdf(doc), filename };
 }

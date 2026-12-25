@@ -5,6 +5,17 @@ import type { schema } from "../../db/index.ts";
 
 export const HABEN_VERSION: string = pkg.version;
 
+/** Abschnitt der Ordnerliste zu kasse/ */
+const KASSE = `kasse/kassenbuch.csv     Nur wenn vorhanden: Kassenbuch des Jahres mit fortlaufender
+                         Nummer, Anfangsbestand und Bestand nach jeder Zeile; bei
+                         Bareinnahmen auf Rechnungen die Rechnungsnummer, dazu die im
+                         Betrag enthaltene Umsatzsteuer, das Gegenkonto, der Tag
+                         der Erfassung und ob in Haben ein Beleg liegt
+                         („nein“: keine Datei, Papier ist möglich).
+kasse/kassenbuch.pdf     Dasselbe Kassenbuch als Bericht mit Summen und Endbestand.
+kasse/belege/<Nr.>/      Nur wenn vorhanden: Dateien zu Einlagen, Entnahmen und Geld von
+                         oder zur Bank, je Nummer im Kassenbuch ein Ordner.`;
+
 export function readme(year: number, now: Date, company: typeof schema.company.$inferSelect | undefined): string {
   const created = new Intl.DateTimeFormat("de-DE", { dateStyle: "long", timeStyle: "medium", timeZone: "Europe/Berlin" }).format(now);
   return `Haben – Jahresarchiv ${year}
@@ -43,7 +54,8 @@ auftragsbestaetigungen/  Nur wenn vorhanden: festgeschriebene Auftragsbestätigu
                          der Angebotsnummer, sofern vorhanden, und SHA-256.
 lieferscheine/           Nur wenn vorhanden: festgeschriebene Lieferscheine als
                          gespeichertes PDF; lieferscheine.csv mit Datum, Lieferdatum,
-                         Kunde, Auftragsbestätigung, Storno, Ersatz und SHA-256.
+                         Kunde, Auftragsbestätigung, Rechnung, Storno, Ersatz und
+                         SHA-256.
 belege/                  Eingangsrechnungen und Quittungen als Originaldatei,
                          Name: Datum_Lieferant_Kurz-ID; belege.csv mit Beträgen je
                          Steuersatz, Status, Storno (Datum und Grund), SHA-256 und
@@ -58,21 +70,24 @@ buchungen/journal.csv    Journal, eine Zeile je Buchungszeile (Konto, Soll, Habe
 anlagen/anlagenverzeichnis.csv
                          Anlagenverzeichnis des Jahres: Anschaffung, Buchwert am
                          Jahresanfang, Zugang, AfA, Abgang und Buchwert am Jahresende.
+anlagen/fahrzeuge.csv    Nur wenn vorhanden: gemietete und geleaste Fahrzeuge mit
+                         Privatnutzung nach der 1-%-Regel, je Fahrzeug Listenpreis,
+                         Satz, Zeitraum, Monate, Entnahme und Umsatzsteuer im Jahr.
 pauschalen/pauschalen.csv
                          Nur wenn vorhanden: Pauschalen ohne Beleg (Homeoffice-Tage,
                          Fahrten, Verpflegungsmehraufwand, Wege zur Betriebsstätte) mit
                          ihren Angaben als Eigenbeleg; Stornos als Gegenzeile.
-kasse/kassenbuch.csv     Nur wenn vorhanden: Kassenbuch des Jahres mit fortlaufender
-                         Nummer, Anfangsbestand und Bestand nach jeder Zeile; bei
-                         Bareinnahmen auf Rechnungen die Rechnungsnummer.
+${KASSE}
 bank/<IBAN>/umsaetze.csv Importierte Kontoumsätze je Konto (Zahlungsdienstleister unter ihrem Namen).
                          Bestätigte Dubletten behalten ihren Betrag und ihre Importdatei,
                          stehen als Dublette in der Liste und haben einen offenen Betrag von 0.
-bank/zuordnungen.csv     Zuordnungen der Umsätze zu Rechnungen, Belegen und Buchungen
-                         ohne Beleg; aufgehobene Zuordnungen als Gegenzeile.
-bank/verrechnungen.csv   Nur wenn vorhanden: miteinander verrechnete gegenläufige Umsätze
-                         (etwa Kartenprüfung und Rückbuchung) mit Notiz, ohne Buchung;
-                         aufgehobene als Gegenzeile.
+bank/zuordnungen.csv     Zuordnungen zu Rechnungen, Belegen und Direktbuchungen,
+                         mit der Notiz einer Direktbuchung. Aufhebungen stehen
+                         als Gegenzeile in der Datei.
+bank/belege/<Zuordnungs-ID>/ Externe PDFs zu steuerfreien Direktbuchungen im Zahlungsjahr.
+                         Die Zuordnungs-ID steht in bank/zuordnungen.csv.
+bank/verrechnungen.csv   Nur bei Verrechnungen (etwa Kartenprüfung und Rückbuchung).
+                         Mit Notiz, ohne Buchung. Aufhebungen stehen als Gegenzeile.
 bank/ausbuchungen.csv    Nur wenn vorhanden: ausgebuchte Reste von Rechnungen und Belegen
                          (Skonto, Forderungsausfall); aufgehobene als Gegenzeile; bei
                          Skonto zu einer Bareinnahme die Nummer im Kassenbuch.
@@ -80,27 +95,40 @@ bank/importe.csv         Importierte Kontoauszugsdateien und Kontoabrufe mit SHA
                          Zeitraum, Salden und Hinweisen; abgelehnte Abrufe ohne Zeitraum
                          nach dem Tag des Abrufs; ein Abruf, der einen Umsatz des Jahres
                          verbunden hat (etwa vom 30.12.), auch im Jahr dieses Umsatzes.
-                         Die Auszugsdateien selbst speichert Haben nicht.
+                         Die importierten Dateien selbst speichert Haben nicht.
+bank/kontoauszuege.csv   Nur wenn vorhanden: als Datei hochgeladene Kontoauszüge,
+                         deren Zeitraum das Jahr berührt, mit Salden, Zeitpunkt der
+                         Festschreibung und eines Stornos; die Spalte Datei nennt
+                         den Pfad unter bank/.
+bank/kontoauszug-umsaetze.csv
+                         Die Umsätze jedes Kontoauszugs; die Umsatz-ID steht in
+                         bank/<IBAN>/umsaetze.csv im Archiv des Jahres, in dem der
+                         Umsatz gebucht ist.
 bank/quellen.csv         Nur wenn vorhanden: Herkunft der abgerufenen Umsätze: je
                          Ereignis (Bankabruf, Etsy, PayPal, REST-Import) die Quelle
                          mit Stichtag, der Abruf, der Umsatz, den Haben angelegt oder
-                         verbunden hat,
-                         und die gelieferten Referenzen (Anbieterreferenz,
+                         verbunden hat, und die gelieferten Referenzen (Anbieterreferenz,
                          Ereigniscode, EndToEndId, Bezug, Auszahlung, Bestellung).
 bank/klaerungen.csv      Nur wenn vorhanden: geklärte Konflikte im Abruf: bisheriger und
                          gelieferter Umsatz, die Entscheidung und ein neu angelegter
                          Umsatz; der abgelehnte Abruf steht in bank/importe.csv.
 bank/von-hand.csv        Nur wenn vorhanden: von Hand eingetragene Umsätze mit der
-                         letzten Fundstelle auf dem Kontoauszug, wer sie wann
-                         eingetragen hat und welchen Umsatz ein Storno aufhebt; jeder
-                         hat in bank/importe.csv einen Import im Format „hand“.
+                         letzten Fundstelle auf dem Kontoauszug oder in der
+                         Kontoübersicht des Anbieters, wer sie wann eingetragen hat
+                         und welchen Umsatz ein Storno aufhebt; jeder hat in
+                         bank/importe.csv einen Import im Format „hand“.
 umsatzsteuer/<JJJJ-MM>/  Voranmeldung mit den gespeicherten Kennzahlen (anmeldung.json),
                          jede Prüfung und Übermittlung (übermittlungen.csv) mit
                          ERiC-Protokoll (PDF) und gesendetem bzw. empfangenem XML;
                          bei einer Abgabe außerhalb von Haben der Vermerk mit dem
                          Übermittlungsprotokoll aus Mein ELSTER (PDF).
+steuer/gewerbesteuer.csv Werteblatt der gewerblichen GbR, nach Übermittlung oder Vermerk
+                         in der abgegebenen Fassung.
+steuer/gewerbesteuer/    Nach erfolgreicher Übermittlung aus Haben: Erklärung (XML),
+                         Nachweis mit Transferticket (JSON) und, soweit vorhanden,
+                         Antwort (XML) und Übermittlungsprotokoll (PDF).
 steuer/feststellung.csv  Bei einer GbR mit gespeichertem Verteilungsschlüssel: Gewinnanteile,
-                         Einlagen und Entnahmen des Jahres je Gesellschafter, nach dem
+                         Sonderbetrieb, Gesamtanteil, Einlagen und Entnahmen je Gesellschafter, nach dem
                          Vermerk der Anlage EÜR so, wie sie abgegeben wurden.
 stammdaten/              Kontakte (aktueller Stand und alle Versionen), Bankkonten und
                          Firmendaten. Das ELSTER-Zertifikat ist absichtlich nicht enthalten.
@@ -111,21 +139,26 @@ lexoffice/               Nur bei übernommenem Altbestand: Rechnungen und Belege
                          Quelle; in Lexoffice-ID steht bei sevDesk Art und ID, z. B. invoice/123,
                          bei FastBill und MOCO mit Präfix, z. B. fastbill/invoice/123) mit
                          Originaldateien und Dateistand (belege.csv), Einzelzahlungen aus
-                         sevDesk (zahlungen.csv), Bankumsätze aus sevDesk (bankumsaetze.csv,
+                         sevDesk (zahlungen.csv), später nachgetragene Zahlungsstände aus
+                         sevDesk (zahlungsstand.csv), Bankumsätze aus sevDesk (bankumsaetze.csv,
                          ohne Tage, die der Zeitraum eines Kontoauszugs oder Abrufs in
                          Haben für dasselbe Konto abdeckt), was an Dateien fehlte oder nachkam
                          (dateistand.csv), die Zeilen des
                          DATEV-Buchungsstapels (datev-buchungen.csv) und die unveränderten
                          Originalexporte des Jahres (originale/: DATEV, IDEA,
                          ELSTER-Protokolle, Kontoauszüge, Finanzberichte der
-                         App-Stores).
+                         App-Stores, Sonstiges wie die Dateiablage aus sevDesk).
                          Belege aus sevDesk tragen in belege.csv die Tags (Spalte Tags).
 sevdesk/                 Nur bei Umzug aus sevDesk: Angebote, Auftragsbestätigungen und
                          Lieferscheine (auftraege.csv, mit Spalte Tags), Mahnungen,
                          Voranmeldungen, der Verlauf der Objekte im Jahr mit Notizen und
                          Einträgen des Systems (verlauf.csv; eine bearbeitete Notiz mit jeder
-                         Fassung), die Notizen je Kontakt als Text (kontaktnotizen.txt) und
-                         die eigenen Kontaktfelder beim Export (kontaktfelder.csv).
+                         Fassung), die Notizen je Kontakt als Text (kontaktnotizen.txt), die
+                         Zeiten des Jahres (zeiten.csv), die im Jahr aus sevDesk versendeten
+                         E-Mails mit Empfänger, Text und weiteren Anhängen
+                         (emails.csv) und beim Export die Kontaktfelder,
+                         die Haben nur archiviert, samt den eigenen (kontaktfelder.csv)
+                         und die Textvorlagen (textvorlagen.csv).
 protokoll/audit.csv      Änderungsprotokoll des Jahres mit altem und neuem Wert, in der
                          Reihenfolge der Hash-Kette mit Vorgänger-Hash und Hash je Eintrag.
 protokoll/pruefwert.txt  Prüfwert (Kopf der Hash-Kette) beim Erstellen des Archivs und am
@@ -146,6 +179,7 @@ pruefsummen.sha256       SHA-256 jeder Datei in diesem Archiv.
 ORIGINALE
 
 PDF-, XML- und Bilddateien sind byte-genau die gespeicherten Originale, unverändert.
+Ausgenommen ist kasse/kassenbuch.pdf, das beim Erstellen des Archivs entsteht.
 Die SHA-256-Werte in rechnungen.csv und belege.csv wurden beim Festschreiben bzw.
 Hochladen berechnet und müssen zu den Dateien passen.
 

@@ -1,6 +1,8 @@
 import {
   computeUstva,
+  filingPeriodOfMonth,
   frequencyAt,
+  monthOfDate,
   monthsOfPeriod,
   openFilingPeriod,
   parsePeriodKey,
@@ -12,10 +14,12 @@ import {
   type VatFrequency,
   type VatFrequencySetting,
   type VatPeriod,
+  kalenderjahr,
 } from "@haben/core";
-import { and, eq, gte, min, sql } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { withActor } from "../../db/actor.ts";
-import { kleinunternehmerHistory, lastDayOfMonth } from "../stammdaten/index.ts";
+import { beginnDerBuecher } from "../buchhaltung/index.ts";
+import { type Company, kleinunternehmerHistory, lastDayOfMonth, loadCompany } from "../stammdaten/index.ts";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import { computeVatFigures } from "./vat-figures.ts";
 import { VatError } from "./vat.ts";
@@ -26,6 +30,16 @@ import { VatError } from "./vat.ts";
  * Einstellung, zu der eine gesendete nicht mehr passt, lehnt Haben ab.
  */
 
+/**
+ * Der Voranmeldungszeitraum, zu dem ein Tag gehört, nach der Einstellung benannt („Januar 2026“, „1. Quartal 2026“); null,
+ * wenn für den Monat keine Voranmeldung abzugeben ist
+ */
+export async function voranmeldungDesTags(datum: string, q: Db | Tx = db): Promise<string | null> {
+  const monat = monthOfDate(datum);
+  const zeitraum = filingPeriodOfMonth(monat, frequencyAt(await loadFrequencies(q), monat));
+  return zeitraum ? periodLabel(zeitraum) : null;
+}
+
 export async function loadFrequencies(q: Db | Tx = db): Promise<VatFrequencySetting[]> {
   return q
     .select({ year: schema.vatFrequencies.year, fromMonth: schema.vatFrequencies.fromMonth, frequency: schema.vatFrequencies.frequency })
@@ -33,25 +47,36 @@ export async function loadFrequencies(q: Db | Tx = db): Promise<VatFrequencySett
     .orderBy(schema.vatFrequencies.year, schema.vatFrequencies.fromMonth);
 }
 
-/** Erster Buchungsmonat (JJJJ-MM), ab dem Fristen zählen: davor war noch nichts in Haben; ohne Buchung der Monat von `today` (JJJJ-MM-TT) */
+/**
+ * Erster Buchungsmonat (JJJJ-MM): davor war noch nichts in Haben, eine stornierte Eröffnung zählt nicht (#3892); ohne
+ * Buchung der Monat von `today` (JJJJ-MM-TT)
+ */
 export async function ersterBuchungsmonat(today: string, q: Db | Tx = db): Promise<string> {
-  const [first] = await q.select({ date: min(schema.journalEntries.date) }).from(schema.journalEntries);
-  return (first?.date ?? today).slice(0, 7);
-}
-
-/** Erster Buchungsmonat als Zeitraum, für `zeitraumZaehlt` und `zaehlendeZeitraeume` im Kern */
-export async function ersterBuchungszeitraum(today: string, q: Db | Tx = db): Promise<VatPeriod> {
-  return parsePeriodKey(await ersterBuchungsmonat(today, q))!;
+  const { date } = await beginnDerBuecher(q);
+  return (date ?? today).slice(0, 7);
 }
 
 /**
- * Der älteste abgelaufene Zeitraum ohne Abgabe ab dem ersten Buchungsmonat, wie bei den Fristen (#2103); null, wenn alle
- * abgegeben sind. Für /umsatzsteuer und die Liquiditätsvorschau; `today` als JJJJ-MM-TT.
+ * Monat (JJJJ-MM), ab dem Voranmeldungen zählen: die erste aus Haben laut Firmendaten (#3662), sonst der erste Buchungsmonat.
+ * Dieselbe Regel für Fristen, Übersicht, /umsatzsteuer und Überfälliges in der Liquiditätsvorschau (#2103).
+ */
+export function voranmeldungenAb(company: Pick<Company, "ersteVoranmeldung">, buchungsmonat: string): string {
+  return company.ersteVoranmeldung ?? buchungsmonat;
+}
+
+/** `voranmeldungenAb` als Zeitraum, für `zeitraumZaehlt` und `zaehlendeZeitraeume` im Kern */
+export async function ersterVoranmeldungszeitraum(today: string, q: Db | Tx = db): Promise<VatPeriod> {
+  return parsePeriodKey(voranmeldungenAb(await loadCompany(q), await ersterBuchungsmonat(today, q)))!;
+}
+
+/**
+ * Der älteste abgelaufene Zeitraum ohne Abgabe ab `voranmeldungenAb`, wie bei den Fristen (#2103); null, wenn alle
+ * abgegeben sind. Für /umsatzsteuer; `today` als JJJJ-MM-TT.
  */
 export async function aeltesterOffenerZeitraum(today: string): Promise<VatPeriod | null> {
   const [settings, start, abgegeben, kleinunternehmerAm] = await Promise.all([
     loadFrequencies(),
-    ersterBuchungszeitraum(today),
+    ersterVoranmeldungszeitraum(today),
     abgegebeneZeitraeume(),
     kleinunternehmerHistory(),
   ]);
@@ -117,23 +142,22 @@ export interface FrequencyOverview {
   inherited: boolean;
   /** Steuer des Vorjahres aus den Buchungen; null ohne Buchungen im Vorjahr */
   previousYearTax: Cents | null;
+  /** Jahr, in dem die Tätigkeit beginnt; null = unbekannt, ein älterer Betrieb */
+  taetigkeitAb: number | null;
   suggestion: FrequencySuggestion | null;
 }
 
-/** Einstellung und Vorschlag für ein Jahr, für die Seite der Voranmeldung */
-export async function frequencyOverview(year: number, settings?: VatFrequencySetting[]): Promise<FrequencyOverview> {
+/**
+ * Einstellung und Vorschlag für ein Jahr, für die Seite der Voranmeldung. Beginn der Tätigkeit ist das Gründungsdatum der
+ * Firmendaten, Buchungen davor ändern ihn nicht (#3879); sonst die erste Buchung. Beginnen die Bücher mit einer Eröffnung,
+ * ist er unbekannt.
+ */
+export async function frequencyOverview(year: number, foundedOn: string | null, settings?: VatFrequencySetting[]): Promise<FrequencyOverview> {
   const all = settings ?? (await loadFrequencies());
-  const e = schema.journalEntries;
-  const [first] = await db
-    .select({
-      date: min(e.date),
-      // Eine Eröffnungsbuchung übernimmt Bestände eines älteren Betriebs: dann gibt es kein Gründungsjahr in Haben
-      eroeffnung: sql<boolean>`bool_or(${e.sourceType} = 'eroeffnung')`,
-    })
-    .from(e);
-  const firstEntry = first?.date?.slice(0, 7) ?? null;
-  const hasPreviousYear = firstEntry !== null && Number(firstEntry.slice(0, 4)) < year;
-  const firstActivity = first?.eroeffnung ? null : firstEntry;
+  const beginn = await beginnDerBuecher();
+  const firstEntry = beginn.date?.slice(0, 7) ?? null;
+  const hasPreviousYear = firstEntry !== null && kalenderjahr(firstEntry) < year;
+  const firstActivity = foundedOn?.slice(0, 7) ?? (beginn.eroeffnung ? null : firstEntry);
   const previousYearTax = hasPreviousYear ? await yearTax(year - 1) : null;
   return {
     year,
@@ -141,7 +165,8 @@ export async function frequencyOverview(year: number, settings?: VatFrequencySet
     frequency: frequencyAt(all, { year, month: 1 }),
     inherited: !all.some((s) => s.year === year) && all.some((s) => s.year < year),
     previousYearTax,
-    suggestion: suggestFrequency({ year, previousYearTax, firstActivity }),
+    taetigkeitAb: firstActivity === null ? null : kalenderjahr(firstActivity),
+    suggestion: suggestFrequency({ year, previousYearTax, firstActivity, firstEntry }),
   };
 }
 

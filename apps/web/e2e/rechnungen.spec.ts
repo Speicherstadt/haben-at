@@ -1,7 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 import { CUSTOMERS, durchlaufSeite, einrichten, INVOICES, kontaktAnlegen, kundeWaehlen, rechnungFestschreiben } from "./einrichtung.ts";
 
+import { TAX_TREATMENTS } from "@haben/core";
 import { abzugSichern } from "./abzug.ts";
+import { editorAbschnittOeffnen } from "./editor-abschnitte.ts";
+import { hinweisErscheint, hinweisPlatz, leerOhneAbstand } from "./hinweis-ansage.ts";
 import { bezeichnungFeld } from "./positionen.ts";
 import { optionList, pickOption } from "./pick-option.ts";
 import { gehe, warteAufHydrierung } from "./warten.ts";
@@ -137,7 +140,7 @@ test("Freie Intervalle eingeben, in der Vorschau prüfen und nach dem Speichern 
   await bezeichnungFeld(page, 1).fill("Wartung {zeitraum}");
   await page.getByLabel("Einzelpreis netto Position 1 in Euro").fill("450,00");
   const interval = page.getByLabel("Intervall", { exact: true });
-  const preview = page.getByRole("region", { name: "Vorschau" });
+  const preview = page.getByRole("region", { name: "Nächste Rechnung" });
   await interval.click();
   await expect((await optionList(interval)).getByRole("option")).toHaveCount(10);
   await page.keyboard.press("Escape");
@@ -161,6 +164,8 @@ test("Freie Intervalle eingeben, in der Vorschau prüfen und nach dem Speichern 
   await date.fill("2027-05-31");
   await expect(months).not.toHaveAttribute("aria-invalid", "true");
   await expect(preview).toContainText("01.05.2027 – 31.08.2027");
+  await pickOption(page.getByLabel("Leistungszeitraum", { exact: true }), "Folgender Zeitraum");
+  await expect(preview).toContainText("01.06.2027 – 30.09.2027");
   await pickOption(page.getByLabel("Leistungszeitraum", { exact: true }), "Bis zum Rechnungsmonat");
   await expect(preview).toContainText("01.02.2027 – 31.05.2027");
   await pickOption(page.getByLabel("Leistungszeitraum", { exact: true }), "Vergangener Zeitraum");
@@ -223,5 +228,57 @@ test("Solange die Vorlage speichert, lässt sie sich nicht löschen", async () =
   freigeben();
   await expect(page.getByText("Gespeichert.", { exact: true })).toBeVisible();
   await page.unroute(/\/_serverFn\//);
+  expect(pageErrors).toEqual([]);
+});
+
+test("Hinweis nach einer Auswahl steht in einer Live-Region, die leer und ohne Abstand schon da war (#3156)", async () => {
+  // Rechnung: „Regulär“ nennt die Steuersätze (#3407), Reverse Charge die Bedingungen. Der Platz ist also nie leer, der
+  // Hinweis wechselt im selben Knoten.
+  await _go("/rechnungen/neu");
+  await kundeWaehlen(page);
+  await editorAbschnittOeffnen(page, "Steuer und Währung");
+  const steuer = page.getByLabel("Umsatzsteuer", { exact: true });
+  await hinweisErscheint(
+    hinweisPlatz(steuer),
+    () => pickOption(steuer, TAX_TREATMENTS.reverse_charge.label),
+    /^Nur für Dienstleistungen und Nutzungsrechte/,
+    [steuer],
+    /^19 % oder 7 % nach § 12 Abs\. 1 und 2 UStG\./,
+  );
+  // Der Hinweis zur Lastschrift steht im Rechnungseditor unter Zahlungsart und Mandat, als eigener Absatz außerhalb von Field
+  await editorAbschnittOeffnen(page, "Zahlung");
+  const zahlungsartRechnung = page.getByLabel("Zahlungsart", { exact: true });
+  const lastschrift = page.locator("#invoice-payment-hint");
+  await leerOhneAbstand(lastschrift);
+  await hinweisErscheint(
+    lastschrift,
+    () => pickOption(zahlungsartRechnung, "SEPA-Lastschrift"),
+    /Für diesen Kunden gibt es kein gültiges Mandat|Die Rechnung kündigt den Einzug am Fälligkeitstag an/,
+    [zahlungsartRechnung],
+  );
+
+  // Vorlage: Mit der SEPA-Lastschrift erscheint an der Zahlungsart, was ohne gültiges Mandat geschieht
+  await _go("/rechnungen/wiederkehrend/neu");
+  await editorAbschnittOeffnen(page, "Zahlung");
+  const zahlungsart = page.getByLabel("Zahlungsart", { exact: true });
+  await leerOhneAbstand(hinweisPlatz(zahlungsart));
+  await hinweisErscheint(hinweisPlatz(zahlungsart), () => pickOption(zahlungsart, "SEPA-Lastschrift"), /^Jede Rechnung nimmt das jüngste Mandat/, [
+    zahlungsart,
+  ]);
+  // „Festschreiben und per E-Mail senden“ nennt, woher die E-Mail kommt
+  await editorAbschnittOeffnen(page, "Am Termin");
+  const neueRechnung = page.getByLabel("Neue Rechnung", { exact: true });
+  await leerOhneAbstand(hinweisPlatz(neueRechnung));
+  await hinweisErscheint(hinweisPlatz(neueRechnung), () => pickOption(neueRechnung, "Festschreiben und per E-Mail senden"), /^Die E-Mail nimmt die Vorlage/, [
+    neueRechnung,
+  ]);
+
+  // Firmendaten: Mit Buchungen bleibt nur der Wechsel zum e.K.; was dann gilt, steht unter der Zeile, außerhalb von Field
+  await _go("/einstellungen");
+  const rechtsform = page.getByRole("form", { name: "Firmendaten" }).getByLabel("Rechtsform");
+  await expect(rechtsform).toHaveValue("einzelunternehmen");
+  const ek = page.locator("#rechtsform-ek-hint");
+  await leerOhneAbstand(ek);
+  await hinweisErscheint(ek, () => rechtsform.selectOption("ek").then(() => undefined), /^Privatkonten bleiben auch bei Bilanzierung erhalten/, [rechtsform]);
   expect(pageErrors).toEqual([]);
 });

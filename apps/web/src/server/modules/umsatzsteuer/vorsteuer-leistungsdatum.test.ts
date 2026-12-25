@@ -1,6 +1,7 @@
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+import { mitKontierung } from "../belege/test-kontierung.ts";
 
 /*
  * Vorsteuer bei Eingangsbelegen nach Leistungsdatum (#693), Kz 66 aus den Nebenbüchern: Abziehbar ist die Vorsteuer in
@@ -56,26 +57,33 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer nach Leistungsdatum: Nebenbücher (
     bis?: string | null;
     privateShare?: number;
     payment?: "bank" | "kasse" | "privat";
+    /** „Bezahlt am“ bei privat bezahlt (#3625) */
+    paidAt?: string;
     erstattetBezahltes?: boolean;
   }) {
     lauf++;
     const bytes = new Uint8Array([...JPEG, lauf % 251, Math.floor(lauf / 251)]);
     const { id } = await documents.uploadDocument(actor, { bytes, filename: `beleg-${lauf}.jpg` });
-    await documents.updateDocument(actor, id, {
-      supplierName: "Stadtwerke Beispiel GmbH",
-      supplierUstId: "",
-      invoiceNumber: `B-${lauf}`,
-      documentDate: input.datum,
-      dueDate: null,
-      serviceFrom: input.von ?? null,
-      serviceTo: input.bis ?? null,
-      category: "edv",
-      payment: input.payment ?? "bank",
-      note: "",
-      privateShare: input.privateShare ?? 0,
-      amounts: input.amounts,
-      ...(input.erstattetBezahltes === undefined ? {} : { erstattetBezahltes: input.erstattetBezahltes }),
-    });
+    await documents.updateDocument(
+      actor,
+      id,
+      mitKontierung({
+        supplierName: "Stadtwerke Beispiel GmbH",
+        supplierUstId: "",
+        invoiceNumber: `B-${lauf}`,
+        documentDate: input.datum,
+        dueDate: null,
+        serviceFrom: input.von ?? null,
+        serviceTo: input.bis ?? null,
+        category: "edv",
+        payment: input.payment ?? "bank",
+        paidAt: input.paidAt ?? null,
+        note: "",
+        privateShare: input.privateShare ?? 0,
+        amounts: input.amounts,
+        ...(input.erstattetBezahltes === undefined ? {} : { erstattetBezahltes: input.erstattetBezahltes }),
+      }),
+    );
     await documents.bookDocument(actor, id);
     return id;
   }
@@ -120,6 +128,39 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer nach Leistungsdatum: Nebenbücher (
     expect((await monat(11)).kz66).toBe(616);
     expect((await monat(11)).zeilen).toEqual([{ date: "2026-11-25", tax: 616, base: 3_240 }]);
     expect((await monat(12)).kz66).toBe(0);
+    expect((await monat(1, 2027)).kz66).toBe(0);
+  });
+
+  it("privat bezahlt mit „Bezahlt am“ vor der Ausführung: Vorsteuer im Monat der Zahlung, nicht im Belegmonat (#3625)", async () => {
+    await firma();
+    const id = await beleg({
+      datum: "2026-11-20",
+      von: "2026-12-01",
+      bis: "2026-12-31",
+      payment: "privat",
+      paidAt: "2026-12-05",
+      amounts: [{ taxRate: 1900, net: 3_240, tax: 616 }],
+    });
+    expect(id).toBeTruthy();
+    expect((await monat(11)).kz66).toBe(0);
+    expect((await monat(12)).kz66).toBe(616);
+    expect((await monat(12)).zeilen).toEqual([{ date: "2026-12-05", tax: 616, base: 3_240 }]);
+  });
+
+  it("privat bezahlt mit „Bezahlt am“ vor Beginn der Leistung: Vorsteuer im Monat der Zahlung, nicht im Monat der Ausführung (#3625)", async () => {
+    await firma();
+    const id = await beleg({
+      datum: "2026-11-20",
+      von: "2027-01-01",
+      bis: "2027-01-31",
+      payment: "privat",
+      paidAt: "2026-12-05",
+      amounts: [{ taxRate: 1900, net: 3_240, tax: 616 }],
+    });
+    expect(id).toBeTruthy();
+    expect((await monat(11)).kz66).toBe(0);
+    expect((await monat(12)).kz66).toBe(616);
+    expect((await monat(12)).zeilen).toEqual([{ date: "2026-12-05", tax: 616, base: 3_240 }]);
     expect((await monat(1, 2027)).kz66).toBe(0);
   });
 

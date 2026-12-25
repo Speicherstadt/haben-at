@@ -3,6 +3,8 @@ import type { ElsterClient } from "@haben/elster";
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+import { beimSendenBeendet } from "../elster/test-abbruch.ts";
+import { klaeren } from "../finanzamt/test-klaeren.ts";
 
 /** Dauerfristverlängerung und Sondervorauszahlung (§ 46–48 UStDV) */
 describe.skipIf(!testDatabaseUrl)("Dauerfristverlängerung (Postgres)", () => {
@@ -10,7 +12,7 @@ describe.skipIf(!testDatabaseUrl)("Dauerfristverlängerung (Postgres)", () => {
   let vat: typeof import("./vat.ts");
   let zeitraum: typeof import("./zeitraum.ts");
   let fristen: typeof import("../finanzamt/fristen.ts");
-  let annual: typeof import("../jahreserklaerung/annual.ts");
+  let ustErklaerung: typeof import("../jahreserklaerung/ust-erklaerung.ts");
   let reports: typeof import("../auswertungen/reports.ts");
   let bank: typeof import("../bank/index.ts");
   let crypto: typeof import("../../crypto.ts");
@@ -23,7 +25,7 @@ describe.skipIf(!testDatabaseUrl)("Dauerfristverlängerung (Postgres)", () => {
     vat = await import("./vat.ts");
     zeitraum = await import("./zeitraum.ts");
     fristen = await import("../finanzamt/fristen.ts");
-    annual = await import("../jahreserklaerung/annual.ts");
+    ustErklaerung = await import("../jahreserklaerung/ust-erklaerung.ts");
     reports = await import("../auswertungen/reports.ts");
     bank = await import("../bank/index.ts");
     crypto = await import("../../crypto.ts");
@@ -64,31 +66,6 @@ describe.skipIf(!testDatabaseUrl)("Dauerfristverlängerung (Postgres)", () => {
       await tx`update journal_entries set locked_at = now() where id = ${e!.id}`;
     });
   }
-
-  /** Gesendete Voranmeldung, wie sie nach einer Echtübermittlung in der Datenbank steht */
-  async function sentReturn(year: number, month: number, kz83: number, kz39 = 0) {
-    await sql`insert into vat_returns (year, month, kz83, kz39, status, source, sent_at, locked_at)
-      values (${year}, ${month}, ${kz83}, ${kz39}, 'sent', 'manuell', now(), now())`;
-  }
-
-  it("Vorschlag: ein Elftel der Vorauszahlungen des Vorjahres zuzüglich der angerechneten Sondervorauszahlung", async () => {
-    await startAt("2024-03-01");
-    for (let month = 1; month <= 11; month++) await sentReturn(2025, month, 350_000);
-    // Dezember: 4.000 € abzüglich 500 € Sondervorauszahlung; berichtigt zählt die neueste
-    await sentReturn(2025, 12, 100_000, 500_000);
-    await sentReturn(2025, 12, 350_000, 50_000);
-    const vorschlag = await dauerfrist.sondervorauszahlungVorschlag(2026);
-    // 11 × 3.500 + 3.500 + 500 = 42.500 € / 11 = 3.863,63 € → 3.863 €
-    expect(vorschlag).toMatchObject({ vorauszahlungen: 4_200_000, angerechnet: 50_000, months: 12, periods: 12, betrag: 386_300 });
-  });
-
-  it("Vorschlag hochgerechnet, wenn die Tätigkeit im Vorjahr begann (§ 47 Abs. 2 UStDV)", async () => {
-    await startAt("2025-09-15");
-    for (const month of [9, 10, 11, 12]) await sentReturn(2025, month, 275_000);
-    // 11.000 € in vier angefangenen Monaten → 33.000 € → 3.000 €
-    expect(await dauerfrist.sondervorauszahlungVorschlag(2025 + 1)).toMatchObject({ months: 4, betrag: 300_000 });
-    expect(await dauerfrist.sondervorauszahlungVorschlag(2025)).toBeNull();
-  });
 
   it("monatlich: Sondervorauszahlung senden, Frist einen Monat später, Kz 39 im Dezember, Vorauszahlungssoll", async () => {
     await startAt("2025-01-02");
@@ -153,8 +130,22 @@ describe.skipIf(!testDatabaseUrl)("Dauerfristverlängerung (Postgres)", () => {
 
     // Vorauszahlungssoll der Jahreserklärung: gesendete Kz 83 plus Sondervorauszahlung
     await sql`update vat_returns set status = 'sent', sent_at = now(), locked_at = now() where id = ${december.id}`;
-    expect((await annual.ustYear(2026)).figures.vorauszahlungen).toBe(-400_000 + 400_000);
+    expect((await ustErklaerung.ustYear(2026)).figures.vorauszahlungen).toBe(-400_000 + 400_000);
   }, 30_000);
+
+  it("eine geklärte Übermittlung trägt die Verlängerung mit der gesendeten Sondervorauszahlung ein (#2941)", async () => {
+    await startAt("2025-01-02");
+    const antrag = { kind: "send" as const, year: 2026, sondervorauszahlung: 400_000, berichtigt: false, pin: "1", herstellerId: "12345" };
+    const { id } = await beimSendenBeendet(sql, (client) => dauerfrist.submitDauerfrist(actor, client, antrag));
+    await expect(dauerfrist.submitDauerfrist(actor, liveClient(), { ...antrag, sondervorauszahlung: 410_000 })).rejects.toThrow(
+      /\(Dauerfristverlängerung 2026 mit Sondervorauszahlung\) angekommen ist, ist unklar/,
+    );
+    await expect(dauerfrist.saveDauerfrist(actor, { year: 2026, active: true, sondervorauszahlung: null })).rejects.toThrow("ist unklar");
+    expect(await dauerfrist.loadDauerfrist()).toEqual([]);
+    expect(await klaeren(id, "angekommen")).toBeNull();
+    expect(await dauerfrist.loadDauerfrist()).toEqual([{ year: 2026, active: true, sondervorauszahlung: 400_000 }]);
+    await expect(dauerfrist.submitDauerfrist(actor, liveClient(), antrag)).rejects.toThrow("Für 2026 ist schon übermittelt.");
+  });
 
   it("vierteljährlich: Antrag ohne Sondervorauszahlung, gilt auch in den Folgejahren", async () => {
     await startAt("2025-01-02");

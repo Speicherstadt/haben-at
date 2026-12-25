@@ -3,6 +3,7 @@ import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 import { kleinunternehmerStand } from "./test-umsatz-stand.ts";
+import { mitKontierung } from "../belege/test-kontierung.ts";
 
 /*
  * Umsatzsteuer-Vorauszahlung für Dezember bzw. das vierte Quartal in den zehn Tagen nach dem Jahreswechsel 2026/2027 (#583).
@@ -135,19 +136,23 @@ describe.skipIf(!testDatabaseUrl)("Jahreswechsel 2026/2027: Umsatzsteuer-Vorausz
   async function belegImMonat(date: string, payDate: string) {
     seq++;
     const { id } = await documents.uploadDocument(actor, { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, seq % 256, 31, 7]), filename: `b${seq}.jpg` });
-    await documents.updateDocument(actor, id, {
-      supplierName: "Lieferant",
-      supplierUstId: "",
-      invoiceNumber: `R${seq}`,
-      documentDate: date,
-      dueDate: null,
-      category: "edv",
-      payment: "bank",
-      note: "",
-      amounts: [{ taxRate: 1900, net: 10_000, tax: 1_900 }],
-      privateShare: 0,
-      reverseCharge: null,
-    });
+    await documents.updateDocument(
+      actor,
+      id,
+      mitKontierung({
+        supplierName: "Lieferant",
+        supplierUstId: "",
+        invoiceNumber: `R${seq}`,
+        documentDate: date,
+        dueDate: null,
+        category: "edv",
+        payment: "bank",
+        note: "",
+        amounts: [{ taxRate: 1900, net: 10_000, tax: 1_900 }],
+        privateShare: 0,
+        reverseCharge: null,
+      }),
+    );
     await documents.bookDocument(actor, id);
     const tx = await umsatzVom(payDate, "-119,00");
     await bank.allocate(actor, { kind: "document", documentId: id, transactionId: tx.id, amount: tx.amount } as never);
@@ -294,8 +299,9 @@ describe.skipIf(!testDatabaseUrl)("Jahreswechsel 2026/2027: Umsatzsteuer-Vorausz
         await umsatzImMonat("2026-12-01", "15.12.26");
         const dez = await gesendet(DEZ, "2027-01-05");
         await zahlung(dez.id, "08.01.27", "-190,00");
+        const { annualXml } = await import("../jahreserklaerung/erklaerung-xml.ts");
         // Übermittelt mit dieser Regel (Kennzeichen in den gespeicherten Werten, wie annualXml sie schreibt): sie enthält die Zahlung
-        const daten = (await annual.annualXml("euer", 2026, { company: await loadCompany(), data: await annual.euerYear(2026) }, true, "00000")).daten;
+        const daten = (await annualXml("euer", 2026, { company: await loadCompany(), data: await annual.euerYear(2026) }, true, "00000")).daten;
         expect(daten[ZEHN_TAGE_REGEL]).toEqual({ herein: [expect.any(String)], hinaus: [] });
         await sql`insert into annual_submissions (form, year, kind, ok, code, message, figures, request_xml, response_xml, server_response_xml)
           values ('euer', 2026, 'send', true, 0, 'ok', ${JSON.stringify(daten)}::jsonb, '<x/>', '<x/>', '<x/>')`;

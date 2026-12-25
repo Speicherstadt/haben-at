@@ -3,6 +3,7 @@ import {
   correctionCalculation,
   DEFAULT_OPTIONS,
   discountSchema,
+  INVOICE_DOCUMENT_TYPES,
   ITEM_NUMBER_MAX,
   type LayoutDocumentType,
   LINE_DESCRIPTION_MAX,
@@ -19,6 +20,7 @@ import {
   inCents,
   inMillis,
 } from "@haben/core";
+import { land } from "../../../lib/land.ts";
 import {
   asDraft,
   type Buyer,
@@ -46,6 +48,7 @@ import {
   fontsForRender,
   dataForVersion,
   ansprechpartnerSnapshot,
+  backgroundPreview,
   contactPersonProblem,
   deliveryAddressSchema,
   getContact,
@@ -60,8 +63,10 @@ import { buyerFrom, draftSeller, lineLayoutOf } from "./invoice-document.ts";
 import { directDebitFor } from "./lastschrift.ts";
 import { documentDeliveryAddress } from "./delivery-address.ts";
 import { documentReferences, referenceColumns, referenceFieldsSchema } from "./order-references.ts";
-import { quoteCalculation } from "./quotes.ts";
+import { quoteCalculation } from "./quote-calculation.ts";
+import { factoringSchema } from "./factoring.ts";
 import { outgoingTaxColumns, outgoingTaxDetailsSchema } from "./tax-details.ts";
+import { belegSaetze } from "./beleg-markenprofil.ts";
 import { angebotMitPlatzhaltern, rechnungMitPlatzhaltern } from "./beleg-platzhalter.ts";
 
 /*
@@ -90,6 +95,9 @@ export const documentPreviewSchema = z.object({
   contactPersonId: z.uuid().nullable().default(null),
   /** Gewähltes Zahlungskonto (#1887); null = Standard aus den Firmendaten */
   bankverbindungId: z.uuid().nullable().default(null),
+  /** Gewähltes Markenprofil (#245); null = Standardprofil */
+  letterheadProfileId: z.uuid().nullable().default(null),
+  factoring: factoringSchema.nullable().catch(null).optional(),
   ...referenceFieldsSchema,
   // Unfertige Lieferanschrift beim Tippen: Die Vorschau zeigt sie erst, wenn sie vollständig ist
   deliveryAddress: deliveryAddressSchema.nullable().catch(null).default(null),
@@ -110,6 +118,7 @@ export const documentPreviewSchema = z.object({
         arbeitskosten: z.boolean().default(false),
         /** Überschrift, Zwischensumme und ausgeblendeter Preis auf dem Blatt (#2084) */
         heading: z.string().max(LINE_DESCRIPTION_MAX).default(""),
+        textAfter: z.string().max(LINE_DETAIL_MAX).default(""),
         subtotalAfter: z.boolean().default(false),
         hidePrice: z.boolean().default(false),
         /** Abzug einer Abschlagsrechnung: zählt nicht zur Grundlage des Gesamtrabatts (discountBasis) */
@@ -130,7 +139,7 @@ export const documentPreviewSchema = z.object({
   priceMode: z.enum(["netto", "brutto"]),
   language: z.enum(["de", "en"]),
   variant: z.enum(["abschlag", "schluss"]).nullable(),
-  corrects: z.object({ number: z.string().nullable(), issueDate: z.string() }).nullable(),
+  corrects: z.object({ number: z.string().nullable(), issueDate: z.string(), documentType: z.enum(INVOICE_DOCUMENT_TYPES).nullable().optional() }).nullable(),
   /** Korrektur: Gesamtstand je Satz von Rechnung und festgeschriebenen Korrekturen, wie im Editor (#2079) */
   correctionBasis: z
     .array(z.object({ rate: inBasisPoints(z.number().int()), base: inCents(z.number().int()), tax: inCents(z.number().int()) }))
@@ -166,14 +175,16 @@ export function withDesign(letterhead: Letterhead, design: Input["design"]): Let
   return { ...letterhead, ...(accent ? { accent } : {}), options: { ...DEFAULT_OPTIONS, ...letterhead.options, ...eigeneFarbe, ...options } };
 }
 
-async function previewBuyer(contactId: string | null, contactPersonId: string | null): Promise<Buyer> {
-  const found = contactId ? await getContact(contactId) : null;
+async function previewBuyer(contactId: string | null, contactPersonId: string | null, nurKunden: boolean): Promise<Buyer> {
+  const stored = contactId ? await getContact(contactId) : null;
+  // „vertrieb“ (#607) sieht von den Kontakten nur Kunden
+  const found = nurKunden && !stored?.contact.isCustomer ? null : stored;
   // Die Vorschau zeigt „z. Hd.“ wie das spätere PDF: nur eine Person dieses Kunden, sonst keine Zeile
   const person =
     found && (await contactPersonProblem(db, found.contact.id, contactPersonId, contactPersonId)) === null
       ? await ansprechpartnerSnapshot(db, contactPersonId)
       : undefined;
-  return found ? buyerFrom(found.contact, person) : { name: "[Kunde wählen]", strasse: "", plz: "", ort: "", land: "DE" };
+  return found ? buyerFrom(found.contact, person) : { name: "[Kunde wählen]", strasse: "", plz: "", ort: "", land: land.inland };
 }
 
 function invoiceDocument(
@@ -205,6 +216,7 @@ function invoiceDocument(
     currency: input.currency,
     seller,
     buyer,
+    ...(input.kind === "rechnung" && !input.sepaMandateId && !input.paidPayment && input.factoring ? { factoring: input.factoring } : {}),
     lines: input.lines.map((line, index) => ({
       position: index + 1,
       description: line.description,
@@ -222,7 +234,7 @@ function invoiceDocument(
     })),
     totals,
     ...(input.discount ? { discount: input.discount } : {}),
-    ...(input.corrects ? { corrects: { number: input.corrects.number ?? "–", issueDate: input.corrects.issueDate } } : {}),
+    ...(input.corrects ? { corrects: { ...input.corrects, number: input.corrects.number ?? "–" } } : {}),
     ...(input.intro ? { intro: input.intro } : {}),
     ...(input.note ? { note: input.note } : {}),
     ...(input.propertyRetention ? { propertyRetention: true } : {}),
@@ -288,8 +300,12 @@ function quoteDocument(input: Input, seller: Seller, buyer: Buyer, letterhead: L
 }
 
 /** Das Blatt als SVG samt Text für Screenreader; statt des GiroCodes ein Platzhalter, damit niemand eine Vorschau bezahlt */
-export async function documentPreview(input: Input): Promise<DocumentPreview> {
-  const [company, stored, buyer] = await Promise.all([loadCompany(), loadLetterhead(), previewBuyer(input.contactId, input.contactPersonId)]);
+export async function documentPreview(input: Input, { vertrieb = false } = {}): Promise<DocumentPreview> {
+  const [company, stored, buyer] = await Promise.all([
+    loadCompany(),
+    loadLetterhead(db, input.letterheadProfileId),
+    previewBuyer(input.contactId, input.contactPersonId, vertrieb),
+  ]);
   const letterhead = withDesign(stored, input.design);
   const directDebit = input.dueDate
     ? await directDebitFor(
@@ -304,19 +320,22 @@ export async function documentPreview(input: Input): Promise<DocumentPreview> {
         },
         company,
         db,
+        { ibanGekuerzt: vertrieb },
       )
     : undefined;
   const seller = await draftSeller(db, company, {
     bankverbindungId: input.bankverbindungId,
     paymentMethod: input.sepaMandateId ? "lastschrift" : "ueberweisung",
+    letterheadProfileId: input.letterheadProfileId,
   });
   // Abgezogene Abschlagsrechnungen wie im Entwurfs-PDF, mit ihrem Anteil nach § 35a EStG (#1667); nur IDs, die es geben kann
   const deducted = input.kind === "rechnung" ? await deductedRefs(input.lines.filter((line) => z.uuid().safeParse(line.deductionOf).success)) : [];
+  const saetze = await belegSaetze(db, company, { seller });
   const t = texts(input.language, input.currency);
   const data =
     input.kind === "angebot"
-      ? quotePdfData(angebotMitPlatzhaltern(quoteDocument(input, seller, buyer, letterhead), company))
-      : pdfData(rechnungMitPlatzhaltern(invoiceDocument(input, seller, buyer, letterhead, directDebit, deducted), company));
+      ? quotePdfData(angebotMitPlatzhaltern(quoteDocument(input, seller, buyer, letterhead), saetze))
+      : pdfData(rechnungMitPlatzhaltern(invoiceDocument(input, seller, buyer, letterhead, directDebit, deducted), saetze));
   const { draft: _noMark, ...sheet } = asDraft(data, t);
   return renderPreview(
     input.kind === "angebot" ? "angebot" : "rechnung",
@@ -341,10 +360,11 @@ export async function renderPreview(
   /** Ungespeicherte Optionen der eingebauten Layouts aus dem Panel */
   layoutOptions?: Record<string, Record<string, string>>,
 ): Promise<DocumentPreview> {
-  const layout = await customLayoutFor(type);
+  const previewLetterhead = letterhead.backgroundPdf ? { ...letterhead, background: await backgroundPreview(letterhead.profil) } : letterhead;
+  const layout = await customLayoutFor(type, letterhead.profil);
   const job = layout
-    ? await customLayoutJob(layout, dataForVersion(layout.schemaVersion, templateInputs(sheet, letterhead)), letterhead, await fontsForRender())
-    : renderJob(template === "mahnung.typ" ? "mahnung" : "beleg", sheet, await mitEingebautemLayout(type, letterhead, layoutOptions));
+    ? await customLayoutJob(layout, dataForVersion(layout.schemaVersion, templateInputs(sheet, previewLetterhead)), previewLetterhead, await fontsForRender())
+    : renderJob(template === "mahnung.typ" ? "mahnung" : "beleg", sheet, await mitEingebautemLayout(type, previewLetterhead, layoutOptions));
   try {
     const renderer = layout ? await rendererFor(layout) : layoutRenderer;
     const sheet = await renderer.render(job);

@@ -1,13 +1,14 @@
 // Die Vorlagen für einzelne Plattformen (#414) beschreiben denselben Stack wie deploy/compose.yml. Kommt dort eine
 // Umgebungsvariable der App oder des Backups hinzu oder fällt weg, muss jede Vorlage sie übernehmen oder hier bewusst
 // auslassen.
+import { type ComposeVolume, volumeZiele } from "./volume-ziele.ts";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
-type ComposeService = { image?: string; environment?: Record<string, unknown> | string[]; volumes?: string[]; entrypoint?: string[] };
+type ComposeService = { image?: string; environment?: Record<string, unknown> | string[]; volumes?: ComposeVolume[]; entrypoint?: string[] };
 type Compose = { services: Record<string, ComposeService> };
 /** Was die Tests von einem Container brauchen, gleich ob aus Compose oder einer Unraid-Vorlage */
 type Dienst = { image: string; variablen: string[]; ziele: string[]; entrypoint: string };
@@ -21,7 +22,7 @@ const namen = (environment: ComposeService["environment"]) =>
 const ausCompose = (service: ComposeService): Dienst => ({
   image: service.image ?? "",
   variablen: namen(service.environment),
-  ziele: (service.volumes ?? []).map((v) => v.split(":")[1]!),
+  ziele: volumeZiele(service.volumes),
   entrypoint: (service.entrypoint ?? []).join("\n"),
 });
 const compose = (path: string) => {
@@ -51,6 +52,12 @@ const unraid = () => ({
 
 const haupt = compose("deploy/compose.yml");
 
+test("reicht FILE_CHECK_TIME aus der .env an die App weiter und lässt die Uhrzeit ohne Angabe offen (#2834)", () => {
+  const { services } = Bun.YAML.parse(text("deploy/compose.yml")) as Compose;
+  expect(services.app?.environment).toMatchObject({ FILE_CHECK_TIME: `\${FILE_CHECK_TIME:-}` });
+  expect(text("deploy/compose.env.example").split("\n")).toContain("FILE_CHECK_TIME=");
+});
+
 // SSO in einer Compose-Datei nachzutragen, die man im Feld einer Oberfläche bearbeitet, ist fehleranfällig; in den
 // Unraid-Vorlagen stehen dafür eigene Felder
 const sso = [
@@ -63,12 +70,27 @@ const sso = [
   "OIDC_GROUPS_CLAIM",
   "OIDC_GROUP_INHABER",
   "OIDC_GROUP_STEUERBERATUNG",
+  "OIDC_GROUP_VERTRIEB",
   // Das Firmenportal (#504) gibt es nur mit SSO
   "HABEN_FIRMENPORTAL_URL",
 ];
 // Betreiber-Angaben (#949) gibt es für Instanzen, die jemand für andere betreibt: auf Compose und Coolify, nicht auf dem
 // eigenen NAS (Synology, TrueNAS) oder Unraid; wer sie dort braucht, ergänzt sie nach docs/installation-konfiguration.md
-const betreiber = ["HABEN_BETREIBER_NAME", "HABEN_BETREIBER_SUPPORT_URL", "HABEN_BETREIBER_IMPRESSUM_URL", "HABEN_BETREIBER_DATENSCHUTZ_URL"];
+const betreiber = [
+  "HABEN_READONLY",
+  "HABEN_READONLY_HINWEIS",
+  "HABEN_BETREIBER_DIR",
+  "HABEN_BETREIBER_NAME",
+  "HABEN_BETREIBER_SUPPORT_URL",
+  "HABEN_BETREIBER_IMPRESSUM_URL",
+  "HABEN_BETREIBER_DATENSCHUTZ_URL",
+  "HABEN_SYSTEM_MAIL_FROM",
+  "HABEN_SYSTEM_SMTP_URL",
+  "HABEN_SYSTEM_SMTP_URL_FILE",
+];
+// Der feste Einrichtungscode (#3207) kommt auf Compose und Coolify über die .env; auf den NAS-Vorlagen und Unraid gilt
+// weiter der Code aus dem Log, wer einen festen braucht, ergänzt ihn nach docs/installation-konfiguration.md
+const einrichtungscode = ["HABEN_SETUP_CODE"];
 // ERiC von Hand oder emuliert braucht eine Shell, der Kontoabruf eine eingehängte Schlüsseldatei, der Rest wird selten
 // gebraucht; wer das braucht, ergänzt es nach docs/installation-konfiguration.md
 const ohneShell = [
@@ -86,6 +108,27 @@ const ohneShell = [
   "ENABLE_BANKING_APP_ID",
   "ENABLE_BANKING_KEY_FILE",
 ];
+// Belegdateien verschlüsseln (#3434): Das Umstellen des Bestands (haben dateien-umstellen bei angehaltener App) ist für
+// Compose und die Quadlets beschrieben, nicht für die Oberflächen der Plattformen. Bis dahin fehlt der Schlüssel dort bei
+// App und Backup; wer ihn setzt, braucht ihn bei beiden
+const belegschluessel = ["STORAGE_ENCRYPTION_KEY"];
+// Auf dem NAS und unter Unraid wird der Zugang am Postfach in Haben eingerichtet. Coolify erhält die Passwörter direkt.
+const mailDateien = ["HABEN_MAIL_SMTP_PASSWORD_FILE", "HABEN_MAIL_IMAP_PASSWORD_FILE"];
+const mail = [
+  "HABEN_MAIL_SMTP_HOST",
+  "HABEN_MAIL_SMTP_PORT",
+  "HABEN_MAIL_SMTP_SECURE",
+  "HABEN_MAIL_SMTP_USER",
+  "HABEN_MAIL_SMTP_PASSWORD",
+  "HABEN_MAIL_FROM",
+  "HABEN_MAIL_IMAP_HOST",
+  "HABEN_MAIL_IMAP_PORT",
+  "HABEN_MAIL_IMAP_SECURE",
+  "HABEN_MAIL_IMAP_USER",
+  "HABEN_MAIL_IMAP_PASSWORD",
+  "HABEN_MAIL_IMAP_FOLDER",
+  ...mailDateien,
+];
 
 const vorlagen = [
   {
@@ -93,7 +136,7 @@ const vorlagen = [
     dienste: compose("deploy/synology/compose.yml"),
     // Setzt der Einstiegspunkt der App aus den erzeugten Schlüsseln
     ausSchluesseln: ["DATABASE_URL", "BETTER_AUTH_SECRET", "HABEN_ENCRYPTION_KEY"],
-    ausgelassen: [...sso, ...betreiber, ...ohneShell],
+    ausgelassen: [...sso, ...betreiber, ...einrichtungscode, ...ohneShell, ...belegschluessel, ...mail],
     // Backup und Restore lesen diese Geheimnisse aus Dateien im Volume schluessel
     backupAlsDatei: { PGPASSWORD: "PGPASSFILE", RESTIC_PASSWORD: "RESTIC_PASSWORD_FILE" } as Record<string, string>,
   },
@@ -102,7 +145,7 @@ const vorlagen = [
     dienste: compose("deploy/truenas/compose.yml"),
     // Wie die Synology-Vorlage
     ausSchluesseln: ["DATABASE_URL", "BETTER_AUTH_SECRET", "HABEN_ENCRYPTION_KEY"],
-    ausgelassen: [...sso, ...betreiber, ...ohneShell],
+    ausgelassen: [...sso, ...betreiber, ...einrichtungscode, ...ohneShell, ...belegschluessel, ...mail],
     backupAlsDatei: { PGPASSWORD: "PGPASSFILE", RESTIC_PASSWORD: "RESTIC_PASSWORD_FILE" } as Record<string, string>,
   },
   {
@@ -110,14 +153,22 @@ const vorlagen = [
     dienste: compose("deploy/coolify/compose.yml"),
     ausSchluesseln: [],
     // Ohne Datei zum Einhängen und ohne x86_64-Laufzeit auf dem Server
-    ausgelassen: ["ERIC_HOME", "ERIC_WORKER_COMMAND", "ENABLE_BANKING_APP_ID", "ENABLE_BANKING_KEY_FILE"],
+    ausgelassen: [
+      "ERIC_HOME",
+      "ERIC_WORKER_COMMAND",
+      "ENABLE_BANKING_APP_ID",
+      "ENABLE_BANKING_KEY_FILE",
+      "HABEN_SYSTEM_SMTP_URL_FILE",
+      ...belegschluessel,
+      ...mailDateien,
+    ],
     backupAlsDatei: {} as Record<string, string>,
   },
   {
     name: "deploy/unraid/*.xml",
     dienste: unraid(),
     ausSchluesseln: [],
-    ausgelassen: [...betreiber, ...ohneShell],
+    ausgelassen: [...betreiber, ...einrichtungscode, ...ohneShell, ...belegschluessel, ...mail],
     backupAlsDatei: {} as Record<string, string>,
   },
 ];
@@ -136,7 +187,9 @@ describe.each(vorlagen)("$name", ({ dienste, ausSchluesseln, ausgelassen, backup
   // Ein zweites System als Repository (docs/installation-backup.md, „Repository auf einem zweiten System“) braucht etwa für S3
   // AWS_ACCESS_KEY_ID und AWS_SECRET_ACCESS_KEY; fehlen sie in der Vorlage, schlägt das Backup dorthin fehl
   test("übernimmt jede Umgebungsvariable des Backups aus deploy/compose.yml", () => {
-    const fehlend = haupt.backup.variablen.filter((name) => !dienste.backup.variablen.includes(backupAlsDatei[name] ?? name));
+    const fehlend = haupt.backup.variablen
+      .filter((name) => !belegschluessel.includes(name))
+      .filter((name) => !dienste.backup.variablen.includes(backupAlsDatei[name] ?? name));
     expect(fehlend).toEqual([]);
   });
 

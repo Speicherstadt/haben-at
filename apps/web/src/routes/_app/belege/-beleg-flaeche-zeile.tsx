@@ -8,7 +8,7 @@ import type { ActionMenuItem } from "../../../components/MoreActionsMenu.tsx";
 import { ArbeitszimmerHinweis, arbeitszimmerStattMiete, privatErlaubt } from "./-beleg-davon-privat.tsx";
 import { flaecheAendern, LEERE_FLAECHE, type FlaecheText } from "./-beleg-flaeche.ts";
 import { nextPositionKey, type PositionState } from "./-beleg-positionen.ts";
-import { anteilFehler, anteilVon, entnahme, neuerAnteil, positionVon } from "./-beleg-privatanteil.ts";
+import { anteilFehler, anteilVon, entnahmeVon, neuerAnteil, positionVon } from "./-beleg-privatanteil.ts";
 import type { Detail } from "./-beleg-vorschau.tsx";
 import type { DocumentFormState } from "./-beleg-zustand.ts";
 
@@ -47,8 +47,9 @@ export function flaechePunkt(f: DocumentFormState, data: Detail, p: PositionStat
   };
 }
 
-export function FlaecheZeile({ f, p, nummer, entfernen }: { f: DocumentFormState; p: PositionState; nummer: number; entfernen: () => void }) {
-  const { readOnly, error, updatePosition, positionen } = f;
+export function FlaecheZeile({ f, p: zeile, nummer, entfernen }: { f: DocumentFormState; p: PositionState; nummer: number; entfernen: () => void }) {
+  const { readOnly, error, updatePosition, geltendePositionen: positionen } = f;
+  const p = positionen.find((x) => x.key === zeile.key) ?? zeile;
   // Wie beim Prozentsatz meldet die Zeile einen Fehler erst nach dem Verlassen, nicht beim ersten Tastendruck
   const [verlassen, setVerlassen] = useState(false);
   const basis = f.reverseCharge ? "netto" : f.basis;
@@ -61,7 +62,8 @@ export function FlaecheZeile({ f, p, nummer, entfernen }: { f: DocumentFormState
   const ausgefuellt = flaeche.business.trim() !== "" && flaeche.total.trim() !== "";
   const fehlerBeimVerlassen = ausgefuellt && position.net !== null ? anteilFehler(position, p, basis) : null;
   const fehler = error(id) ?? (verlassen ? fehlerBeimVerlassen : null);
-  const privat = fehler ? null : entnahme(position, p, basis);
+  // Wie gespeichert: die Entnahmen eines Satzes mit gleichem Anteil sind eine Rundungsgruppe (#3035)
+  const privat = fehler ? null : entnahmeVon(positionen, p, basis);
   const brutto = basis === "brutto";
   const entnahmeBetrag = privat && (brutto ? privat.net + privat.tax : privat.net);
   const aendern = (teil: Partial<FlaecheText>) => updatePosition(p.key, flaecheAendern({ ...flaeche, ...teil }));
@@ -88,7 +90,7 @@ export function FlaecheZeile({ f, p, nummer, entfernen }: { f: DocumentFormState
               aria-label={`Privat ${brutto ? "brutto" : "netto"} Position ${nummer}${f.foreign ? ` in ${f.currencyCode}` : " in Euro"}`}
               value={entnahmeBetrag !== null ? formatDecimal(entnahmeBetrag) : ""}
               placeholder="–"
-              aria-describedby={entnahmeBetrag === null ? (fehler ? `${id}-fehler` : leer ? `${id}-hinweis` : undefined) : undefined}
+              aria-describedby={entnahmeBetrag === null && !fehler && leer ? `${id}-hinweis` : undefined}
               readOnly
             />
           )}

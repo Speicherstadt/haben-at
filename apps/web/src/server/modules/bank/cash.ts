@@ -1,4 +1,7 @@
 import { insertCashEntry } from "./settlement-store.ts";
+import { storeCashFile } from "./cash-files.ts";
+import { lockCash } from "./cash-lock.ts";
+import type { BankDatei } from "./datei-pruefen.ts";
 import { UserError } from "../../errors.ts";
 import {
   CASH_BOOKINGS,
@@ -13,6 +16,7 @@ import {
   type Kontenrahmen,
   type PostingLine,
   inCents,
+  kalenderjahr,
 } from "@haben/core";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -20,7 +24,7 @@ import { withActor } from "../../db/actor.ts";
 import { openBooks, openingCash, post, reverseLinesIn } from "../buchhaltung/index.ts";
 import { schema, type Db, type Tx } from "../../db/index.ts";
 import { gbrPartnerForPosting, gbrPartnerNumberSchema, versteuerungForYear } from "../stammdaten/index.ts";
-import { invoiceTotalsById, lockInvoice } from "../rechnungen/index.ts";
+import { invoiceTotalsById, lockInvoice, zeilenZurRechnung } from "../rechnungen/index.ts";
 import { negatedShares } from "./settled-amounts.ts";
 import { reverseWriteOffRow } from "./write-offs.ts";
 
@@ -32,17 +36,6 @@ import { reverseWriteOffRow } from "./write-offs.ts";
 export class CashError extends UserError {}
 
 export type CashEntry = typeof schema.cashEntries.$inferSelect;
-
-const lock = sql`select pg_advisory_xact_lock(hashtext('haben.kasse'))`;
-
-/**
- * Sperrt das Kassenbuch bis zum Ende der Transaktion. Wer auch Buchungen schreibt, sperrt die Kasse vorher: Jede
- * Änderung mit Audit-Eintrag nimmt die Sperre der Hash-Kette, in umgekehrter Reihenfolge blockierten sich zwei
- * Transaktionen gegenseitig.
- */
-export async function lockCash(tx: Tx): Promise<void> {
-  await tx.execute(lock);
-}
 
 export const cashInputSchema = z.object({
   kind: z.enum(Object.keys(CASH_BOOKINGS) as [CashBooking, ...CashBooking[]]),
@@ -100,7 +93,7 @@ async function assertNeverNegative(tx: Tx, date: string, amount: Cents) {
  * wenn der Bestand ohne den Eröffnungsbestand an einem Tag negativ würde.
  */
 export async function checkCashReversal(tx: Tx, date: string, amount: Cents): Promise<void> {
-  await tx.execute(lock);
+  await lockCash(tx);
   await assertNeverNegative(tx, date, amount);
 }
 
@@ -131,7 +124,7 @@ export async function addImportedCashEntries(tx: Tx, entries: ImportedCashEntry[
 
 /** Zeile für einen bar bezahlten Beleg; die Buchung „an Kasse“ macht der Beleg selbst */
 export async function addDocumentCashEntry(tx: Tx, doc: { id: string; date: string; gross: Cents; text: string; journalEntryId: string }): Promise<void> {
-  await tx.execute(lock);
+  await lockCash(tx);
   await assertNeverNegative(tx, doc.date, -doc.gross);
   await insertCashEntry(tx, {
     number: await nextNumber(tx),
@@ -149,7 +142,7 @@ export async function addDocumentCashEntry(tx: Tx, doc: { id: string; date: stri
  * Gegenbuchung „Kasse an …“ macht der Storno des Belegs selbst; die Zeile verweist auf die ursprüngliche.
  */
 export async function reverseDocumentCashEntry(tx: Tx, input: { documentId: string; date: string; text: string; journalEntryId: string }): Promise<void> {
-  await tx.execute(lock);
+  await lockCash(tx);
   const [original] = await tx.select().from(schema.cashEntries).where(eq(schema.cashEntries.documentId, input.documentId));
   if (!original) throw new CashError("Zum Beleg gibt es keine Zeile im Kassenbuch.");
   // Bei einer bar erstatteten Gutschrift ist die Gegenzeile ein Ausgang; auch sie darf den Bestand nicht ins Minus bringen
@@ -173,9 +166,11 @@ async function postCash(
   const { kind } = CASH_BOOKINGS[input.kind];
   const gbrMovement = books.rechtsform === "gbr" && kind === "privat";
   const gbrPartnerNumber = input.reversesId ? null : await gbrPartnerForPosting(tx, gbrMovement, input.partnerNumber);
-  // Beim Storno die Seite auf demselben Einlagen- oder Entnahmekonto drehen, damit der Betrag das ursprüngliche Konto ausgleicht.
-  const gbrStorno = Boolean(input.reversesId) && gbrMovement;
-  const lines = cashPosting(kind, gbrStorno ? -input.amount : input.amount, books.kontenrahmen, books.rechtsform);
+  // Beim Storno die Zeilen der ursprünglichen Bewegung drehen: Sie stehen auf demselben Konto, sonst bliebe eine stornierte
+  // Entnahme stehen und käme als Einlage noch einmal dazu (und umgekehrt)
+  const lines = input.reversesId
+    ? reverseManualPosting(cashPosting(kind, -input.amount, books.kontenrahmen, books.rechtsform))
+    : cashPosting(kind, input.amount, books.kontenrahmen, books.rechtsform);
   return post(tx, books, {
     date: input.date,
     description: input.text,
@@ -183,23 +178,25 @@ async function postCash(
     sourceId: input.id,
     reversesId: input.reversesId,
     gbrPartnerNumber,
-    lines: gbrStorno ? reverseManualPosting(lines) : lines,
+    lines,
   });
 }
 
-/** Einlage, Entnahme, Abhebung von der Bank oder Einzahlung auf die Bank */
-export async function createCashEntry(actor: string, input: CashInput, today: string): Promise<CashEntry> {
+/** Einlage, Entnahme, Abhebung von der Bank oder Einzahlung auf die Bank, auf Wunsch gleich mit ihrem Beleg (#3377) */
+export async function createCashEntry(actor: string, input: CashInput, today: string, file?: BankDatei): Promise<CashEntry> {
   const parsed = cashInputSchema.parse(input);
   if (parsed.date > today) throw new CashError("Das Datum liegt in der Zukunft.");
   const booking = CASH_BOOKINGS[parsed.kind];
   const amount = booking.sign * parsed.amount;
   const text = parsed.text || booking.label;
   return withActor(actor, async (tx) => {
-    await tx.execute(lock);
+    await lockCash(tx);
     await assertNeverNegative(tx, parsed.date, amount);
+    const stored = file && (await storeCashFile(tx, file));
     const id = crypto.randomUUID();
     const journalEntryId = await postCash(tx, { id, date: parsed.date, amount, kind: parsed.kind, text, partnerNumber: parsed.partnerNumber });
     const [row] = await insertCashEntry(tx, { id, number: await nextNumber(tx), date: parsed.date, amount, kind: parsed.kind, text, journalEntryId });
+    if (stored) await tx.insert(schema.cashEntryFiles).values({ cashEntryId: id, ...stored });
     return row!;
   });
 }
@@ -210,7 +207,7 @@ export async function createCashEntry(actor: string, input: CashInput, today: st
  */
 export async function reverseCashEntry(actor: string, id: string, today: string): Promise<CashEntry> {
   return withActor(actor, async (tx) => {
-    await tx.execute(lock);
+    await lockCash(tx);
     const [original] = await tx.select().from(schema.cashEntries).where(eq(schema.cashEntries.id, id));
     if (!original || original.reversesId) throw new CashError("Kassenbuchung nicht gefunden.");
     if (original.kind === "import")
@@ -251,15 +248,24 @@ export async function reverseCashEntry(actor: string, id: string, today: string)
  * ohne Bemessungsgrundlage sie (#1116). Der Anteil je Satz wie in der Voranmeldung aus dem Kassenbuch (recordedTaxShares).
  */
 async function cashLinesWieHeute(tx: Tx, original: CashEntry, kontenrahmen: Kontenrahmen, gebucht: PostingLine[]): Promise<PostingLine[]> {
-  const year = Number(original.date.slice(0, 4));
+  // Versteuerung des Kalenderjahres der Ursprungsbuchung (Umsatzsteuer)
+  const year = kalenderjahr(original.date);
   if (!original.invoiceId) return gebucht;
-  const [invoice] = await tx.select({ taxTreatment: schema.invoices.taxTreatment }).from(schema.invoices).where(eq(schema.invoices.id, original.invoiceId));
+  // Eine Buchung mit KOST1 (#484) ist im heutigen Format gebucht; die Gegenbuchung dreht genau ihre Zeilen
+  if (gebucht.some((l) => l.kost1)) return gebucht;
+  const [invoice] = await tx
+    .select({ taxTreatment: schema.invoices.taxTreatment, lexofficeVoucherId: schema.invoices.lexofficeVoucherId, correctsId: schema.invoices.correctsId })
+    .from(schema.invoices)
+    .where(eq(schema.invoices.id, original.invoiceId));
   const totals = (await invoiceTotalsById([original.invoiceId], tx)).get(original.invoiceId);
   if (!invoice || !totals) return gebucht;
   const stored = original.taxSharesInvoiceId === original.invoiceId ? original.taxShares : null;
   const shares = recordedTaxShares(totals, original.amount, stored);
   const versteuerung = await versteuerungForYear(year, tx);
-  return zeilenWieHeute(gebucht, invoiceCashPaymentPosting(totals, original.amount, kontenrahmen, versteuerung, shares, invoice.taxTreatment));
+  return zeilenWieHeute(
+    gebucht,
+    await zeilenZurRechnung(tx, invoice, invoiceCashPaymentPosting(totals, original.amount, kontenrahmen, versteuerung, shares, invoice.taxTreatment)),
+  );
 }
 
 /**
@@ -280,7 +286,16 @@ async function reverseBookedCashEntry(tx: Tx, original: CashEntry, date: string)
     .where(eq(schema.journalEntries.id, original.journalEntryId));
   const books = await openBooks(tx);
   const kontenrahmen = (entry?.kontenrahmen ?? books.kontenrahmen) as Kontenrahmen;
-  const gebucht = lines.map((l) => ({ account: l.account, debit: l.debit, credit: l.credit, taxCode: l.taxCode as PostingLine["taxCode"], basis: l.basis }));
+  const gebucht = lines.map((l) => ({
+    account: l.account,
+    debit: l.debit,
+    credit: l.credit,
+    taxCode: l.taxCode as PostingLine["taxCode"],
+    basis: l.basis,
+    kost1: l.kost1,
+    kost2: l.kost2,
+    euerGruppierung: l.euerGruppierung,
+  }));
   const journalEntryId = await post(tx, books, {
     date,
     description: text,
@@ -315,4 +330,4 @@ async function reverseBookedCashEntry(tx: Tx, original: CashEntry, date: string)
   return row!;
 }
 
-export { cashBook, cashBookCsv } from "./cash-book.ts";
+export { cashBook, cashBookCsv, cashBookFile, cashBookFiles } from "./cash-book.ts";

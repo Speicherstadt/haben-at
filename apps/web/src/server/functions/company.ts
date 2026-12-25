@@ -6,6 +6,9 @@ import { applyPublishedRates, wartendeKurse } from "../modules/belege/index.ts";
 import { applyPublishedRatesToDrafts, saveNumberFormats } from "../modules/rechnungen/index.ts";
 import {
   companySchema,
+  belegtextSchema,
+  resetBelegtext,
+  saveBelegtext as saveBelegtextValue,
   missingAnnualFields,
   missingCompanyFields,
   deleteExchangeRate,
@@ -18,6 +21,7 @@ import {
   refreshExchangeRates,
   regelbesteuerungAngaben,
   saveNavMark,
+  setSphaeren,
   setTageskurs,
   taxNumberIssue,
   storeExchangeRates,
@@ -42,11 +46,38 @@ export const getCompany = createServerFn({ method: "GET" })
     };
   });
 
+/** Was am Kontakt „wie in den Einstellungen“ heißt: Kleinunternehmerregelung für die Umsatzsteuer (#2512) und das Zahlungsziel (#2585) */
+export const getKontaktVorgaben = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async () => {
+    const { kleinunternehmer, paymentTermDays } = await loadCompany();
+    return { kleinunternehmer, firmenZahlungsziel: paymentTermDays };
+  });
+
 export const saveCompany = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(companySchema)
   .handler(async ({ data, context }) => {
     await saveCompanySettings(context.user.id, data, today());
+    return { ok: true };
+  });
+
+/** Belegtext eines Markenprofils (#245); null = der aus den Firmendaten, für alle Marken */
+const markenprofil = z.uuid().nullable().default(null);
+
+export const saveBelegtext = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(belegtextSchema.extend({ profil: markenprofil }))
+  .handler(async ({ data: { profil, ...belegtext }, context }) => {
+    await saveBelegtextValue(context.user.id, belegtext, profil);
+    return { ok: true };
+  });
+
+export const resetBelegtextSetting = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ slug: belegtextSchema.shape.slug, sprache: belegtextSchema.shape.sprache, profil: markenprofil }))
+  .handler(async ({ data, context }) => {
+    await resetBelegtext(context.user.id, data.slug, data.sprache, data.profil);
     return { ok: true };
   });
 
@@ -59,6 +90,15 @@ export const saveTageskurs = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** Sphären einer steuerbegünstigten GmbH oder UG an KOST1 (#497), Einstellungen › Kostenstellen; nicht Teil der Firmendaten */
+export const saveSphaeren = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ sphaeren: z.boolean() }))
+  .handler(async ({ data, context }) => {
+    await setSphaeren(context.user.id, data.sphaeren);
+    return { ok: true };
+  });
+
 /** Zeichen der Firma in der Navigation (#504): „H“ des Themes, eigene Farbe oder Logo der Belege; die Regeln prüft saveNavMark */
 export const saveNavMarkSetting = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -68,7 +108,7 @@ export const saveNavMarkSetting = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Nummernformate für Rechnungen, Angebote und Lieferscheine; die Regeln prüft saveNumberFormats */
+/** Nummernformate für Rechnungen, Angebote, Auftragsbestätigungen und Lieferscheine; die Regeln prüft saveNumberFormats */
 export const saveNumberFormatSettings = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(
@@ -80,6 +120,9 @@ export const saveNumberFormatSettings = createServerFn({ method: "POST" })
       invoicePerCustomer: z.boolean().optional(),
       quotePerCustomer: z.boolean().optional(),
       deliveryNote: z.string().max(100).optional(),
+      deliveryNoteRunning: z.boolean().optional(),
+      orderConfirmation: z.string().max(100).optional(),
+      orderConfirmationRunning: z.boolean().optional(),
     }),
   )
   .handler(async ({ data, context }) => {

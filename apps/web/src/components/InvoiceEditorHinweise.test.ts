@@ -1,4 +1,4 @@
-import { leistungsdatum } from "@haben/core";
+import { leistungsdatum, TAX_TREATMENT_KEYS, treatmentIssues } from "@haben/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -9,6 +9,9 @@ import {
   FORMAT_HINT,
   ForeignCurrencyHint,
   FOREIGN_CURRENCY_DOCS,
+  KLEINBETRAG_ANSCHRIFT_HINT,
+  kleinbetragOhneAnschrift,
+  quoteTaxNumberHint,
   ServiceHint,
   serviceHintIds,
   serviceHintState,
@@ -23,7 +26,9 @@ describe("Hinweise im Rechnungseditor (#1253)", () => {
     expect(html).toContain(`id="${serviceHintIds("rechnung").von}"`);
     expect(html).toContain("Leer gilt das Rechnungsdatum (11.12.2026).");
     // advanceProcedure: Erst ein eingetragener Tag macht eine frühere Zahlung zur Vorauszahlung; das Wort führt in die Doku
-    expect(html).toContain(`Erst mit Leistungstag erkennt Haben eine <a href="${ADVANCE_DOCS}" target="_blank" rel="noreferrer">Vorauszahlung</a>.`);
+    expect(html).toContain(
+      `Erst mit Leistungstag erkennt Haben eine <a href="${ADVANCE_DOCS}" target="_blank" rel="noopener noreferrer">Vorauszahlung<span class="visually-hidden"> (öffnet in neuem Tab)</span></a>.`,
+    );
     expect(serviceHintText("normal", { ...leer, serviceFrom: "2026-12-18" }).von).toBe(
       "Leistungsdatum 18.12.2026. Zahlungen vor dem 18.12.2026 gelten als Vorauszahlung.",
     );
@@ -49,7 +54,7 @@ describe("Hinweise im Rechnungseditor (#1253)", () => {
     expect(html).toContain("Gebucht wird in Euro; leerer Kurs = Umsatzsteuer-Umrechnungskurs des Leistungsmonats, sobald veröffentlicht.");
     expect(html).toContain("Kein GiroCode, keine Mahnung; Abschläge nur ohne deutsche Steuer oder als Teilleistung.");
     expect(html).toContain(`href="${FOREIGN_CURRENCY_DOCS}"`);
-    expect(html).toContain(">Rechnungen in Fremdwährung</a>");
+    expect(html).toContain('>Rechnungen in Fremdwährung<span class="visually-hidden"> (öffnet in neuem Tab)</span></a>');
     // Ohne den Link und die Kursangabe höchstens drei Viertel des früheren Texts (334 Zeichen); Einzelheiten stehen in der Doku
     const nurText = renderToStaticMarkup(createElement(ForeignCurrencyHint, { currencyCode: "USD", rateInfo: null }))
       .replace(/<a .*<\/a>/, "")
@@ -70,7 +75,7 @@ describe("Hinweise im Rechnungseditor (#1253)", () => {
  * Server gelesen: Nur eine Abschlagsrechnung mit erbrachter Teilleistung verlangt „Leistung von“ (`finalizeIssues` in `invoice-finalize.ts`, „Leistungsdatum
  * der erbrachten Teilleistung fehlt“), „Leistung bis“ ist nie Pflicht. Die Schlussrechnung nimmt ohne Angabe ihr Rechnungsdatum (`leistungsdatum`),
  * ebenso Storno und Korrektur, die das Leistungsdatum des Originals übernehmen (`stornoOf` in `invoice-cancellation.ts`, auch für die Korrektur); das Angebot speichert
- * `null` (`quotes.ts`, `serviceFrom` nullable) und zeigt dann keine Zeile. Nur an einer normalen Rechnung (kein Abschlag, EUR, regulär) löst ein eingetragener Tag das
+ * `null` (`quote-draft-schema.ts`, `serviceFrom` nullable) und zeigt dann keine Zeile. Nur an einer normalen Rechnung (kein Abschlag, EUR, regulär) löst ein eingetragener Tag das
  * Vorauszahlungsverfahren aus (`advanceProcedure` in `advance-procedure.ts`): Nur dort nennt der Hinweis die Steuerfolge der Zahlung vor der Leistung.
  */
 const EUR = { currency: "EUR", taxTreatment: "regulaer" };
@@ -168,5 +173,64 @@ describe("Hinweis vor dem Festschreiben (#2108)", () => {
       "Vor dem Festschreiben: Firmendaten: IBAN fehlt; Kundennummer fehlt; Kunde fehlt.",
     );
     expect(vorFestschreibenText([], ["Kunde fehlt"])).toBe("Vor dem Festschreiben: Kunde fehlt.");
+  });
+});
+
+describe("Hinweis im Angebot ohne eigene Steuernummer oder USt-IdNr. (#3831)", () => {
+  const firma = (steuernummer: string, ustId: string) => ({ steuernummer, ustId });
+
+  it("nennt, was die Rechnung später braucht", () => {
+    expect(quoteTaxNumberHint(firma("", ""), "regulaer")).toBe(
+      "In den Firmendaten fehlt Steuernummer oder USt-IdNr. Ein Angebot geht auch ohne, Rechnung und Auftragsbestätigung daraus erst mit der Nummer.",
+    );
+    expect(quoteTaxNumberHint(firma("198/113/10010", ""), "reverse_charge")).toBe(
+      "In den Firmendaten fehlt deine USt-IdNr. Ein Angebot geht auch ohne, die Rechnung daraus erst mit der Nummer.",
+    );
+    expect(quoteTaxNumberHint(firma("", " "), "reverse_charge")).toBe(
+      "In den Firmendaten fehlt deine USt-IdNr. Ein Angebot geht auch ohne, Rechnung und Auftragsbestätigung daraus erst mit der Nummer.",
+    );
+  });
+
+  it("fehlt, sobald die Nummern für die gewählte Umsatzsteuer reichen", () => {
+    expect(quoteTaxNumberHint(firma("198/113/10010", ""), "regulaer")).toBeNull();
+    expect(quoteTaxNumberHint(firma("", "DE123456788"), "reverse_charge")).toBeNull();
+  });
+
+  it("erscheint bei genau den Behandlungen, deren Rechnung ohne eigene USt-IdNr. gesperrt ist", () => {
+    for (const treatment of TAX_TREATMENT_KEYS) {
+      const gesperrt = treatmentIssues(treatment, { rates: [0] }, "DE").some((issue) => issue.includes("deine USt-IdNr."));
+      expect(quoteTaxNumberHint(firma("198/113/10010", ""), treatment) !== null, treatment).toBe(gesperrt);
+    }
+  });
+});
+
+// Kleinbetragsrechnung ohne vollständige Anschrift (#3639): Hinweis statt der Meldung „Anschrift des Kunden unvollständig“
+describe("Hinweis zur Kleinbetragsrechnung", () => {
+  const ohneStrasse = { strasse: "", plz: "20457", ort: "Hamburg" };
+  const entwurf = {
+    kind: "rechnung",
+    variant: null,
+    format: "zugferd",
+    currency: "EUR",
+    gross: 1_999,
+    taxTreatment: "regulaer",
+    contact: ohneStrasse,
+  } as const;
+
+  it("gilt bis 250 € bei unvollständiger Anschrift, auch für Kleinunternehmer", () => {
+    expect(kleinbetragOhneAnschrift(entwurf)).toBe(true);
+    expect(kleinbetragOhneAnschrift({ ...entwurf, taxTreatment: "kleinunternehmer", gross: 25_000 })).toBe(true);
+  });
+
+  it("fehlt bei vollständiger Anschrift, ohne Kunden, im Angebot und über 250 €", () => {
+    expect(kleinbetragOhneAnschrift({ ...entwurf, contact: { ...ohneStrasse, strasse: "Hafenweg 3" } })).toBe(false);
+    expect(kleinbetragOhneAnschrift({ ...entwurf, contact: null })).toBe(false);
+    expect(kleinbetragOhneAnschrift({ ...entwurf, kind: "angebot" })).toBe(false);
+    expect(kleinbetragOhneAnschrift({ ...entwurf, gross: 25_001 })).toBe(false);
+    expect(kleinbetragOhneAnschrift({ ...entwurf, format: "xrechnung-cii" })).toBe(false);
+  });
+
+  it("nennt erst die Folge, dann den Paragrafen", () => {
+    expect(KLEINBETRAG_ANSCHRIFT_HINT).toBe("Die Anschrift des Kunden ist nicht nötig: Bis 250 € genügt eine Kleinbetragsrechnung (§ 33 UStDV).");
   });
 });

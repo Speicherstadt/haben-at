@@ -242,6 +242,30 @@ describe.skipIf(!testDatabaseUrl)("Wiederkehrende Rechnungen (Postgres)", () => 
     ]);
   });
 
+  it("Vorauszahlung mit Vorlauf: die Rechnung vom 17.12. trägt den Januar, jährlich das ganze Folgejahr", async () => {
+    const monat = template({ nextDate: "2026-12-17", servicePeriod: "folgend", note: "Abo {monat} {jahr}: {zeitraum}" });
+    const created = await recurring.createRecurring(actor, monat);
+    expect(created).toMatchObject({ servicePeriod: "folgend", anchorDay: 17 });
+    await recurring.createRecurring(actor, template({ recurrence: "P1Y", nextDate: "2026-12-17", servicePeriod: "folgend", note: "Abo {zeitraum}" }));
+    expect((await recurring.runDueRecurring("2027-01-17", kleinunternehmerStand)).created).toBe(3);
+    const rows = await sql`select issue_date, service_from, service_to, note from invoices order by issue_date, note`;
+    expect(rows.map((r) => [r.issue_date, r.service_from, r.service_to, r.note])).toEqual([
+      ["2026-12-17", "2027-01-01", "2027-01-31", "Abo Januar 2027: Januar 2027"],
+      ["2026-12-17", "2027-01-01", "2027-12-31", "Abo Januar – Dezember 2027"],
+      ["2027-01-17", "2027-02-01", "2027-02-28", "Abo Februar 2027: Februar 2027"],
+    ]);
+  });
+
+  it("alle 2 Wochen mit Vorlauf: der Zeitraum beginnt am nächsten Termin", async () => {
+    await recurring.createRecurring(actor, template({ recurrence: "P2W", nextDate: "2026-11-23", servicePeriod: "folgend" }));
+    expect((await recurring.runDueRecurring("2026-12-07", kleinunternehmerStand)).created).toBe(2);
+    const rows = await sql`select issue_date, service_from, service_to from invoices order by issue_date`;
+    expect(rows.map((r) => [r.issue_date, r.service_from, r.service_to])).toEqual([
+      ["2026-11-23", "2026-12-07", "2026-12-20"],
+      ["2026-12-07", "2026-12-21", "2027-01-03"],
+    ]);
+  });
+
   it("Wechsel von Wochen auf Monate nimmt den Ankertag vom nächsten Termin, auch wenn er unverändert bleibt", async () => {
     const input = template({ recurrence: "P2W", nextDate: "2026-11-23" });
     const created = await recurring.createRecurring(actor, input);
@@ -261,6 +285,48 @@ describe.skipIf(!testDatabaseUrl)("Wiederkehrende Rechnungen (Postgres)", () => 
     expect(after?.active).toBe(false);
   });
 
+  it("vergibt die Nummern fälliger Vorlagen nach Termin und Namen, nicht in der Reihenfolge der Tabelle (#3428)", async () => {
+    // Weder in der erwarteten Reihenfolge angelegt noch in deren Umkehrung; in Tabellenreihenfolge bekäme Hosting die erste Nummer
+    for (const [name, nextDate] of [
+      ["Hosting", "2026-10-01"],
+      ["Wartung", "2026-09-30"],
+      ["Abrechnung", "2026-10-01"],
+    ] as const) {
+      await recurring.createRecurring(actor, template({ name, nextDate, mode: "festschreiben" }));
+    }
+    expect(await recurring.runDueRecurring("2026-10-02", kleinunternehmerStand)).toMatchObject({ finalized: 3, errors: [] });
+    const rows = await sql`select r.name, i.number from invoices i join recurring_invoices r on r.id = i.recurring_id order by i.number`;
+    expect(rows.map((r) => [r.number, r.name])).toEqual([
+      ["2026-001", "Wartung"],
+      ["2026-002", "Abrechnung"],
+      ["2026-003", "Hosting"],
+    ]);
+  });
+
+  it("vergibt die Nummern bei gleichem Termin nach dem Namen, auch wenn die id umgekehrt sortiert (#3428)", async () => {
+    const vorlage = (name: string) => template({ name, nextDate: "2026-10-01", mode: "festschreiben" });
+    for (const _ of [1, 2]) await recurring.createRecurring(actor, vorlage("noch ohne Namen"));
+    // Die größere id bekommt den Namen, der vorne steht: Nach Termin und id allein bekäme Hosting die erste Nummer
+    const [kleinere, groessere] = await sql`select id from recurring_invoices order by id`;
+    await recurring.updateRecurring(actor, kleinere!.id, vorlage("Hosting"));
+    await recurring.updateRecurring(actor, groessere!.id, vorlage("Abrechnung"));
+    expect(await recurring.runDueRecurring("2026-10-02", kleinunternehmerStand)).toMatchObject({ finalized: 2, errors: [] });
+    const rows = await sql`select r.name, i.number from invoices i join recurring_invoices r on r.id = i.recurring_id order by i.number`;
+    expect(rows.map((r) => [r.number, r.name])).toEqual([
+      ["2026-001", "Abrechnung"],
+      ["2026-002", "Hosting"],
+    ]);
+  });
+
+  it("vergibt die Nummern bei gleichem Termin und Namen nach der id der Vorlage (#3428)", async () => {
+    // Angelegt in zufälliger Reihenfolge der ids; nur eine von 24 träfe die erwartete
+    for (const _ of [1, 2, 3, 4]) await recurring.createRecurring(actor, template({ nextDate: "2026-10-01", mode: "festschreiben" }));
+    expect(await recurring.runDueRecurring("2026-10-02", kleinunternehmerStand)).toMatchObject({ finalized: 4, errors: [] });
+    const nachNummer = await sql`select recurring_id from invoices order by number`;
+    const nachId = await sql`select id from recurring_invoices order by id`;
+    expect(nachNummer.map((r) => r.recurring_id)).toEqual(nachId.map((r) => r.id));
+  });
+
   it("schreibt die Rechnung aus einer Vorlage mit einer Position zu 0,00 € fest, die Position bleibt (#2430)", async () => {
     const lines = [...template().lines, { description: "Anfahrt", quantity: 1000, unit: "Psch." as const, unitPrice: 0, taxRate: 1900 as const }];
     await recurring.createRecurring(actor, template({ mode: "festschreiben", nextDate: "2026-10-01", lines }));
@@ -269,6 +335,17 @@ describe.skipIf(!testDatabaseUrl)("Wiederkehrende Rechnungen (Postgres)", () => 
     expect(row).toMatchObject({ status: "final", net: 50_000 });
     const zeilen = await sql`select description, quantity, unit_price from invoice_lines order by position`;
     expect(zeilen.at(-1)).toMatchObject({ description: "Anfahrt", quantity: 1000, unit_price: 0 });
+  });
+
+  it("wartet bei einer Position zu 0 % als Entwurf auf die Bestätigung, ohne Mail (#3550)", async () => {
+    const lines = [...template().lines, { description: "Gerichtskosten", quantity: 1000, unit: "Psch." as const, unitPrice: 12_000, taxRate: 0 as const }];
+    const created = await recurring.createRecurring(actor, template({ mode: "festschreiben", sendByMail: true, nextDate: "2026-10-01", lines }));
+    const result = await recurring.runDueRecurring("2026-10-02", kleinunternehmerStand);
+    expect(result).toMatchObject({ created: 1, finalized: 0, mailed: 0 });
+    expect(result.errors[0]).toContain("0 %");
+    expect(await sql`select status, number from invoices`).toEqual([{ status: "draft", number: null }]);
+    const [after] = await sql`select last_error from recurring_invoices where id = ${created.id}`;
+    expect(after?.last_error).toContain("als Entwurf angelegt");
   });
 
   it("lässt den Entwurf stehen, wenn das Festschreiben scheitert", async () => {
@@ -300,6 +377,21 @@ describe.skipIf(!testDatabaseUrl)("Wiederkehrende Rechnungen (Postgres)", () => 
     expect(after?.last_error).toBe(result.errors[0]!.replace(/^Kaputt: /, ""));
   });
 
+  it("pausiert jemand die Vorlage während des Laufs, bleibt sie pausiert", async () => {
+    const created = await recurring.createRecurring(actor, template({ nextDate: "2026-09-30" }));
+    // Pausieren in der Oberfläche, während der Lauf den Entwurf anlegt: zwischen dem Lesen der Vorlage und dem Zurückschreiben
+    await sql.unsafe(`create function pause_waehrend_lauf() returns trigger language plpgsql as $$
+      begin update recurring_invoices set active = false where id = new.recurring_id; return new; end $$`);
+    await sql.unsafe("create trigger pause_waehrend_lauf after insert on invoices for each row execute function pause_waehrend_lauf()");
+    try {
+      expect((await recurring.runDueRecurring("2026-09-30", kleinunternehmerStand)).created).toBe(1);
+    } finally {
+      await sql.unsafe("drop trigger pause_waehrend_lauf on invoices; drop function pause_waehrend_lauf()");
+    }
+    const [row] = await sql`select active, next_date::text as "nextDate" from recurring_invoices where id = ${created.id}`;
+    expect({ ...row }).toEqual({ active: false, nextDate: "2026-10-30" });
+  });
+
   it("zwei gleichzeitige Läufe legen jeden Termin nur einmal an", async () => {
     await recurring.createRecurring(actor, template());
     const [a, b] = await Promise.all([
@@ -309,6 +401,14 @@ describe.skipIf(!testDatabaseUrl)("Wiederkehrende Rechnungen (Postgres)", () => 
     expect(a.errors.concat(b.errors)).toEqual([]);
     const [count] = await sql`select count(*)::int as n from invoices`;
     expect(count?.n).toBe(2);
+  });
+
+  it("listet Vorlagen mit demselben nächsten Termin nach Namen, nicht in der Reihenfolge der Tabelle", async () => {
+    // Ohne festgelegte Reihenfolge kämen sie, wie Postgres sie liest: Liste, Seiten der API und Posten der
+    // Liquiditätsvorschau wechselten von Lauf zu Lauf (liquiditaet/vorlagen.test.ts wackelte in der vollen Suite)
+    for (const name of ["Support", "Wartung", "Abrechnung"]) await recurring.createRecurring(actor, template({ name, nextDate: "2026-10-01" }));
+    await recurring.createRecurring(actor, template({ name: "Zuerst fällig", nextDate: "2026-09-30" }));
+    expect((await recurring.listRecurring()).map((r) => r.recurring.name)).toEqual(["Zuerst fällig", "Abrechnung", "Support", "Wartung"]);
   });
 
   it("Vorlage mit Rechnungen lässt sich nicht löschen", async () => {

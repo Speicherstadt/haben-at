@@ -7,11 +7,11 @@ import {
   customerNumberProblem,
   documentNumberLengthProblem,
   invoiceDueDate,
+  isValidIban,
   issueDateBeforeLastFinalized,
   kleinunternehmerNachWechsel,
   orderRateAmounts,
   outgoingTaxIssues,
-  parseDiscount,
   planSchedule,
   quoteLineKindProblem,
   section4Note,
@@ -26,11 +26,12 @@ import {
   usesCustomerNumber,
   befreiungFehlt,
 } from "@haben/core";
+import { land } from "../lib/land.ts";
 import { deliveryErrors } from "./DeliveryAddressFields.tsx";
 import { formatDate } from "../lib/format.ts";
-import { parseLine, positionenFehler } from "../lib/editor-lines.ts";
+import { parseEditorDiscount, parseLine, positionenFehler } from "../lib/editor-lines.ts";
 import { gueltigesZahlungsziel, invoiceTitle } from "../lib/invoice.ts";
-import type { InvoiceEditorProps } from "./invoice-editor-types.ts";
+import type { ContactOption } from "./invoice-editor-types.ts";
 import { parsePlanRows } from "./PaymentPlanFields.tsx";
 import { parseSkontoRows } from "./SkontoFields.tsx";
 import { previewCustomerNumber, previewNumber } from "./invoice-editor-number.ts";
@@ -63,17 +64,15 @@ export function editorLines(state: InvoiceEditorState) {
   // Vorschau: je Abschlagsrechnung und Steuersatz eine negative Position, wie beim Speichern
   const deductionPreview = [
     ...deducted.flatMap((a) =>
-      a.rates
-        .filter((r) => r.base !== 0)
-        .map((r) => ({
-          description: `Abzüglich Abschlagsrechnung ${a.number} vom ${formatDate(a.issueDate)}`,
-          quantity: 1000,
-          unit: "Psch." as UnitLabel,
-          unitPrice: -(grossPrices ? r.base + r.tax : r.base),
-          taxRate: r.rate as 1900 | 700 | 0,
-          valid: true,
-          deductionOf: a.id,
-        })),
+      a.rates.map((r) => ({
+        description: `Abzüglich Abschlagsrechnung ${a.number} vom ${formatDate(a.issueDate)}`,
+        quantity: 1000,
+        unit: "Psch." as UnitLabel,
+        unitPrice: -(grossPrices ? r.base + r.tax : r.base),
+        taxRate: r.rate as 1900 | 700 | 0,
+        valid: true,
+        deductionOf: a.id,
+      })),
     ),
     ...keptDeductions.map((line) => ({ ...line, valid: true })),
   ];
@@ -97,7 +96,7 @@ export function editorLines(state: InvoiceEditorState) {
 }
 
 /** Zahlungsziel, Fälligkeit, nächste Nummer und was an Datum und Nummer nicht stimmt */
-export function editorNumber(state: InvoiceEditorState, contact: InvoiceEditorProps["contacts"][number] | null) {
+export function editorNumber(state: InvoiceEditorState, contact: ContactOption | null) {
   const {
     bundesland,
     corrects,
@@ -184,7 +183,7 @@ export function editorPayment(
   const skontoAllowed = kind === "rechnung" && !foreign && paymentMethod === "ueberweisung";
   const skonto = parseSkontoRows(skontoAllowed ? skontoRows : []);
   const skontoIssue = !skonto.valid ? "Je Stufe einen Satz (z. B. 2) und eine Frist in Tagen angeben." : termValid ? skontoProblem(skonto.stufen, term) : null;
-  const parsedDiscount = parseDiscount(discountText);
+  const parsedDiscount = parseEditorDiscount(discountText, kind === "korrektur");
   const discount = parsedDiscount === "ungültig" ? null : parsedDiscount;
   // Optionale und alternative Positionen zählen nicht zur Summe, auch nicht für den Gesamtrabatt und den Zahlungsplan
   const counted = [...parsed.filter((l) => !quote || l.kind === null), ...deductionPreview].filter((l) => l.valid);
@@ -198,14 +197,14 @@ export function editorPayment(
   const planPreview = plan.valid && plan.rows.length > 0 ? planSchedule(plan.rows, planAmounts, grossPrices ? "brutto" : "netto") : [];
   const planIssue = !plan.valid || (plan.rows.length > 0 && planPreview.some((r) => r.rates.some((x) => x.amount < 0)));
   const taxNote = taxTreatment === "steuerfrei" ? (section4Note(taxDetails?.exemption) ?? exemptionReason) : exemptionReason;
-  // Nur Rechnungen: Für eine Leistung aus der Kleinunternehmerzeit bleibt § 19 nach dem Wechsel offen (#2014); ein Ersatz
-  // ohne eigenen Leistungszeitraum hat den Leistungstag des Originals (replacementPerformanceDate)
+  // Nur Rechnungen: Die Behandlung richtet sich nach dem Stand im Jahr der Leistung (#2014, #2938); ein Ersatz ohne
+  // eigenen Leistungszeitraum hat den Leistungstag des Originals (replacementPerformanceDate)
   const belegdatum = replaces?.leistungstag ?? issueDate;
   const kleinunternehmerAmLeistungstag =
     kind === "rechnung" && kleinunternehmerStand
       ? kleinunternehmerNachWechsel(kleinunternehmerStand, { belegdatum, leistungVon: serviceFrom || null, leistungBis: serviceTo || null })
       : undefined;
-  const taxIssues = editable ? outgoingTaxIssues(taxTreatment, taxDetails, kleinunternehmer, kleinunternehmerAmLeistungstag) : [];
+  const taxIssues = editable ? outgoingTaxIssues(taxTreatment, taxDetails, kleinunternehmer, land.inland, kleinunternehmerAmLeistungstag) : [];
   return {
     lastschrift,
     alreadyPaid,
@@ -257,5 +256,16 @@ export function editorFieldErrors(
     tax: taxIssues[0] ?? null,
     exemption: befreiungFehlt(taxTreatment, taxNote),
     ...deliveryErrors(delivery),
+    ...factoringFieldErrors(state),
+  };
+}
+
+/** In der Vorschau sind unvollständige Angaben zulässig, beim Speichern und Festschreiben müssen sie gültig sein. */
+function factoringFieldErrors({ factoring, kind, paymentMethod }: InvoiceEditorState): Record<string, string | null> {
+  if (!factoring || kind !== "rechnung" || paymentMethod !== "ueberweisung") return {};
+  return {
+    factoringName: factoring.name.trim() ? null : "Gib den Namen des Zahlungsempfängers ein.",
+    factoringIban: isValidIban(factoring.iban) ? null : "Gib eine gültige IBAN des Zahlungsempfängers ein.",
+    factoringNotice: factoring.notice.trim() ? null : "Gib den Abtretungsvermerk ein.",
   };
 }

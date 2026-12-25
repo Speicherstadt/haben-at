@@ -1,5 +1,6 @@
 import type { LayoutDocumentType } from "@haben/core";
 import { z } from "zod";
+import { absender, blocks, flag, row, runs, text } from "./layout-schema-text.ts";
 
 /*
  * Feldvertrag der Belegvorlagen (#113): Was eine Vorlage über sys.inputs.data bekommt, mit Beschreibung. Eigene Layouts
@@ -13,51 +14,15 @@ import { z } from "zod";
 /** Version des Feldvertrags; ein eigenes Layout merkt sich, für welche es geschrieben ist */
 export const LAYOUT_SCHEMA_VERSION = 1;
 
-const text = (beschreibung: string) => z.string().describe(beschreibung);
-const flag = (beschreibung: string) => z.boolean().describe(beschreibung);
-
-const row = z.strictObject({ label: text("Bezeichnung, links"), value: text("Wert, rechts") }).describe("Zeile aus Bezeichnung und Wert");
-
-const runs = z
-  .array(
-    z.strictObject({
-      text: text("Text des Abschnitts"),
-      bold: flag("fett"),
-      italic: flag("kursiv"),
-      underline: flag("unterstrichen"),
-    }),
-  )
-  .describe("Text mit Auszeichnungen in Abschnitten, wie im Feld eingegeben (*fett*, _kursiv_, __unterstrichen__)");
-
-/** Derselbe Text in Absätzen und Listen (#1977, parseTextBlocks); die Felder hängen an kind */
-const blocks = z
-  .array(
-    z.strictObject({
-      kind: z.enum(["paragraph", "list"]).describe("„paragraph“ für einen Absatz, „list“ für eine Liste"),
-      runs: runs.optional().describe("Absatz: Text mit Auszeichnungen, Zeilenumbrüche und Leerzeilen wie eingegeben; fehlt bei einer Liste"),
-      ordered: flag("Liste: nummeriert; false bei einer Aufzählung; fehlt beim Absatz").optional(),
-      items: z
-        .array(
-          z.strictObject({
-            marker: text("Zeichen vor dem Punkt, fertig gesetzt: „•“ oder die eingegebene Nummer mit Punkt, z. B. „10.“"),
-            runs: runs.describe("Text des Punkts mit Auszeichnungen"),
-          }),
-        )
-        .optional()
-        .describe("Liste: die Punkte; fehlt beim Absatz"),
-    }),
-  )
-  .describe(
-    "Text mit Auszeichnungen in Absätzen und Listen (- , * oder 1. am Zeilenanfang). Zwischen zwei Blöcken steht ein Zeilenumbruch; ein Punkt, der umbricht, gehört mit hängendem Einzug gesetzt",
-  );
-
 /** Was jede Vorlage bekommt, gleich ob Beleg oder Mahnung */
 const common = {
   docTitle: text("Titel des PDF-Dokuments, z. B. „Rechnung 2026-001“"),
   author: text("Verfasser im PDF, der Firmenname"),
+  authorAddition: text("Namenszusatz der Firma, z. B. „Inh. Max Mustermann“, klein unter author im Briefkopf; fehlt ohne").optional(),
   title: text("Überschrift auf dem Blatt, z. B. „Rechnung“ oder „Angebot“"),
   reference: text("Bezugszeile unter der Überschrift, etwa auf die stornierte Rechnung").nullable(),
   senderLine: text("Kleine Absenderzeile über dem Anschriftfeld"),
+  sender: absender,
   recipient: z.array(z.string()).describe("Anschrift des Empfängers, eine Zeile je Eintrag"),
   meta: z
     .array(
@@ -132,7 +97,7 @@ const common = {
     .strictObject({ regular: text("Familie für normalen Text"), medium: text("Familie für mittelfett"), semibold: text("Familie für halbfett") })
     .describe("Gewählte Schrift; Familien, wie Typst sie nennt"),
   logo: text("Dateiname des Logos neben der Vorlage, z. B. logo.png; fehlt ohne Logo").optional(),
-  background: text("Dateiname des Briefpapiers neben der Vorlage; fehlt ohne Briefpapier").optional(),
+  background: text("PNG/JPEG-Dateiname neben der Vorlage; PDF-Briefpapier wird nach Typst unterlegt").optional(),
   draft: text("Vermerk über jeder Seite, wenn es ein Entwurf ist, z. B. „ENTWURF“; fehlt sonst").optional(),
   qrPlaceholder: text("Entwurf: Text im Platzhalter an der Stelle des GiroCodes; null ohne GiroCode").nullable().optional(),
 };
@@ -164,6 +129,11 @@ const line = z.strictObject({
   kindLabel: text(
     "Angebot: kurze Kennzeile über der Bezeichnung, etwa „Optional“ oder „Alternative zu Pos. 1“, für Layouts, die labels.notInTotal am Betrag zeigen; fehlt wie kind bei einer regulären Position",
   ).optional(),
+  textAfter: text(
+    "Textzeile als eigene Zeile nach der Position, vor einer Zwischensumme, ohne Nummer, Menge und Preis; Text wie eingegeben, samt Auszeichnungszeichen, zum Setzen textAfterFormatted oder textAfterBlocks; fehlt ohne",
+  ).optional(),
+  textAfterFormatted: runs.optional().describe("Textzeile nach der Position mit Auszeichnungen; fehlt ohne"),
+  textAfterBlocks: blocks.optional().describe("Textzeile nach der Position in Absätzen und Listen; fehlt ohne"),
   subtotal: row
     .optional()
     .describe("Zwischensumme als eigene Zeile nach der Position: Summe der Beträge seit der vorigen, auch ausgeblendeter; fehlt ohne und auf dem Lieferschein"),
@@ -260,13 +230,17 @@ export const belegDatenSchema = z
 export const mahnungDatenSchema = z
   .strictObject({
     ...common,
-    salutation: text("Anrede"),
+    salutation: text("„Sehr geehrte Damen und Herren,“, wenn die Zeile darunter ohne Leerraum mit Text beginnt; sonst leer, jede Anrede steht dann in intro"),
     intro: text("Einleitung ohne Auszeichnungszeichen"),
     introFormatted: runs.describe("Einleitung mit Auszeichnungen"),
     introBlocks: blocks.describe("Einleitung in Absätzen und Listen"),
     invoices: z
       .array(z.strictObject({ number: text("Rechnungsnummer"), date: text("Rechnungsdatum"), due: text("Fällig seit"), open: text("Offener Betrag") }))
       .describe("Gemahnte Rechnungen"),
+    invoiceLabels: z
+      .strictObject({ number: text("Rechnung oder Gutschrift"), date: text("Rechnungsdatum oder Gutschriftdatum") })
+      .optional()
+      .describe("Tabellenkopf über invoices[].number und invoices[].date; bei einer erhaltenen Gutschrift nennt er diese"),
     rows: z.array(row).describe("Forderung: offener Betrag, Gebühren, Pauschale, Zinsen"),
     total: row.describe("Zu zahlen"),
     paymentDetails: z
@@ -375,8 +349,7 @@ const ALLE_BELEGE = ["rechnung", "angebot", "auftragsbestaetigung", "lieferschei
  * Nennt das zugeordnete eigene Layout keines der Felder, ändert die Einstellung dort nichts. belege sind die Belegarten,
  * auf die sie überhaupt wirkt, etwa der GiroCode nur auf Rechnung und Mahnung. Gesucht wird wie bei den Pflichtfeldern
  * der letzte Teil des Pfads im Quelltext (look.foldMarks → foldMarks), mehrere Pfade mit „|“: einer genügt.
- * Kundennummer, Fußzeile und „Fußzeile steht auf dem Briefpapier“ fehlen hier: Sie wirken über Pflichtfelder (meta,
- * footer, legal), die jedes Layout verwendet.
+ * Kundennummer, Fußzeile und „Fußzeile steht auf dem Briefpapier“ fehlen: Sie wirken über Pflichtfelder (meta, footer, legal) jedes Layouts.
  */
 export const LAYOUT_GESTALTUNG = {
   accent: { label: "Akzentfarbe", felder: "accent|palette", belege: ALLE_BELEGE },

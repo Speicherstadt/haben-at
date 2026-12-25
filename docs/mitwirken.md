@@ -88,7 +88,7 @@ Stellt sich eine Frage als Fehler heraus, wird aus der Discussion ein Issue; ein
 2. **Branch anlegen:** mit Schreibrecht in `Speicherstadt/haben`, sonst im eigenen Fork ([Branches, Titel und Commits](#branches-titel-und-commits)).
 3. **Bauen:** mit Tests, Doku und Aufräumen in den berührten Dateien ([Was in einen Pull Request gehört](#was-in-einen-pull-request-gehört)).
 4. **Prüfen:** lint, typecheck, Tests und Build vor dem Push ([Prüfen vor dem Push](#prüfen-vor-dem-push)).
-5. **Pull Request:** als Entwurf öffnen, dann Selbstprüfung und unabhängiges Review mitbringen ([Beiträge annehmen](#beiträge-annehmen), [Review](#review)); KI-Agenten sind willkommen ([Mit KI-Werkzeugen](#mit-ki-werkzeugen)).
+5. **Pull Request:** als Entwurf öffnen, dann die [nötigen Prüfungen](#welche-prüfungen-nötig-sind) mitbringen; KI-Agenten sind willkommen ([Mit KI-Werkzeugen](#mit-ki-werkzeugen)).
 6. **Merge:** per Squash bei grüner CI, durch einen Maintainer oder mit seiner Zustimmung ([Wer mergt was](#wer-mergt-was)).
 
 ## Etwas übernehmen
@@ -105,7 +105,7 @@ Aufgaben stehen im [Project „Roadmap Haben“](https://github.com/orgs/Speiche
     - Er lehnt mit Begründung ab, wenn das Issue schon vergeben ist, noch keine Karte hat oder die Karte schon in „Im nächsten Release“ oder „Erledigt“ steht. Eine Karte in „In Arbeit“ ohne Zuweisung, etwa weil ein Pull Request sie vorgezogen hat, lässt sich übernehmen.
     - Wie viele Karten jemand übernimmt, ist nicht begrenzt.
 3. **Nachfragen und Freigeben:** Kommt 14 Tage lang weder ein Pull Request mit `Refs` oder `Umgesetzt` noch ein Kommentar von dir, fragt der Workflow im Issue nach. Kommt danach sieben Tage nichts, hebt er die Zuweisung auf, und die Karte geht zurück nach „Geplant“. Wer aufhören will, kommentiert `/freigeben`; ein Maintainer kann eine Zuweisung jederzeit von Hand ändern, etwa wenn der Plan nicht passt.
-4. **Bauen:** wie im Folgenden beschrieben, mit `Umgesetzt #…` in der Beschreibung und vor „Ready for review“ mit der [Selbstprüfung](#beiträge-annehmen). Ein früher Entwurf als Pull Request hilft, wenn du unsicher bist, ob der Weg passt.
+4. **Bauen:** wie im Folgenden beschrieben, mit `Umgesetzt #…` in der Beschreibung und vor „Ready for review“ mit den [nötigen Prüfungen](#welche-prüfungen-nötig-sind). Ein früher Entwurf als Pull Request hilft, wenn du unsicher bist, ob der Weg passt.
 
 ## Branches, Titel und Commits
 
@@ -116,7 +116,7 @@ Aufgaben stehen im [Project „Roadmap Haben“](https://github.com/orgs/Speiche
 - **Entwurf:** Ein Pull Request bleibt Entwurf, solange noch an ihm gearbeitet wird; die CI startet erst mit „Ready for review“.
     - Danach belegt jeder Push alle Jobs neu, und die Runner teilt sich die ganze Organisation: Commits sammeln und gemeinsam pushen, auch im Review (die Fixes einer Runde mit einem Push).
     - Für größere Nacharbeit setzt der Autor zurück auf Entwurf (`gh pr ready --undo`).
-    - Die CI lässt Jobs aus, die die Änderung nicht berührt, bei reinem Markdown alles außer dem Doku-Build (Job `changes` in `ci.yml`); `container`, `dev-compose`, `e2e-sso` und `e2e-webkit` laufen im Pull Request nur bei passenden Änderungen.
+    - Bei reinen Markdown-Änderungen genügt der Doku-Build. Ausgenommen sind gelöschte oder verschobene Dateien und alle Dateien unter `apps/web/drizzle/`. Der Job `changes` in `ci.yml` wählt für jeden Pull Request die passenden Prüfungen aus, darunter `container`, `dev-compose`, `e2e-sso` und `e2e-webkit`.
     - Auf `main` laufen die Prüfungen der E-Rechnung und der Images für Nutzer ebenso nur bei passenden Änderungen, ein neuer Merge bricht den Lauf des vorigen ab; nachts und vor jedem Release läuft die Vollprüfung (`ci-voll.yml`).
 - **Titel:** `Bereich: was sich ändert (#Issue)`, etwa „Belege: eigene Ausgangsrechnung beim Upload erkennen (#104)“.
     - Die Nummer nur, falls es ein Issue gibt. Jede Nummer aus `Umgesetzt #…` gehört hinein; bei `Refs #…` nur, wenn es ein Issue ist und kein anderer Pull Request.
@@ -190,70 +190,43 @@ Die ganze Vitest-Suite läuft lokal kein zweites Mal, alle Ende-zu-Ende-Tests la
 > [!CAUTION]
 > Beide Datenbanken leeren die Tests (siehe [Tests](entwicklung.md#tests)). Nie auf einen Server mit echten Daten zeigen lassen.
 
+## Welche Prüfungen nötig sind
+
+| Der Pull Request ändert | Nötig |
+| --- | --- |
+| egal was | Selbstprüfung (`beitrag-pruefen`, [Beiträge annehmen](#beiträge-annehmen)) |
+| Code | TDD-Review (`tdd-review`, [Review](#review)) |
+| Markdown, `docs/`, `mkdocs.yml`, `LICENSE` | [Doku-Prüfung](#doku-prüfung) (`doku-pruefen`) |
+| Eingänge von außen (Formular, Server Function, API, Import), Rechte, Geheimnisse, neue Pakete, Workflows, Container | Sicherheitsprüfung (`sicherheit-pruefen`), ein Befund nur mit Angriffstest |
+| sichtbar die Oberfläche | [Bilder vorher und nachher](#was-in-einen-pull-request-gehört) und Design-Prüfung (`design-pruefen`) |
+| fachlich Heikles | Quelle und Gegenrechnung, „OK“ des Maintainers ([Wer mergt was](#wer-mergt-was)) |
+
+- Zuerst läuft die Selbstprüfung, dann die übrigen nebeneinander, jede durch jemanden, der nicht mitgeschrieben hat, oder in einem frischen Agenten.
+- Trifft eine Zeile nur dem Pfad nach zu, genügt im Prüfkommentar „nicht nötig, weil …“.
+- Nach weiteren Commits genügt ein Nachtrag für das, was sie ändern; außer bei der Selbstprüfung kommt auch er von jemandem, der nicht mitgeschrieben hat, oder aus einem frischen Agenten.
+- Ändert ein Pull Request nur Werte in Datendateien unter `test-fixtures/` (CSV, JSON, XML) und sonst nichts, auch keine Skripte dort, genügen ein unabhängiges Review und ein Blick des Maintainers auf den Diff.
+
 ## Automatische Prüfungen der Regeln
 
 Was sich sicher entscheiden lässt, prüft ein Skript; was nicht, erscheint als Hinweis.
 
-- **Vor dem Push** meldet `bun scripts/pr-regeln/pruefen.ts --titel "…" --beschreibung <datei>` dasselbe wie der Workflow „PR-Regeln“, nur mit git und in unter einer Sekunde; verglichen wird mit `origin/main` (`--basis` für einen anderen Stand). Den Hinweis auf Selbstprüfung und Review gibt es nur im Workflow.
+- **Vor dem Push** prüft die [Werkbank](https://github.com/Speicherstadt/werkbank#entwicklung) auf dem Stand aus `.github/workflows/pr-regeln.yml` mit `bun ../werkbank/werkzeug/pr-regeln/pruefen.ts --titel "…" --beschreibung <datei>` die PR-Regeln lokal in unter einer Sekunde. Der Workflow prüft zusätzlich die Skills mit `werkzeug/skills/pruefen.ts`. Die PR-Regeln vergleichen den Branch mit `origin/main` (`--basis` für einen anderen Stand). Den Hinweis auf Selbstprüfung und Review gibt es nur im Workflow.
 - **Im Pull Request** steht, was „PR-Regeln“ meldet, als ein Kommentar, bei jedem Push aktualisiert (Workflow „PR-Regeln Kommentar“; er startet aus der Fassung auf `main`, eine Änderung an ihm wirkt also erst nach dem Merge).
 - **`checks`** ist das gemeinsame Paket [`@firsttris/checks`](https://github.com/firsttris/workflows#checks), eingestellt in `checks.json`. Nennt `bun run lint` einen Befehl mit `--clean` (`.checks/large-files.txt`, `.checks/let.txt`) oder `--aufraeumen` (`altstellen.json`), läuft er im selben Pull Request, und die geänderte Liste wird mitcommittet.
+- Nach dem Aufteilen von Komponenten aktualisiert `bunx checks props --clean` die Liste in `.checks/props.txt`.
 
-??? info "Alle Regeln, die ein Skript prüft"
-
-    | Regel | Prüfung | Wirkung |
-    | --- | --- | --- |
-    | Module nur über `index.ts` importieren | `scripts/modulgrenzen/` in `bun run lint` | Fehler |
-    | Ein Modul importiert nur Module, die in `scripts/modulgrenzen/schichten.ts` vor ihm stehen, außer den Ausnahmen dort | `scripts/modulgrenzen/` in `bun run lint` | Fehler |
-    | Pakete importieren nichts aus `apps/` | `scripts/modulgrenzen/` in `bun run lint` | Fehler |
-    | Jede Seite in `e2e/seiten.spec.ts` und `e2e/barrierefreiheit.spec.ts`, außer den Ausnahmen in `.checks/pages.txt` | `checks pages` in `bun run lint` | Fehler |
-    | Höchstens 400 Zeilen je Datei, außer den alten in `.checks/large-files.txt` | `checks file-size` in `bun run lint` | Fehler |
-    | `padding*`, `margin*`, `gap`, `row-gap` und `column-gap` in `apps/web/src/**/*.css` und in `style={…}` der TSX-Dateien auf dem 4px-Raster ([DESIGN.md](https://github.com/Speicherstadt/haben/blob/main/DESIGN.md#schrift-und-abstände)), außer den alten Stellen in `scripts/raster/altstellen.json` | `scripts/raster/` in `bun run lint` | Fehler |
-    | Kein `let` in `.ts`, `.tsx`, `.js` und `.mjs` ohne Tests ([Konventionen](entwicklung.md#konventionen), „Funktional statt objektorientiert“), außer den alten Stellen in `.checks/let.txt` und denen mit `// let: <Grund>` direkt darüber | `checks let` in `bun run lint` | Fehler |
-    | Höchstens 80 Zeilen je Funktion ohne Leerzeilen, außer in Tests | Biome-Regel `noExcessiveLinesPerFunction` im Editor und in `bun run lint` | Hinweis |
-    | Formularfelder über `Field`, kein eigenes Element mit der Klasse `field` (außer `<fieldset className="field">` für eine Gruppe) | `scripts/felder/` (Biome-Regel) in `bun run lint`; dazu die Prüfung `fieldsOffComponent` im Test „Ohne axe-Verstöße (WCAG 2.2 AA), Felder und Kontrollkästchen“ in `e2e/barrierefreiheit.spec.ts` | Fehler |
-    | Auswahllisten über `Field`, kein `<select>` außerhalb | `scripts/felder/keine-nackte-auswahl.grit` (Biome-Regel) in `bun run lint`; Ausnahmen mit `// biome-ignore lint/plugin: Grund` | Fehler |
-    | Jedes `<form>` mit `noValidate`, damit der Browser keine eigene Prüfblase zeigt ([DESIGN.md](https://github.com/Speicherstadt/haben/blob/main/DESIGN.md#gesperrte-knöpfe)) | `scripts/felder/kein-form-ohne-novalidate.grit` (Biome-Regel) in `bun run lint` | Fehler |
-    | Breite Tabellen (`.report-table` ohne `stack-table`) über `ScrollTable` oder in einer `ScrollBox`, `.data-table` nur in einer `ScrollBox`, kein eigenes `.table-scroll` ([DESIGN.md](https://github.com/Speicherstadt/haben/blob/main/DESIGN.md#barrierefreiheit)) | `scripts/tabellen/keine-nackte-tabelle.grit` (Biome-Regel) in `bun run lint`; Ausnahmen mit `// biome-ignore lint/plugin: Grund` | Fehler |
-    | Karten (`card`) ohne eigene Breite im `style` ([DESIGN.md](https://github.com/Speicherstadt/haben/blob/main/DESIGN.md#seitenbreite)) | `scripts/karten/keine-eigene-breite.grit` (Biome-Regel) in `bun run lint`; Ausnahmen mit `// biome-ignore lint/plugin: Grund` | Fehler |
-    | Kein `as Cents`, `as BasisPoints`, `as Millis` oder `as Prozent` ([Einheit im Typ](entwicklung.md#konventionen)) | `scripts/einheiten/kein-as-einheit.grit` (Biome-Regel) in `bun run lint` | Fehler |
-    | Jede Spalte vom Typ `Cents` ist `bigint` mit `mode: "number"` ([Einheit im Typ](entwicklung.md#konventionen)) | `scripts/einheiten/pruefen.ts` in `bun run lint` | Fehler |
-    | Kein natives Aufklappen: `<details>` nur in `EinklappAbschnitt`, kein Dreieck (`▶`, `▸`, `▾` …) in TSX-Dateien ([DESIGN.md](https://github.com/Speicherstadt/haben/blob/main/DESIGN.md#aufklappen)), außer den alten Stellen in `scripts/aufklappen/altstellen.json` | `scripts/aufklappen/` in `bun run lint` | Fehler |
-    | Kein `waitForTimeout` in Playwright-Tests ([Ende-zu-Ende-Tests](entwicklung.md#ende-zu-ende-tests-mit-playwright)) | `scripts/warten/keine-feste-wartezeit.grit` (Biome-Regel) in `bun run lint` | Fehler |
-    | Alte große Datei wächst um 20 Zeilen oder mehr (außer `schema.ts`) | `scripts/pr-regeln/` | Hinweis |
-    | Funktion über 80 Zeilen neu oder gewachsen, außer in Tests | `scripts/pr-regeln/`, gezählt wie die Biome-Regel | Hinweis |
-    | Seite unter `docs/` wächst über 8.000 Wörter oder darüber um 300 und mehr ([Seiten der Doku](entwicklung.md#befehle)) | `scripts/pr-regeln/` | Hinweis |
-    | Absatz oder Listenpunkt unter `docs/` (ohne ADRs) mit mehr als 100 Wörtern, neu oder geändert ([Befehle](entwicklung.md#befehle), „Kurz halten“) | `scripts/pr-regeln/` | Hinweis |
-    | Titel `Bereich: was sich ändert`, `(#Issue)` für jedes Issue aus `Umgesetzt` (fehlt eins aus `Refs`: Hinweis) | `scripts/pr-regeln/`, Workflow „PR-Regeln“ | Fehler |
-    | Issues mit `Umgesetzt #…` oder `Refs #…`, nicht `Closes` oder `Fixes` | `scripts/pr-regeln/`, Workflow „PR-Regeln“ | Fehler |
-    | Doku zum geänderten Verhalten | `scripts/pr-regeln/`: Code unter `apps/web/src`, `apps/firmenportal/src` oder `packages/*/src` ohne Änderung in `docs/` | Hinweis |
-    | Bugfix beginnt mit einem Test | `scripts/pr-regeln/`: `fix`-Commit ohne geänderten Test | Hinweis |
-    | Selbstprüfung und unabhängiges Review mitbringen ([Beiträge annehmen](#beiträge-annehmen)) | `scripts/pr-regeln/`: Pull Request außerhalb des Entwurfs von jemandem ohne Schreibrecht, nennt `tdd-review` für Code, `doku-pruefen` für Markdown (`docs/`, `mkdocs.yml`, `LICENSE`), bei beidem beide | Hinweis |
-    | Neue Abhängigkeit nur mit Begründung ([Konventionen](entwicklung.md#konventionen), „Wenige Abhängigkeiten“) | `scripts/pr-regeln/`: neues Paket in einer `package.json` (auch von `devDependencies` nach `dependencies`); ohne den Paketnamen unter `## Neue Abhängigkeiten` in der Beschreibung Fehler | Hinweis, ohne Begründung Fehler |
-    | Fachlich heikle Pfade: Merge erst nach „OK“ des Maintainers ([Wer mergt was](#wer-mergt-was)) | `scripts/pr-regeln/`: Dateien unter `HEIKEL` in `regel.ts` | Hinweis |
-    | Skills: Beschreibung höchstens 320 Zeichen, Hauptteil höchstens 1.500 Wörter (außer erzeugten), jede Datei unter `references/` in `SKILL.md` genannt und vorhanden; `CLAUDE.md` und `AGENTS.md` höchstens 10.000 Zeichen, jeder Skill in `AGENTS.md` genannt ([Befehle](entwicklung.md#befehle), „Skills“) | `scripts/skills/` in `bun run lint` | Fehler |
-    | Jedes Feld der Belegvorlagen im Feldvertrag, mit Beschreibung | `layout-schema.test.ts` in `bun run test` | Fehler |
-    | Kein Feld einer Version fällt weg, wird umbenannt oder wechselt den Typ | `layout-schema.test.ts` gegen `layout-schema.v<n>.json` | Fehler |
-    | Alte Layouts ergeben mit heutigen Daten ein PDF | `layout-kompatibel.test.ts` mit `templates/kompatibel/` | Fehler |
-    | Skill `belegvorlage` und Feldtabellen aktuell | `layout-anleitung.test.ts` | Fehler |
-    | Eyebrow der Menüseiten ist `menueGruppe(…)`, nicht von Hand getippt | `menue-gruppe.test.ts` in `bun run test` | Fehler |
-    | Doku baut ohne Warnung | Workflow „Docs“ auch im Pull Request | Fehler |
-    | Jede Seite in `docs/` mit `description:` im Front Matter | Workflow „Docs“ (`docs.yml`) | Fehler |
-    | Leerzeile vor jeder Liste in `docs/` ([Seiten der Doku](entwicklung.md#befehle), „Listen“) | `scripts/doku-listen/` im Workflow „Docs“ | Fehler |
-    | Jede versiegelte, nur anhängbare oder gegen Löschen gesperrte Tabelle und jede, deren Löschen das Audit-Log aufzeichnet, hat einen Trigger vor `TRUNCATE` | `apps/web/src/server/db/truncate.test.ts` in `bun run test` (mit Postgres) | Fehler |
-    | Jede nur anhängbare Tabelle hat ein Siegel oder steht mit Audit-Trigger in `haben_audited_append_only_tables()` | `apps/web/src/server/modules/auswertungen/integrity-anhaengbar.test.ts` in `bun run test` (mit Postgres) | Fehler |
-
-    Wie die Prüfungen im Einzelnen entscheiden und wo sie nicht hinsehen, steht in den Kommentaren der Skripte und des Pakets.
+Alle Regeln, die ein Skript prüft, stehen in einer [eigenen Liste](regeln-skripte.md).
 
 ### Wenn eine Prüfung anschlägt
 
-Titel, Issue-Verweise, Dateigröße, 4px-Raster und Selbstprüfung sagen in der Meldung selbst, was zu tun ist. Sonst:
+Titel, Issue-Verweise, Dateigröße, 4px-Raster, Jahresbezug und Selbstprüfung sagen in der Meldung selbst, was zu tun ist. Sonst:
 
 | Meldung | Was tun |
 | --- | --- |
 | Modulgrenzen | Den fehlenden Namen in der `index.ts` des anderen Moduls ergänzen. Steht das andere Modul höher, gehört der Code meist woanders hin ([Module im Server](architektur.md#module-im-server)); was ein Paket aus `apps/` braucht, in das Paket verschieben. |
 | Seitenabdeckung | Die neue Seite in beide Spec-Dateien aufnehmen, nicht in `.checks/pages.txt`; dort stehen nur Seiten mit Grund (`<spec> <seite> <grund>`), etwa reine Weiterleitungen. Wer eine mit `open` markierte Seite in die Spec aufnimmt, streicht ihre Zeile. |
 | Funktionslänge | Eine neue oder über 80 Zeilen gewachsene Funktion vor dem Merge teilen: Ein Teil kommt in eine eigene Funktion mit Namen; wächst eine schon lange, kommt das Neue in eine eigene. Ein Grund in der Beschreibung reicht hier nicht. Ältere lange Funktionen in den berührten Dateien teilt der Pull Request gleich mit, wo es ohne großen Umbau geht (Pfadfinder-Regel); Pflicht ist das nicht. |
-| Felder und Auswahllisten | Das Feld in `Field` setzen; eine bewusst allein stehende Liste bekommt `// biome-ignore lint/plugin: Grund`. |
+| Felder und Auswahllisten | Das Feld in `Field` setzen, mehrere Eingaben unter einem Namen in `FieldGroup`. Eine bewusst allein stehende Liste bekommt `// biome-ignore lint/plugin: Grund`. |
 | Alte große Datei wächst, Doku-Seite zu lang, Code ohne Doku, Fix ohne Test | Beheben, oder der Grund steht in der Beschreibung (bleibt in der Datei, weil …; Refactor ohne neues Verhalten; Fix an nichts Testbarem wie der CI). |
 
 ## Mit KI-Werkzeugen
@@ -295,10 +268,9 @@ Bevor ein Pull Request ins [Review](#review) geht, egal von wem, beantwortet ein
 
 - Beitragende beantworten die vier Fragen vor „Ready for review“ selbst, in einem frischen Agenten oder durch jemand anderen, bessern nach und posten das Ergebnis mit Belegen und offenen Fragen als Kommentar.
 - Sie läuft einmal; was danach nachgebessert wird, kommt als Nachtrag mit den Commits in denselben Kommentar. Eine neue braucht erst ein geänderter Umfang oder Ansatz.
-- Danach bringen Beitragende auch das unabhängige [Review](#review) mit, durch jemand anderen oder einen frischen Agenten (Punkt 1).
+- Danach bringen Beitragende auch die übrigen [nötigen Prüfungen](#welche-prüfungen-nötig-sind) mit.
 - Dann prüft der Maintainer die Selbstprüfung nur nach und reviewt nicht noch einmal. Ob die Änderung gewollt ist und ob es einen besseren Weg gibt (Frage 3), entscheidet er weiter selbst; bei fachlich heiklen Änderungen liest er mindestens eine Quelle selbst und rechnet einen Fall gegen.
-- Bei Beitragenden ohne Schreibrecht prüfen wir erst, wenn beides vorliegt und bis zu ihrem letzten Commit reicht; sonst bitten wir einmal im Pull Request darum. Was sie auf unsere Befunde hin nachbessern, prüfen wir selbst.
-- Ändert ein Pull Request nur Werte in Datendateien unter `test-fixtures/` (CSV, JSON, XML) und sonst nichts, auch keine Skripte dort, genügen ein unabhängiges Review und ein Blick des Maintainers auf den Diff.
+- Bei Beitragenden ohne Schreibrecht prüfen wir erst, wenn alles vorliegt und bis zu ihrem letzten Commit reicht; sonst bitten wir einmal im Pull Request darum. Was sie auf unsere Befunde hin nachbessern, prüfen wir selbst.
 
 **Ergebnis:**
 
@@ -310,9 +282,9 @@ Rückmeldungen folgen dem [Verhaltenskodex](https://github.com/Speicherstadt/hab
 
 ### Review
 
-Jeder Pull Request mit Code bekommt vor dem Merge ein unabhängiges **TDD-Review**, jeder mit Markdown eine [Doku-Prüfung](#doku-prüfung); ändert er beides, laufen beide nebeneinander, von zwei Prüfern. Berührt der Code Eingänge von außen, Rechte, Geheimnisse, neue Abhängigkeiten, Workflows oder Container, prüft parallel ein weiterer Agent mit `sicherheit-pruefen` (Befund nur mit Angriffstest). Mit Claude Code führt der Skill `tdd-review` durch.
+Welche Prüfungen ein Pull Request vor dem Merge braucht, steht unter [Welche Prüfungen nötig sind](#welche-prüfungen-nötig-sind). Für das unabhängige **TDD-Review** gilt (mit Claude Code führt der Skill `tdd-review` durch):
 
-1. **Unabhängig:** Wer den Code geschrieben hat, reviewt ihn nicht selbst. Ein KI-Agent, der mitgeschrieben hat, startet dafür einen neuen Agenten ohne diesen Verlauf; der ist unabhängig, auch wenn ihn der Autor gestartet hat. Ein mitgebrachtes Review dieser Art (Schritte 2 bis 5 im Pull Request erkennbar) zählt, außer nach seinem Abschlusskommentar kamen noch Commits dazu, wir haben selbst Commits ergänzt oder ein fachlicher Zweifel bleibt.
+1. **Unabhängig:** Wer den Code geschrieben hat, reviewt ihn nicht selbst. Ein KI-Agent, der mitgeschrieben hat, startet dafür einen neuen Agenten ohne diesen Verlauf; der ist unabhängig, auch wenn ihn der Autor gestartet hat. Ein mitgebrachtes Review dieser Art (Schritte 2 bis 5 im Pull Request erkennbar) zählt, außer nach seinem Abschlusskommentar kamen noch Commits ohne Nachtrag dazu, wir haben selbst Commits ergänzt oder ein fachlicher Zweifel bleibt.
 2. **Nur mit rotem Test:** Jeder Verdacht wird ein Test im bestehenden Framework. Nur ein Test, der auf dem Stand des Pull Requests fehlschlägt, ist ein Befund; Stil und Namen sind keiner.
     - Einzige Ausnahme ist die **Gegenprobe** beim Verdacht, dass neue oder geänderte Logik keinen Test hat: die Zeile probeweise entfernen oder verfälschen. Bleibt jeder Test grün (übersprungene zählen nicht), ist die Zeile ungetestet.
     - Der Test, der nur mit der Probeänderung rot wird, ist dann der Befund. Er kommt ohne Fix als eigener Commit auf den Branch.
@@ -337,13 +309,13 @@ Jeder Pull Request mit Code bekommt vor dem Merge ein unabhängiges **TDD-Review
 
 | Änderung | Gemergt wird |
 | --- | --- |
-| Alles nach Review (und Doku-Prüfung) bei grüner CI auf dem aktuellen Stand | vom Maintainer oder, mit dessen Zustimmung, von einem Collaborator, selbst oder über einen Agenten, den sie dafür aufrufen (Skills `beitrag-pruefen`, `prs-abarbeiten`) |
-| Fachlich heikel: was gebucht, versteuert, an ELSTER oder die Sozialversicherung gemeldet, ausgewertet oder festgeschrieben wird, dazu Migrationen auf bestehenden Daten | erst nach einem „OK“ des Maintainers auf eine kurze Zusammenfassung mit Quelle und Gegenrechnung ([Beiträge annehmen](#beiträge-annehmen)); „PR-Regeln“ weist bei den Pfaden in `HEIKEL` (`scripts/pr-regeln/regel.ts`) darauf hin, Buchungslogik anderswo und eine neue Version von `@speicherstadt/gobd-kern` erkennt die Prüfung selbst |
+| Alles nach den [nötigen Prüfungen](#welche-prüfungen-nötig-sind) bei grüner CI auf dem aktuellen Stand | vom Maintainer oder, mit dessen Zustimmung, von einem Collaborator, selbst oder über einen Agenten, den sie dafür aufrufen (Skills `beitrag-pruefen`, `prs-abarbeiten`) |
+| Fachlich heikel: was gebucht, versteuert, an ELSTER oder die Sozialversicherung gemeldet, ausgewertet oder festgeschrieben wird, dazu Migrationen auf bestehenden Daten | erst nach einem „OK“ des Maintainers auf eine kurze Zusammenfassung mit Quelle und Gegenrechnung ([Beiträge annehmen](#beiträge-annehmen)); „PR-Regeln“ weist auf Pfade und Paketversionen aus `.github/werkbank.json` hin, Buchungslogik anderswo prüft der Reviewer |
 | Ohne Issue, grundsätzliche Entscheidung, Ablehnen | entscheidet der Maintainer zuerst |
 | Release | nur nach ausdrücklichem „OK“ des Maintainers ([Veröffentlichen](entwicklung.md#veröffentlichen)) |
 | Ein Check ist auf dem Pull Request rot und auf `main` genauso: derselbe Job mit demselben Fehler | trotzdem, wie oben, wenn der Pull Request die fehlschlagende Stelle nicht berührt und nicht fachlich heikel ist; der Merge-Kommentar verlinkt den roten Lauf auf `main` |
 | Reparatur eines roten `main` | direkt auf `main`, vom Maintainer oder auf seine Anweisung: nur was den Check wieder grün macht, nichts fachlich Heikles (sonst als Pull Request), kein Test abgeschwächt; die Commit-Nachricht verlinkt den roten Lauf. Danach prüft jemand anderes den Commit, Befunde kommen als Pull Request |
-| Rote CI, die der Pull Request verursacht oder die auf `main` nicht genauso rot ist, offener schwerer Befund nach vier Runden, Code ohne TDD-Review, Markdown ohne Doku-Prüfung | nicht |
+| Rote CI, die der Pull Request verursacht oder die auf `main` nicht genauso rot ist, offener schwerer Befund nach vier Runden, eine nötige Prüfung fehlt | nicht |
 
 Haben steht unter der AGPL-3.0.
 

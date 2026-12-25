@@ -22,7 +22,9 @@ import { customLayoutJob, dataForVersion, layoutRenderer } from "./layout-render
 import { removeLayout } from "./layout-loeschen.ts";
 import { fontsForRender } from "./schriften.ts";
 import { checkLayoutSwitch, loadDesign, lockFooter } from "./letterhead.ts";
+import { profilZumSchreiben } from "./markenprofil-zeile.ts";
 import { testStubPdf } from "./layout-test-pdf.ts";
+import { mitBriefpapier } from "./briefpapier.ts";
 
 /*
  * Eigene Belegvorlagen (#113): hochladen, benennen, löschen und je Belegart zuordnen. Ein Layout gilt für alles, was ab
@@ -286,51 +288,50 @@ async function layoutArt(ref: LayoutRef): Promise<"beleg" | "mahnung" | null> {
 }
 
 /** Ordnet einer Belegart ein Layout zu; ein eigenes muss zur Art passen (Mahnung oder Beleg) */
-export async function assignLayout(actor: string, type: LayoutDocumentType, ref: LayoutRef): Promise<void> {
+export async function assignLayout(actor: string, type: LayoutDocumentType, ref: LayoutRef, profil?: string | null): Promise<void> {
   const art = await layoutArt(ref);
   if (art && art !== artFor(type))
     throw new LayoutError(art === "mahnung" ? "Ein Layout für Mahnungen passt nur zu Mahnungen." : "Mahnungen brauchen ein Layout für Mahnungen.");
-  await zuordnen(actor, [type], ref);
+  await zuordnen(actor, [type], ref, profil);
 }
 
 /**
  * Ein Layout für alle Belegarten, zu denen es passt: ein eingebautes für alle, ein eigenes für Belege oder nur für die
  * Mahnung. Die übrigen behalten ihr Layout. Gibt die Belegarten zurück, die es bekommen haben.
  */
-export async function assignLayoutToAll(actor: string, ref: LayoutRef): Promise<LayoutDocumentType[]> {
+export async function assignLayoutToAll(actor: string, ref: LayoutRef, profil?: string | null): Promise<LayoutDocumentType[]> {
   const art = await layoutArt(ref);
   const types = LAYOUT_DOCUMENT_TYPES.filter((type) => !art || art === artFor(type));
-  await zuordnen(actor, types, ref);
+  await zuordnen(actor, types, ref, profil);
   return types;
 }
 
-async function zuordnen(actor: string, types: readonly LayoutDocumentType[], ref: LayoutRef): Promise<void> {
+async function zuordnen(actor: string, types: readonly LayoutDocumentType[], ref: LayoutRef, profil?: string | null): Promise<void> {
   const neu = Object.fromEntries(types.map((type) => [type, { kind: ref.kind, id: ref.id }]));
   await withActor(actor, async (tx) => {
     await lockFooter(tx);
-    const current = await loadDesign(tx);
+    const id = profil ? await profilZumSchreiben(tx, profil) : null;
+    const current = await loadDesign(tx, id);
     await checkLayoutSwitch(tx, current, { ...current, layouts: { ...current.layouts, ...neu } });
     const profiles = schema.letterheadProfiles;
     // In der Datenbank zusammenführen, wie saveDesign: Zwei gleichzeitige Zuordnungen überschreiben sich nicht
+    const settings = sql`jsonb_set(letterhead_profiles.settings, '{layouts}', coalesce(letterhead_profiles.settings->'layouts', '{}'::jsonb) || ${JSON.stringify(neu)}::jsonb)`;
+    if (id) {
+      await tx.update(profiles).set({ settings, updatedAt: new Date() }).where(eq(profiles.id, id));
+      return;
+    }
     await tx
       .insert(profiles)
       .values({ name: "Standard", isDefault: true, settings: { ...current, layouts: { ...current.layouts, ...neu } } })
-      .onConflictDoUpdate({
-        target: profiles.isDefault,
-        targetWhere: sql`${profiles.isDefault}`,
-        set: {
-          settings: sql`jsonb_set(letterhead_profiles.settings, '{layouts}', coalesce(letterhead_profiles.settings->'layouts', '{}'::jsonb) || ${JSON.stringify(neu)}::jsonb)`,
-          updatedAt: new Date(),
-        },
-      });
+      .onConflictDoUpdate({ target: profiles.isDefault, targetWhere: sql`${profiles.isDefault}`, set: { settings, updatedAt: new Date() } });
   });
 }
 
 export class LayoutRenderError extends LayoutError {}
 
-/** Das eigene Layout, das für die Belegart gilt; null = eingebaut */
-export async function customLayoutFor(type: LayoutDocumentType, q: Db | Tx = db) {
-  const ref = (await loadDesign(q)).layouts[type];
+/** Das eigene Layout, das im Markenprofil für die Belegart gilt; null = eingebaut */
+export async function customLayoutFor(type: LayoutDocumentType, profil?: string | null, q: Db | Tx = db) {
+  const ref = (await loadDesign(q, profil)).layouts[type];
   if (ref.kind !== "eigen") return null;
   const [row] = await q.select().from(schema.belegLayouts).where(eq(schema.belegLayouts.id, ref.id));
   if (!row) throw new LayoutRenderError("Das zugeordnete Layout gibt es nicht mehr. Bitte unter Einstellungen › Beleggestaltung ein anderes wählen.");
@@ -348,7 +349,7 @@ export async function mitEingebautemLayout(
   entwurf?: Record<string, Record<string, string>>,
   q: Db | Tx = db,
 ): Promise<Letterhead> {
-  const design = await loadDesign(q);
+  const design = await loadDesign(q, letterhead.profil);
   const ref = design.layouts[type];
   if (ref.kind !== "eingebaut") return letterhead;
   return { ...letterhead, layout: { id: ref.id, optionen: entwurf?.[ref.id] ?? design.layoutOptions[ref.id] ?? {} } };
@@ -360,11 +361,11 @@ export async function mitEingebautemLayout(
  * bevor eine Vorlage gesetzt oder das XML erzeugt ist (#609); der zweite bekommt das PDF aus dem Render-Prozess.
  */
 export async function withCustomLayout<T>(type: LayoutDocumentType, letterhead: Letterhead, build: (letterhead: Letterhead) => T, q: Db | Tx = db): Promise<T> {
-  const layout = await customLayoutFor(type, q);
+  const layout = await customLayoutFor(type, letterhead.profil, q);
   if (!layout) {
     const mitLayout = await mitEingebautemLayout(type, letterhead, undefined, q);
     const stub = testStubPdf();
-    return build(stub && !mitLayout.pdfFrom ? { ...mitLayout, pdfFrom: () => stub } : mitLayout);
+    return mitBriefpapier(await build(stub && !mitLayout.pdfFrom ? { ...mitLayout, pdfFrom: () => stub } : mitLayout), mitLayout);
   }
   // Kennt das Layout die Stelle der Pflichtangaben nicht, bekommt es sie nur über legal (#1651)
   const eigener = { ...letterhead, legalFieldOnly: !kenntPflichtangabenFelder(layout.source) };
@@ -386,7 +387,7 @@ export async function withCustomLayout<T>(type: LayoutDocumentType, letterhead: 
   try {
     const renderer = await rendererFor(layout);
     pdf = await renderer.renderPdf(
-      await customLayoutJob(layout, dataForVersion(layout.schemaVersion, request.data), eigener, await fontsForRender()),
+      await customLayoutJob(layout, dataForVersion(layout.schemaVersion, request.data), eigener, await fontsForRender(q)),
       request.date,
     );
   } catch (error) {
@@ -394,5 +395,5 @@ export async function withCustomLayout<T>(type: LayoutDocumentType, letterhead: 
       `Das Layout „${layout.name}“ ließ sich nicht setzen: ${typstMeldung(error)}. Bitte unter Einstellungen › Beleggestaltung ein anderes wählen.`,
     );
   }
-  return build({ ...eigener, pdfFrom: () => pdf });
+  return mitBriefpapier(await build({ ...eigener, pdfFrom: () => pdf }), eigener);
 }

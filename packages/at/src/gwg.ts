@@ -1,4 +1,4 @@
-import type { Cents } from "@haben/core";
+import { type Cents, kalenderjahr } from "@haben/core";
 import { istKalenderdatum } from "./kilometergeld.ts";
 
 // § 13 EStG 1988 idF BGBl. I Nr. 10/2022. Anwendungsbeginn ab 2023 nach § 124b Z 387 EStG 1988.
@@ -96,5 +96,5 @@ export function gwgSofortabschreibung(anlage: GwgAnlage): GwgErgebnis | null {
   // https://findok.bmf.gv.at/findok/volltext?segmentId=af531351-0c63-434c-bb8b-9bdca2368bf5 (Rz 1473)
   // https://findok.bmf.gv.at/findok/volltext?segmentId=82635c96-c216-41ce-a45c-ed88b4bcd843 (Rz 3896)
   // https://findok.bmf.gv.at/findok/volltext?segmentId=75723e4b-afa1-46ae-be0f-c0682cb9cecb (Rz 4623)
-  return { kosten, zulaessig: true, abzug: kosten, abzugsjahr: kosten === 0 ? null : Number(zahlung.datum.slice(0, 4)), grund: null };
+  return { kosten, zulaessig: true, abzug: kosten, abzugsjahr: kosten === 0 ? null : kalenderjahr(zahlung.datum), grund: null };
 }

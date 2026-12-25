@@ -6,22 +6,26 @@
  * (Modulgrenzen, scripts/modulgrenzen/regel.ts).
  */
 export { searchUmsatzsteuer, type VatReturnHit, type ZmSubmissionHit } from "./search.ts";
+export { kennzahlenJeKost1 } from "./vat-journal.ts";
 export { computeVatFigures, preflight, type PreflightIssue, type RevenueSource, type VatFigures } from "./vat-figures.ts";
 export {
   abgegebeneZeitraeume,
   aeltesterOffenerZeitraum,
   ersterBuchungsmonat,
-  ersterBuchungszeitraum,
+  ersterVoranmeldungszeitraum,
+  voranmeldungenAb,
   frequencyOverview,
   loadFrequencies,
   periodProblem,
   saveFrequency,
   saveFrequencyIn,
+  voranmeldungDesTags,
   type FrequencyOverview,
 } from "./zeitraum.ts";
-export { computedValues, createCorrection, recentSentReturns, returnsForPeriod, saveDraft, submissionsFor, submitReturn } from "./vat.ts";
+export { computedValues, createCorrection, recentSentReturns, returnsForPeriod, saveDraft, submissionsFor, submitReturn, ustvaAbgabe } from "./vat.ts";
 export { meinElsterUpload, meinElsterUstvaWerte } from "./mein-elster.ts";
 export {
+  dauerfristAbgabe,
   dauerfristFor,
   dauerfristOverview,
   kz39For,
@@ -31,7 +35,7 @@ export {
   submitDauerfrist,
   type DauerfristOverview,
 } from "./dauerfrist.ts";
-export { loadZmProtocol, submitZm, zmOverview, zmQuartale, zmSubmissions, type ZmOverview } from "./zm.ts";
+export { loadZmProtocol, submitZm, zmAbgabe, zmOverview, zmQuartale, zmSubmissions, type ZmOverview } from "./zm.ts";
 export { VatError } from "./vat.ts";
 export { uebernommeneJahre } from "./uebernommen.ts";
 export { filingsFor, loadFilingProtocol, vermerkeAbgabe, type VatReturnFiling, type VermerkInput } from "./vermerk.ts";
@@ -51,9 +55,11 @@ export {
   runDueFreigaben,
   wartendeVorsteuer,
 } from "./freigabe-faellig.ts";
+export { steuer13bKost1, vorsteuerKost1, vorsteuerkontoGewichte, zwischenkontoGewichte } from "./vorsteuer-kost1.ts";
 export { steuer13bAnteil } from "./steuer13b-anteil.ts";
 export { freigabeAmAusfuehrung, freigabeNachziehen, freigabeStornieren } from "./vorsteuer-freigabe.ts";
 export { belegAusAlterVersion } from "./alte-version.ts";
 export { belegeWieHeute } from "./beleg-alte-version.ts";
 export { zahlungenWieHeute } from "./zahlung-alte-version.ts";
 export { documentsMitEntnahme } from "./entnahme-zeilen.ts";
+export { abzugZeilen } from "./abzug-zeilen.ts";

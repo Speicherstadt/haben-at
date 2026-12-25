@@ -16,7 +16,7 @@ import type { ForeignInvoiceInput, ForeignInvoiceProposal, ForeignRead } from ".
 
 /** Ob die Datei ohne Formular übernommen werden kann, und wenn nicht, warum */
 export type Eindeutig =
-  | { eindeutig: true; angaben: ForeignInvoiceInput; nummer: string; kunde: string; steuer: string; brutto: number }
+  | { eindeutig: true; angaben: ForeignInvoiceInput; nummer: string; kunde: string; steuer: string; kostenstellen: string[]; brutto: number }
   | { eindeutig: false; nummer: string | null; grund: string };
 
 const REGULAERE_SAETZE = new Set([700, 1900]);
@@ -54,7 +54,10 @@ export function eindeutigeAngaben(
 ): { angaben: ForeignInvoiceInput } | { grund: string } {
   if (read === null) return { grund: "Das PDF enthält keine E-Rechnung." };
   if (read === "unlesbar") return { grund: "Die E-Rechnung im PDF lässt sich nicht lesen." };
-  if (proposal.cancels || read.invoice.isCreditNote) return { grund: "Ein Storno oder eine Gutschrift übernimmst du einzeln." };
+  if (proposal.cancels || proposal.korrigiert || proposal.vorStart || read.invoice.isCreditNote)
+    return { grund: "Ein Storno oder eine Rechnungskorrektur übernimmst du einzeln." };
+  // Eine Gutschrift prüft man einzeln: Ihre Steuer muss zur eigenen Versteuerung passen, und das entscheidet der Mensch
+  if (proposal.art === "gutschrift") return { grund: "Eine Gutschrift übernimmst du einzeln." };
   if (proposal.warnings.length > 0) return { grund: proposal.warnings.join(" ") };
   if (!proposal.contactId) {
     return {
@@ -78,11 +81,14 @@ export function eindeutigeAngaben(
       contactId: proposal.contactId,
       taxTreatment: steuer.treatment,
       exemptionReason: "",
-      taxDetails: null,
+      // Wie im Formular: Den Verkauf aus dem Anlagevermögen nennen nur die Angaben der REST-API (#2873)
+      taxDetails: proposal.assetDisposal ? { exemption: null, ancillary: null, foreignPlace: null, assetDisposal: true } : null,
       taxes: proposal.taxes,
       buyerOrderReference: proposal.buyerOrderReference,
       sellerOrderReference: proposal.sellerOrderReference,
       paymentReference: proposal.paymentReference,
+      kost1Id: proposal.kost1Id,
+      kost2Id: proposal.kost2Id,
     },
   };
 }

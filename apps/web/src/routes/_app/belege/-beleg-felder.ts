@@ -1,20 +1,13 @@
-import {
-  formatDecimal,
-  formatExchangeRate,
-  istTabellenkurs,
-  taxOf,
-  type AssetKind,
-  type AssetMethod,
-  type BasisPoints,
-  type SelfAssessedTax,
-} from "@haben/core";
+import { formatDecimal, formatExchangeRate, istTabellenkurs, taxOf, type BasisPoints, type SelfAssessedTax } from "@haben/core";
 import { useRef, useState } from "react";
 import { formatVorsteuerAnteil } from "../../../components/VorsteuerAnteil.tsx";
 import { inSteuerUndWaehrung } from "../../../components/WeitereAngaben.tsx";
+import { neuerSatz } from "../../../lib/steuersaetze.ts";
 import { confirmedRateOnLoad, taxRateDate } from "../../../lib/tax-rate-field.ts";
 import type { Detail } from "./-beleg-vorschau.tsx";
 import { type Basis, neuePosition, type PositionState, type SteuerLautBeleg } from "./-beleg-positionen.ts";
 import { abweichendeSteuer, positionenAusDetail } from "./-beleg-laden.ts";
+import { anlagenAusBeleg } from "./-beleg-anlagen.ts";
 import { gelesenOhnePosition } from "./-beleg-satz-vom-beleg.ts";
 
 // Eingabestand des Belegformulars: Felder und Positionen (useDocumentForm in -beleg-zustand.ts)
@@ -33,11 +26,10 @@ function useBelegdatenFields(doc: Detail["document"]) {
   const [serviceFrom, setServiceFrom] = useState(doc.serviceFrom ?? "");
   const [serviceTo, setServiceTo] = useState(doc.serviceTo ?? "");
   const [payment, setPayment] = useState(doc.payment);
-  // Angaben zur Anlage bei Kategorie „anlage“; Vorschläge laut AfA-Tabelle
-  const [assetName, setAssetName] = useState(doc.asset?.name ?? "");
-  const [assetKind, setAssetKind] = useState<AssetKind>(doc.asset?.kind ?? "edv");
-  const [assetMethod, setAssetMethod] = useState<AssetMethod>(doc.asset?.method ?? "digital");
-  const [assetYears, setAssetYears] = useState(doc.asset?.usefulLifeMonths ? String(doc.asset.usefulLifeMonths / 12) : "");
+  // „Bezahlt am“ (#3625): nur bei privat bezahlt, vorbelegt mit dem Belegdatum; leer heißt Belegdatum
+  const [paidAt, setPaidAt] = useState(doc.paidAt ?? doc.documentDate ?? "");
+  // Angaben zu den Anlagen bei Kategorie „anlage“ (#1469)
+  const [anlagen, setAnlagen] = useState(() => anlagenAusBeleg(doc.asset, doc.furtherAssets));
   const [note, setNote] = useState(doc.note);
   return {
     supplierName,
@@ -51,7 +43,11 @@ function useBelegdatenFields(doc: Detail["document"]) {
     invoiceNumber,
     setInvoiceNumber,
     documentDate,
-    setDocumentDate,
+    setDocumentDate: (next: string) => {
+      // Ein unverändertes oder leeres „Bezahlt am“ folgt dem Belegdatum, wie die Vorbelegung (#3625)
+      setPaidAt((prev) => (prev === "" || prev === documentDate ? next : prev));
+      setDocumentDate(next);
+    },
     dueDate,
     setDueDate,
     serviceFrom,
@@ -60,14 +56,10 @@ function useBelegdatenFields(doc: Detail["document"]) {
     setServiceTo,
     payment,
     setPayment,
-    assetName,
-    setAssetName,
-    assetKind,
-    setAssetKind,
-    assetMethod,
-    setAssetMethod,
-    assetYears,
-    setAssetYears,
+    paidAt,
+    setPaidAt,
+    anlagen,
+    setAnlagen,
     note,
     setNote,
   };
@@ -149,18 +141,34 @@ export function useDocumentFields(doc: Detail["document"], issues: Detail["issue
 export type DocumentFields = ReturnType<typeof useDocumentFields>;
 
 /**
+ * Tragen die gespeicherten Beträge eine frühere Rechnung? Bei § 13b ließ die frühere Maske die selbst geschuldete Steuer
+ * von Hand ändern. Bei einer Abrechnung über einen Zeitraum zählte eine Minus-Position beim Aufteilen der Differenz wie
+ * eine Plus-Position, und bei § 13b und Erwerb rechnete Haben die Steuer aus dem Nettobetrag heraus; beides meldet der Server
+ * am Feld `amounts` (abrechnungBetragIssues).
+ */
+export function betraegeVeraltet({
+  document: doc,
+  amounts,
+  issues,
+}: Pick<Detail, "amounts" | "issues"> & { document: Pick<Detail["document"], "currency" | "reverseCharge"> }): boolean {
+  if (issues.some((issue) => issue.feld === "amounts")) return true;
+  const fremd = doc.currency !== "EUR";
+  return Boolean(doc.reverseCharge) && amounts.some((a) => (fremd ? (a.originalTax ?? 0) : a.tax) !== taxOf(fremd ? (a.originalNet ?? 0) : a.net, a.taxRate));
+}
+
+/**
  * Positionen, Basis der Beträge, Steuer und Vorsteueranteil je Satz, Gesamt laut Beleg und ob etwas ungespeichert ist.
  * Bei § 13b und Erwerb stehen die Beträge netto, gezahlt wird ohne Steuer; sonst brutto wie auf dem Beleg.
  */
-export function useDocumentRows(data: Detail, calculateInitialTax: boolean) {
+export function useDocumentRows(data: Detail, aenderbar: boolean) {
   const { document: doc, amounts } = data;
   const fremd = doc.currency !== "EUR";
   // Netto bei § 13b und Erwerb (gezahlt wird ohne Steuer) und wenn die Auslesung Belegzeilen gelesen hat: Die stehen netto
   // auf dem Beleg, so zeigen die Positionen sie wie gelesen
   const [basis, setBasis] = useState<Basis>(doc.reverseCharge || data.lautBeleg?.zeilen ? "netto" : "brutto");
   const [positionen, setPositionen] = useState<PositionState[]>(() => {
-    const geladen = positionenAusDetail(data.positionen, amounts, fremd, basis);
-    return geladen.length > 0 ? geladen : [neuePosition([], 1900)];
+    const geladen = positionenAusDetail(data.positionen, amounts, fremd, basis, Boolean(doc.reverseCharge));
+    return geladen.length > 0 ? geladen : [neuePosition([], neuerSatz)];
   });
   // Steuer laut Beleg je Satz: ausgelesen (KI, E-Rechnung) steht sie da, wie sie auf dem Beleg steht; von Hand erfasst nur,
   // wo sie von der gerechneten abweicht, sonst folgt sie dem Netto der Positionen. Bei § 13b rechnet Haben sie immer
@@ -173,8 +181,10 @@ export function useDocumentRows(data: Detail, calculateInitialTax: boolean) {
       Boolean(doc.reverseCharge) || doc.status === "gebucht",
     ),
   );
+  // Bei einer Abrechnung über einen Zeitraum tragen die Beträge die Differenz und die Positionen die Kosten (#3005): Eine
+  // Steuer je Satz aus den Beträgen gehörte damit zu einer anderen Zahl als der Position, die sie überschreiben würde
   const [steuerLautBeleg, setSteuerLautBeleg] = useState<SteuerLautBeleg>(() =>
-    doc.reverseCharge
+    doc.reverseCharge || doc.abrechnung != null
       ? {}
       : {
           ...ohnePosition.steuer,
@@ -195,11 +205,8 @@ export function useDocumentRows(data: Detail, calculateInitialTax: boolean) {
   );
   // Gesamt laut Beleg (#1975), nur zum Abgleich; leer = kein Abgleich
   const [gesamt, setGesamt] = useState(doc.statedGross === null ? "" : formatDecimal(doc.statedGross));
-  // Altbestand mit § 13b: Die frühere Maske ließ die selbst geschuldete Steuer von Hand ändern; Haben rechnet sie neu, und
-  // der Beleg gilt als geändert, damit auch „Buchen“ sie zuerst speichert
-  const [dirty, setDirty] = useState(
-    () => calculateInitialTax && amounts.some((a) => (fremd ? (a.originalTax ?? 0) : a.tax) !== taxOf(fremd ? (a.originalNet ?? 0) : a.net, a.taxRate)),
-  );
+  // Beträge, die Haben beim Speichern neu rechnet, gelten als geändert, damit auch „Buchen“ sie zuerst speichert
+  const [dirty, setDirty] = useState(() => aenderbar && betraegeVeraltet(data));
   return {
     basis,
     setBasis,

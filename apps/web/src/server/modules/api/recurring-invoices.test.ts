@@ -8,6 +8,7 @@ describe.skipIf(!testDatabaseUrl)("REST-API für wiederkehrende Vorlagen (#1899,
   type Scope = import("../mcp/index.ts").TokenScope;
   let mcp: typeof import("../mcp/index.ts");
   let rechnungen: typeof import("../rechnungen/index.ts");
+  let createContactPerson: typeof import("../stammdaten/contact-persons.ts").createContactPerson;
   let sql: postgres.Sql;
   let createToken: string;
   let editToken: string;
@@ -24,6 +25,7 @@ describe.skipIf(!testDatabaseUrl)("REST-API für wiederkehrende Vorlagen (#1899,
     api = await import("./index.ts");
     mcp = await import("../mcp/index.ts");
     rechnungen = await import("../rechnungen/index.ts");
+    ({ createContactPerson } = await import("../stammdaten/contact-persons.ts"));
     await mcp.setMcpEnabled(actor, true);
     const token = async (scopes: Scope[]) => (await mcp.createMcpToken({ name: "Test", days: 30, scopes }, new Date(), actor)).token;
     createToken = await token(["kontakte:schreiben", "rechnungen:vorlagen-anlegen"]);
@@ -108,16 +110,54 @@ describe.skipIf(!testDatabaseUrl)("REST-API für wiederkehrende Vorlagen (#1899,
     }
   });
 
+  it("erhält interne Kostenstellen bei REST-Änderungen und weist das Ersetzen von Positionen ab", async () => {
+    const { createCostCenter } = await import("../kostenstellen/index.ts");
+    const kost1Id = await createCostCenter(actor, { dimension: "kost1", code: "WARTUNG", name: "Wartung" });
+    const base = newTemplate();
+    const [line] = base.lines;
+    const id = await create({ lines: [{ ...line, kost1Id }] });
+    const original = (await rechnungen.getRecurring(id))!.recurring;
+    expect(original.lines[0]).not.toHaveProperty("kost1Id");
+    await rechnungen.updateRecurring(actor, id, { ...original, lines: [{ ...line!, taxRate: 1900, kost1Id }] });
+    const get = await call(readToken, "GET", path(id));
+    expect(get.status).toBe(200);
+    const dto = await get.json();
+    expect(dto.lines[0]).not.toHaveProperty("kost1Id");
+    expect((await call(editToken, "PATCH", path(id), { name: "Wartung Nord" })).status).toBe(200);
+    const patch = await call(editToken, "PATCH", path(id), { lines: dto.lines });
+    expect(patch.status).toBe(422);
+    expect(await patch.json()).toMatchObject({ error: { code: "unprocessable", message: expect.stringContaining("Kostenstellen") } });
+    expect((await rechnungen.getRecurring(id))?.recurring.lines[0]).toMatchObject({ kost1Id });
+
+    const { schemas } = api.openApiDocument().components;
+    for (const name of ["RecurringInvoiceCreate", "RecurringInvoicePatch", "RecurringInvoice"]) {
+      const { lines } = schemas[name]!.properties as Record<string, { items: { properties: Record<string, unknown> } }>;
+      expect(lines!.items.properties).toHaveProperty("description");
+      expect(lines!.items.properties).not.toHaveProperty("kost1Id");
+      expect(lines!.items.properties).not.toHaveProperty("kost2Id");
+    }
+  });
+
   it("ändert nur genannte Felder und erhält die in Haben gewählten Einstellungen", async () => {
     const id = await create();
-    await sql`update recurring_invoices set mode = 'festschreiben', send_by_mail = true, last_error = 'Letzter Lauf fehlgeschlagen' where id = ${id}`;
+    const mara = await createContactPerson(actor, contactId, { name: "Mara Beispiel" });
+    await sql`update recurring_invoices set mode = 'festschreiben', send_by_mail = true, last_error = 'Letzter Lauf fehlgeschlagen',
+                contact_person_id = ${mara} where id = ${id}`;
     const before = (await rechnungen.getRecurring(id))!.recurring;
     const response = await call(editToken, "PATCH", path(id), { name: "Neuer Name" });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ id, active: false, url: `http://localhost:3000${path(id)}` });
     const after = (await rechnungen.getRecurring(id))!.recurring;
     expect(after).toEqual({ ...before, name: "Neuer Name", updatedAt: after.updatedAt });
-    expect(after).toMatchObject({ active: false, mode: "festschreiben", sendByMail: true, priceMode: "brutto", note: "Alte Notiz" });
+    expect(after).toMatchObject({ active: false, mode: "festschreiben", sendByMail: true, priceMode: "brutto", note: "Alte Notiz", contactPersonId: mara });
+  });
+
+  it("weist contactPersonId ab, statt es still zu übergehen (#3465)", async () => {
+    const contactPersonId = await createContactPerson(actor, contactId, { name: "Erika Muster" });
+    expect((await call(createToken, "POST", collection, newTemplate({ contactPersonId }))).status).toBe(400);
+    const id = await create();
+    expect((await call(editToken, "PATCH", path(id), { contactPersonId })).status).toBe(400);
+    expect((await rechnungen.getRecurring(id))!.recurring.contactPersonId).toBeNull();
   });
 
   it("ersetzt Positionen, kann das Enddatum entfernen und prüft die Daten gemeinsam", async () => {
@@ -137,6 +177,16 @@ describe.skipIf(!testDatabaseUrl)("REST-API für wiederkehrende Vorlagen (#1899,
     expect((await rechnungen.getRecurring(id))?.recurring.servicePeriod).toBe("bis");
     expect(await (await call(readToken, "GET", path(id))).json()).toMatchObject({ id, servicePeriod: "bis" });
     expect((await call(editToken, "PATCH", path(id), { servicePeriod: "danach" })).status).toBe(400);
+  });
+
+  it("nimmt den folgenden Zeitraum an und liest ihn zurück", async () => {
+    const id = await create({ nextDate: "2026-12-17", servicePeriod: "folgend" });
+    expect(await (await call(readToken, "GET", path(id))).json()).toMatchObject({ id, servicePeriod: "folgend", nextDate: "2026-12-17" });
+    expect((await call(editToken, "PATCH", path(id), { servicePeriod: "laufend" })).status).toBe(200);
+    expect((await call(editToken, "PATCH", path(id), { servicePeriod: "folgend" })).status).toBe(200);
+    expect((await rechnungen.getRecurring(id))?.recurring.servicePeriod).toBe("folgend");
+    // Am Ende des Kalenders passt der Folgemonat nicht mehr hinein
+    expect((await call(editToken, "PATCH", path(id), { nextDate: "9999-12-17" })).status).toBe(422);
   });
 
   it("setzt beim Wechsel von Wochen auf Monate den Ankertag des bestehenden nächsten Termins", async () => {
@@ -216,12 +266,23 @@ describe.skipIf(!testDatabaseUrl)("REST-API für wiederkehrende Vorlagen (#1899,
     expect(await (await call(readToken, "GET", path(id))).json()).toMatchObject({ status: "pausiert", endDate: "2026-06-30" });
   });
 
+  it("schreibt und liest die Textzeile einer Position, ein PATCH anderer Felder lässt sie stehen (#1210)", async () => {
+    const base = newTemplate();
+    const id = await create({ lines: [{ ...base.lines[0], textAfter: "Turnus {monat}" }] });
+    const text = async () => (await (await call(readToken, "GET", path(id))).json()).lines[0].textAfter;
+    expect(await text()).toBe("Turnus {monat}");
+    expect((await call(editToken, "PATCH", path(id), { name: "Neuer Name" })).status).toBe(200);
+    expect(await text()).toBe("Turnus {monat}");
+  });
+
   it("liest Positionen älterer Vorlagen ohne die später eingeführten Felder", async () => {
     const id = await create();
     const legacy = [{ description: "Alt", quantity: 2000, unit: "Std.", unitPrice: 7000, taxRate: 700 }];
     await sql`update recurring_invoices set lines = ${JSON.stringify(legacy)}::jsonb where id = ${id}`;
     const response = await (await call(readToken, "GET", path(id))).json();
-    expect(response.lines).toEqual([{ ...legacy[0], detail: "", itemNumber: "", arbeitskosten: false, heading: "", subtotalAfter: false, hidePrice: false }]);
+    expect(response.lines).toEqual([
+      { ...legacy[0], detail: "", itemNumber: "", arbeitskosten: false, heading: "", textAfter: "", subtotalAfter: false, hidePrice: false },
+    ]);
   });
 
   it("filtert auch mit UUIDs in Großbuchstaben", async () => {

@@ -1,3 +1,4 @@
+import { BELEG_POSITIONEN_MAX } from "../../../lib/belegpositionsgrenze.ts";
 import {
   CURRENCY_CODE,
   discountSchema,
@@ -17,6 +18,7 @@ import { today } from "../../today.ts";
 import { invoiceDraftLineSchema } from "./draft-line.ts";
 import { referenceFieldsSchema } from "./order-references.ts";
 import { deliveryAddressField } from "./delivery-address.ts";
+import { factoringPaymentProblem, factoringSchema } from "./factoring.ts";
 import { draftSkontoSchema } from "./skonto.ts";
 import { outgoingTaxDetailsSchema } from "./tax-details.ts";
 
@@ -26,6 +28,13 @@ const isoDate = z.iso.date();
 
 /** Währung eines Belegs; Preise und Summen stehen in dieser Währung */
 export const currencyFieldSchema = z.string().trim().toUpperCase().regex(CURRENCY_CODE, "Währung als dreistelliger Code, z. B. USD").default("EUR");
+
+/** Die Auswahl nennt nur Zeilen der Originalrechnung. Beträge und Rabatte ermittelt der Server. */
+export const correctionSelectionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("positionen"), lineIds: z.array(z.uuid()).min(1).max(200) }),
+  z.object({ kind: z.literal("rest") }),
+]);
+export type CorrectionSelection = z.infer<typeof correctionSelectionSchema>;
 
 export const draftSchema = z
   .object({
@@ -79,10 +88,20 @@ export const draftSchema = z
         return rate;
       }),
     exchangeRateDate: isoDate.nullable().default(null),
-    lines: z.array(invoiceDraftLineSchema).max(200),
+    lines: z
+      .array(
+        invoiceDraftLineSchema.extend({
+          /** Position der Auftragsbestätigung, die diese Zeile berechnet (#2828); nur an einer Rechnung zur Bestätigung, der Editor führt sie mit */
+          confirmationPosition: z.int().min(1).max(10_000).nullable().default(null),
+        }),
+      )
+      .max(BELEG_POSITIONEN_MAX),
+    defaultKost1Id: z.uuid().nullable().optional(),
+    defaultKost2Id: z.uuid().nullable().optional(),
     /** Gesamtrabatt in Prozent oder als fester Betrag im Preismodus; null = keiner */
     discount: z.nullable(discountSchema).default(null),
     paymentMethod: z.enum(INVOICE_PAYMENT_METHODS).default("ueberweisung"),
+    factoring: factoringSchema.nullable().optional(),
     sepaMandateId: z.uuid().nullable().default(null),
     paidVia: z.string().trim().max(120).nullable().default(null),
     paidOn: isoDate.nullable().default(null),
@@ -90,6 +109,8 @@ export const draftSchema = z
     contactPersonId: z.uuid().nullable().default(null),
     /** Zahlungskonto (#1887); null = Standard, fehlt = bisheriges bzw. bevorzugtes des Kontakts (bankverbindungFuerEntwurf) */
     bankverbindungId: z.uuid().nullable().optional(),
+    /** Markenprofil (#245); null = Standardprofil, fehlt = bisheriges bzw. das des Kontakts (markenprofilFuerEntwurf) */
+    letterheadProfileId: z.uuid().nullable().optional(),
   })
   .refine((d) => !d.serviceFrom || !d.serviceTo || d.serviceFrom <= d.serviceTo, {
     message: "Leistungszeitraum endet vor seinem Beginn",
@@ -104,12 +125,10 @@ export const draftSchema = z
     if (discountProblem) ctx.addIssue({ code: "custom", message: discountProblem, path: ["discount"] });
   })
   .superRefine((d, ctx) => {
-    if (d.paymentMethod === "bereits_bezahlt") {
-      if (!d.paidVia) ctx.addIssue({ code: "custom", message: "Zahlungsdienst oder „bar“ angeben.", path: ["paidVia"] });
-      if (!d.paidOn) ctx.addIssue({ code: "custom", message: "Zahlungsdatum angeben.", path: ["paidOn"] });
-      else if (d.paidOn > today()) ctx.addIssue({ code: "custom", message: "Das Zahlungsdatum liegt in der Zukunft.", path: ["paidOn"] });
-      return;
+    if (d.factoring && d.paymentMethod !== "ueberweisung") {
+      ctx.addIssue({ code: "custom", message: factoringPaymentProblem, path: ["factoring"] });
     }
+    if (d.paymentMethod === "bereits_bezahlt") return paidIssues(d, ctx);
     if (d.skonto.length === 0) return;
     // Der Bankabgleich erkennt Skonto am Betrag in Euro; bei Fremdwährung stimmt der nach dem Kurs nicht
     if (d.currency !== "EUR") ctx.addIssue({ code: "custom", message: "Skonto gibt es nur bei Rechnungen in Euro.", path: ["skonto"] });
@@ -118,7 +137,15 @@ export const draftSchema = z
   });
 
 export type DraftInput = z.input<typeof draftSchema>;
+
 export type LineInput = DraftInput["lines"][number] & { deductionOf?: string };
+
+/** Bereits bezahlt braucht Zahlungsweg und ein Zahlungsdatum, das nicht in der Zukunft liegt; auch für POST /auftragsbestaetigungen/{id}/rechnung */
+export function paidIssues(d: { paidVia?: string | null; paidOn?: string | null }, ctx: z.RefinementCtx) {
+  if (!d.paidVia) ctx.addIssue({ code: "custom", message: "Zahlungsdienst oder „bar“ angeben.", path: ["paidVia"] });
+  if (!d.paidOn) ctx.addIssue({ code: "custom", message: "Zahlungsdatum angeben.", path: ["paidOn"] });
+  else if (d.paidOn > today()) ctx.addIssue({ code: "custom", message: "Das Zahlungsdatum liegt in der Zukunft.", path: ["paidOn"] });
+}
 
 /** Ohne Steuerausweis gibt es keine Bruttopreise: dort sind netto und brutto gleich */
 export function effectivePriceMode(input: { priceMode?: PriceMode | undefined; taxTreatment?: TaxTreatment | undefined }): PriceMode {

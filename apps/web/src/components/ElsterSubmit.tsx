@@ -3,12 +3,14 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { formatDate } from "../lib/format.ts";
 import { submitKind, type ElsterKind } from "../lib/elster.ts";
 import type { Notice } from "../lib/use-action.ts";
+import { EricHinweis } from "./EricHinweis.tsx";
 import { Icon } from "./Icon.tsx";
 import { NoticeBanner } from "./NoticeBanner.tsx";
 import { ConfirmDialog, type ConfirmFact } from "./ConfirmDialog.tsx";
 import { useSubmitCheck } from "../lib/use-submit-check.ts";
 import { Field } from "./Field.tsx";
 import { EinklappAbschnitt, type Aufklappen } from "./firma/EinklappAbschnitt.tsx";
+import { NewTabLink } from "./NewTabLink.tsx";
 
 /** Was eine Seite über ERiC und das Zertifikat aus dem Loader mitbringt */
 export interface ElsterSetup {
@@ -19,7 +21,16 @@ export interface ElsterSetup {
 
 export function CertificateStatus({ certificate }: { certificate: ElsterSetup["certificate"] }) {
   return (
-    <div style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 14px", background: "var(--ground)", borderRadius: 10 }}>
+    <div
+      style={{
+        display: "flex",
+        gap: 12,
+        alignItems: "center",
+        padding: "12px 14px",
+        background: "var(--ground)",
+        borderRadius: "calc(var(--card-radius) * 5 / 6)",
+      }}
+    >
       <Icon name={certificate ? "check" : "alert"} />
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <span style={{ fontWeight: 500 }}>{certificate ? "Zertifikat hinterlegt" : "Kein Zertifikat hinterlegt"}</span>
@@ -92,23 +103,31 @@ export function sendeStand(setup: ElsterSetup): SendeStand {
   return setup.certificate ? "bereit" : "ohne-zertifikat";
 }
 
+export type SendeBestaetigung = {
+  /** Frage im Bestätigungsdialog vor der Echtübermittlung, mit dem Objekt */
+  titel: string;
+  /** Die Folgen, bei ELSTER samt dem Hinweis auf die verbindliche Übermittlung */
+  text: string;
+  knopf?: string;
+  gefahr?: boolean;
+  /** Was gesendet wird: Steuerart oder Meldung, Zeitraum, Zahllast, soweit es sie gibt */
+  fakten?: readonly ConfirmFact[];
+};
+
 interface ElsterSubmitProps {
   setup: ElsterSetup;
   title: string;
   className?: string;
   ready: boolean;
+  /** Warum `ready` fehlt, als Satz über der Knopfzeile (DESIGN.md › Gesperrte Knöpfe) */
+  sperrgrund?: string | null;
   busy: boolean;
   notice?: Notice;
   lockedHint?: string;
-  /** Frage im Bestätigungsdialog vor der Echtübermittlung, mit dem Objekt */
-  confirmTitle: string;
-  /** Die Folgen, bei ELSTER samt dem Hinweis auf die verbindliche Übermittlung */
-  confirmText: string;
-  confirmLabel?: string;
-  confirmDanger?: boolean;
-  /** Was gesendet wird: Steuerart oder Meldung, Zeitraum, Zahllast, soweit es sie gibt */
-  confirmFacts?: readonly ConfirmFact[];
+  bestaetigung: SendeBestaetigung;
   footer: ReactNode;
+  /** Ergänzungen zum Datensatz, die erst zum Prüfen oder Senden nötig sind. */
+  zusatzfelder?: ReactNode;
   /**
    * Prüft Angaben außerhalb des Kastens beim Druck auf „Nur prüfen“ oder „Senden“, statt `ready` zu sperren (DESIGN.md,
    * Gesperrte Knöpfe); false bricht ab, Meldung und Fokus setzt sie selbst (`useSubmitCheck`)
@@ -117,6 +136,8 @@ interface ElsterSubmitProps {
   onSubmit: (kind: ElsterKind, pin?: string) => Promise<unknown>;
   /** Ohne ERiC: ob der Abschnitt offen steht, wenn die Seite das hält, weil sie das Formular nach dem Speichern neu aufbaut */
   aufgeklappt?: Aufklappen;
+  /** Steht direkt in einem `FormDialog`: ohne ERiC das Formular gleich offen, mit „Abbrechen“ in der Knopfzeile */
+  onAbbrechen?: (() => void) | undefined;
 }
 
 /**
@@ -131,7 +152,7 @@ export function ElsterSubmit(props: ElsterSubmitProps) {
   const stand = sendeStand(props.setup);
   if (stand === "ohne-eric") return <OhneEric {...props} />;
   if (stand === "ohne-hersteller-id") return <OhneHerstellerId title={props.title} notice={props.notice ?? null} />;
-  return <SendeFormular {...props} nurPruefen={stand === "ohne-zertifikat"} />;
+  return <SendeFormular {...props} stand={stand} />;
 }
 
 const EINSTELLUNGEN_ELSTER = { to: "/einstellungen", search: { bereich: "elster" } } as const;
@@ -142,11 +163,12 @@ export const HERSTELLER_ID_DOCS = "https://haben.app/einrichtung-elster.html#her
 function OhneEric(props: ElsterSubmitProps) {
   const id = useId();
   const [eigen, setEigen] = useState(false);
+  if (props.onAbbrechen) return <SendeFormular {...props} className="" stand="ohne-eric" />;
   const { offen, onOffen } = props.aufgeklappt ?? { offen: eigen, onOffen: setEigen };
   return (
     <div className="stack elster-zu">
       <EinklappAbschnitt id={id} titel="Über ERiC senden" kurz="nicht eingerichtet" name={`Über ERiC senden: ${props.title}`} offen={offen} onOffen={onOffen}>
-        <SendeFormular {...props} className="stack" eingeklappt nurPruefen={false} />
+        <SendeFormular {...props} className="stack" stand="ohne-eric" />
       </EinklappAbschnitt>
       {/* Die Meldung kann von einer anderen Aktion der Seite kommen (Storno der Ausschüttung) und darf zugeklappt nicht verschwinden */}
       {!offen && <NoticeBanner notice={props.notice ?? null} />}
@@ -164,10 +186,7 @@ function OhneEric(props: ElsterSubmitProps) {
 export function HerstellerIdFehlt({ zum }: { zum: "Senden" | "Abrufen" }) {
   return (
     <p className="small elster-zu-satz">
-      Zum {zum} fehlt die eigene Hersteller-ID (ELSTER_HERSTELLER_ID).{" "}
-      <a href={HERSTELLER_ID_DOCS} target="_blank" rel="noreferrer">
-        Hersteller-ID beantragen
-      </a>
+      Zum {zum} fehlt die eigene Hersteller-ID (ELSTER_HERSTELLER_ID). <NewTabLink href={HERSTELLER_ID_DOCS}>Hersteller-ID beantragen</NewTabLink>
     </p>
   );
 }
@@ -188,26 +207,23 @@ function SendeFormular({
   title,
   className = "card",
   ready,
+  sperrgrund = null,
   busy,
   notice = null,
   lockedHint,
-  confirmTitle,
-  confirmText,
-  confirmLabel = "Verbindlich senden",
-  confirmDanger = false,
-  confirmFacts,
+  bestaetigung: { titel, text, knopf = "Verbindlich senden", gefahr = false, fakten },
   footer,
+  zusatzfelder,
   pruefen,
   onSubmit,
-  nurPruefen,
-  eingeklappt = false,
-}: ElsterSubmitProps & {
-  /** Ohne Zertifikat: nur „Nur prüfen“, statt PIN, Test-Schalter und Sendeknopf ein Satz mit Link zum Hochladen */
-  nurPruefen: boolean;
-  /** Im zugeklappten Abschnitt ohne ERiC: Dessen Überschrift steht schon da, der Titel benennt nur das Formular */
-  eingeklappt?: boolean;
-}) {
+  onAbbrechen,
+  stand,
+}: Omit<ElsterSubmitProps, "aufgeklappt"> & { stand: Exclude<SendeStand, "ohne-hersteller-id"> }) {
+  const nurPruefen = stand === "ohne-zertifikat";
+  const eingeklappt = stand === "ohne-eric";
   const headingId = useId();
+  const grundId = useId();
+  const beschreibung = sperrgrund ? grundId : undefined;
   const [pin, setPin] = useState("");
   const [testOnly, setTestOnly] = useState(true);
   const [confirming, setConfirming] = useState(false);
@@ -227,6 +243,12 @@ function SendeFormular({
     else void transmit();
   }
 
+  const erklaerung = (
+    <p className="small muted" style={{ margin: 0 }}>
+      {footer}
+    </p>
+  );
+
   return (
     <form
       ref={form}
@@ -237,6 +259,8 @@ function SendeFormular({
       noValidate
     >
       {!eingeklappt && <h2 id={headingId}>{title}</h2>}
+      {onAbbrechen && eingeklappt && <EricHinweis />}
+      {zusatzfelder}
       {nurPruefen ? (
         <p className="small" style={{ margin: 0 }}>
           Zum Senden fehlt das Zertifikat. <Link {...EINSTELLUNGEN_ELSTER}>In den Einstellungen hochladen</Link>
@@ -250,31 +274,53 @@ function SendeFormular({
           <TestOnlyToggle setup={setup} testOnly={testOnly} lockedHint={lockedHint} onChange={setTestOnly} />
           <ConfirmDialog
             open={confirming}
-            title={confirmTitle}
-            confirmLabel={confirmLabel}
-            danger={confirmDanger}
-            facts={confirmFacts}
+            title={titel}
+            confirmLabel={knopf}
+            danger={gefahr}
+            facts={fakten}
             onConfirm={() => void transmit()}
             onClose={() => setConfirming(false)}
           >
-            <p>{confirmText}</p>
+            <p>{text}</p>
           </ConfirmDialog>
         </>
       )}
       <NoticeBanner notice={notice} />
+      {/* Im Dialog steht die Knopfzeile zuletzt und bleibt beim Rollen stehen (FormDialog) */}
+      {onAbbrechen && erklaerung}
+      {sperrgrund && (
+        <p id={grundId} className="small" style={{ margin: 0 }}>
+          {sperrgrund}
+        </p>
+      )}
       <div className="actions">
-        <button type="button" className="btn" disabled={busy || !ready} onClick={() => pruefen?.() !== false && void onSubmit("validate")}>
+        {onAbbrechen && (
+          <button type="button" className="btn" onClick={onAbbrechen} disabled={busy}>
+            Abbrechen
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !ready}
+          aria-describedby={beschreibung}
+          onClick={() => pruefen?.() !== false && void onSubmit("validate")}
+        >
           Nur prüfen
         </button>
         {!nurPruefen && (
-          <button type="submit" className="btn btn-primary" disabled={busy || !ready || !setup.certificate} style={{ flexGrow: 1 }}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || !ready || !setup.certificate}
+            aria-describedby={beschreibung}
+            style={onAbbrechen ? undefined : { flexGrow: 1 }}
+          >
             {busy ? "Läuft …" : live ? "Prüfen und senden" : "Prüfen und testweise senden"}
           </button>
         )}
       </div>
-      <p className="small muted" style={{ margin: 0 }}>
-        {footer}
-      </p>
+      {!onAbbrechen && erklaerung}
     </form>
   );
 }

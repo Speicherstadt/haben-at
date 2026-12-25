@@ -1,17 +1,16 @@
 import {
-  CUSTOM_RATE_LABEL,
   CUSTOM_RATE_MAX,
   formatTaxRate,
   germanDay,
   leistungsdatum,
-  isCustomRate,
   parsePercent,
   parseTaxRate,
-  taxRatesOn,
   type TaxRateKind,
   type TaxRatePeriod,
   type BasisPoints,
+  kalenderjahr,
 } from "@haben/core";
+import { isCustomRate, steuersaetze, taxRatesOn } from "./steuersaetze.ts";
 
 /*
  * Logik des Steuersatz-Felds am Eingangsbeleg (#696), ohne React: welche Zeilen die Liste beim Tippen zeigt und was das
@@ -33,7 +32,7 @@ const KIND_LABELS: Record<TaxRateKind, string> = { standard: "Regelsatz", reduce
 function presetMeta(entry: TaxRatePeriod): string {
   if (!entry.from || !entry.to) return KIND_LABELS[entry.kind];
   const day = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
-  return `${KIND_LABELS[entry.kind]} ${day(entry.from)}–${day(entry.to)}${entry.to.slice(0, 4)}`;
+  return `${KIND_LABELS[entry.kind]} ${day(entry.from)}–${day(entry.to)}${kalenderjahr(entry.to)}`;
 }
 
 /** Was das Feld zeigt: „19 %“, „7,8 %“ */
@@ -62,7 +61,7 @@ export function taxRatePresets(options: { date: string; withoutZero?: boolean; e
     .sort((a, b) => b - a);
   return [
     ...presets.map((entry) => ({ rate: entry.rate, meta: presetMeta(entry), isNew: false })),
-    ...extra.map((rate) => ({ rate, meta: CUSTOM_RATE_LABEL, isNew: false })),
+    ...extra.map((rate) => ({ rate, meta: steuersaetze.merkmal, isNew: false })),
   ];
 }
 

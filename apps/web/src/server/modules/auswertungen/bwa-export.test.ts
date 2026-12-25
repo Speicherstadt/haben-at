@@ -1,10 +1,20 @@
-import { ACCOUNTS, bwaZeitraum, depreciationAccount, EXPENSE_CATEGORIES, form01Zeile, form43Zeile, type Kontenrahmen } from "@haben/core";
+import {
+  WIRTSCHAFTSJAHR_KALENDERJAHR,
+  ACCOUNTS,
+  bwaZeitraum,
+  depreciationAccount,
+  EXPENSE_CATEGORIES,
+  form01Zeile,
+  form43Zeile,
+  type Kontenrahmen,
+} from "@haben/core";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { LeseAnfrage } from "../../lese-route.ts";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 import type { AssetInput } from "../buchhaltung/assets.ts";
 import { kleinunternehmerStand } from "./test-umsatz-stand.ts";
+import { mitKontierung } from "../belege/test-kontierung.ts";
 
 /*
  * Export der BWA (#1635) als CSV und PDF: Kopf aus den Firmendaten, Kontennachweis im Zeitraum, für Einzelunternehmen (Form 43)
@@ -15,7 +25,7 @@ import { kleinunternehmerStand } from "./test-umsatz-stand.ts";
 vi.mock("../../rollen.ts", () => ({ pruefeZugriff: async () => ({ id: "stb", name: "Kanzlei", email: "k@example.de", role: "steuerberatung" }) }));
 
 const actor = "test-user";
-const maerz = bwaZeitraum("monat", 2026, 3);
+const maerz = bwaZeitraum("monat", 2026, 3, WIRTSCHAFTSJAHR_KALENDERJAHR);
 
 function dkbCsv(rows: string[][]) {
   const header = `"Girokonto";"DE12 1203 0000 1234 5678 90"\n""\n`;
@@ -96,19 +106,23 @@ describe.skipIf(!testDatabaseUrl)("Export der BWA (Postgres, #1635)", () => {
   async function beleg(date: string, net: number, category: "edv" | "software") {
     docSeq++;
     const { id } = await documents.uploadDocument(actor, { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, docSeq % 256, 8, 9]), filename: `b${docSeq}.jpg` });
-    await documents.updateDocument(actor, id, {
-      supplierName: "Rechenzentrum Süd",
-      supplierUstId: "",
-      invoiceNumber: `R${docSeq}`,
-      documentDate: date,
-      dueDate: null,
-      category,
-      payment: "privat",
-      note: "",
-      amounts: [{ taxRate: 1900, net, tax: Math.round(net * 0.19) }],
-      privateShare: 0,
-      reverseCharge: null,
-    });
+    await documents.updateDocument(
+      actor,
+      id,
+      mitKontierung({
+        supplierName: "Rechenzentrum Süd",
+        supplierUstId: "",
+        invoiceNumber: `R${docSeq}`,
+        documentDate: date,
+        dueDate: null,
+        category,
+        payment: "privat",
+        note: "",
+        amounts: [{ taxRate: 1900, net, tax: Math.round(net * 0.19) }],
+        privateShare: 0,
+        reverseCharge: null,
+      }),
+    );
     await documents.bookDocument(actor, id);
   }
 
@@ -224,6 +238,19 @@ describe.skipIf(!testDatabaseUrl)("Export der BWA (Postgres, #1635)", () => {
     expect(vorher.versteuerung).toBe("ist");
   }, 60_000);
 
+  it("Kleinunternehmer: im Kopf des Zeitraums, beim Wechsel im Zeitraum teils (SKR03, ist)", async () => {
+    await reset("ist", "SKR03", "einzelunternehmen");
+    // Vor dem Tag galt § 19 UStG, ab ihm die Regelbesteuerung
+    await sql`update company set regelbesteuerung_ab = '2026-03-01' where id = 1`;
+    const stand = async (von: string, bis: string) =>
+      (await bwaExport.bwaExport({ zeitraum: { von, bis }, vergleich: "keiner", leer: false }, "2026-04-03")).kleinunternehmer;
+    expect([await stand("2026-01-01", "2026-02-28"), await stand("2026-01-01", "2026-03-31"), await stand("2026-03-01", "2026-03-31")]).toEqual([
+      "ganz",
+      "teils",
+      "nein",
+    ]);
+  }, 60_000);
+
   it("Einzelunternehmen: eine aufgehobene Zahlung an das Finanzamt hebt sich auch je Konto auf (SKR04, ist)", async () => {
     await reset("ist", "SKR04", "einzelunternehmen");
     await bank.importStatement(actor, { bytes: dkbCsv([umsatz("12.03.26", "Finanzamt USt", "-500,00")]), filename: "maerz.csv" }, null);
@@ -240,20 +267,24 @@ describe.skipIf(!testDatabaseUrl)("Export der BWA (Postgres, #1635)", () => {
     await reset("ist", "SKR03", "einzelunternehmen");
     docSeq++;
     const { id } = await documents.uploadDocument(actor, { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, docSeq % 256, 8, 7]), filename: `t${docSeq}.jpg` });
-    await documents.updateDocument(actor, id, {
-      supplierName: "Rechenzentrum Süd",
-      supplierUstId: "",
-      invoiceNumber: `T${docSeq}`,
-      documentDate: "2026-03-05",
-      dueDate: null,
-      category: "edv",
-      payment: "bank",
-      note: "",
-      vorsteuerAnteil: 5_000,
-      amounts: [{ taxRate: 1900, net: 10_000, tax: 1_900 }],
-      privateShare: 0,
-      reverseCharge: null,
-    });
+    await documents.updateDocument(
+      actor,
+      id,
+      mitKontierung({
+        supplierName: "Rechenzentrum Süd",
+        supplierUstId: "",
+        invoiceNumber: `T${docSeq}`,
+        documentDate: "2026-03-05",
+        dueDate: null,
+        category: "edv",
+        payment: "bank",
+        note: "",
+        vorsteuerAnteil: 5_000,
+        amounts: [{ taxRate: 1900, net: 10_000, tax: 1_900 }],
+        privateShare: 0,
+        reverseCharge: null,
+      }),
+    );
     await documents.bookDocument(actor, id);
     await bank.importStatement(actor, { bytes: dkbCsv([umsatz("10.03.26", "Rechnung T", "-119,00")]), filename: "teilabzug.csv" }, null);
     const [tx] = await sql<{ id: string }[]>`select id from bank_transactions`;
@@ -272,19 +303,23 @@ describe.skipIf(!testDatabaseUrl)("Export der BWA (Postgres, #1635)", () => {
     const bewirtung = async (net: number, payment: "privat" | "bank", privateShare: number) => {
       docSeq++;
       const { id } = await documents.uploadDocument(actor, { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, docSeq % 256, 8, 5]), filename: `w${docSeq}.jpg` });
-      await documents.updateDocument(actor, id, {
-        supplierName: "Ratskeller",
-        supplierUstId: "",
-        invoiceNumber: `W${docSeq}`,
-        documentDate: "2026-03-05",
-        dueDate: null,
-        category: "bewirtung",
-        payment,
-        note: "",
-        amounts: [{ taxRate: 1900, net, tax: Math.round(net * 0.19) }],
-        privateShare,
-        reverseCharge: null,
-      });
+      await documents.updateDocument(
+        actor,
+        id,
+        mitKontierung({
+          supplierName: "Ratskeller",
+          supplierUstId: "",
+          invoiceNumber: `W${docSeq}`,
+          documentDate: "2026-03-05",
+          dueDate: null,
+          category: "bewirtung",
+          payment,
+          note: "",
+          amounts: [{ taxRate: 1900, net, tax: Math.round(net * 0.19) }],
+          privateShare,
+          reverseCharge: null,
+        }),
+      );
       await documents.bookDocument(actor, id);
       return id;
     };
@@ -313,19 +348,23 @@ describe.skipIf(!testDatabaseUrl)("Export der BWA (Postgres, #1635)", () => {
     const perBank = async (date: string, net: number, taxRate: 1900 | 700, category: "edv" | "software") => {
       docSeq++;
       const { id } = await documents.uploadDocument(actor, { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, docSeq % 256, 8, 6]), filename: `v${docSeq}.jpg` });
-      await documents.updateDocument(actor, id, {
-        supplierName: "Rechenzentrum Süd",
-        supplierUstId: "",
-        invoiceNumber: `V${docSeq}`,
-        documentDate: date,
-        dueDate: null,
-        category,
-        payment: "bank",
-        note: "",
-        amounts: [{ taxRate, net, tax: Math.round((net * taxRate) / 10_000) }],
-        privateShare: 0,
-        reverseCharge: null,
-      });
+      await documents.updateDocument(
+        actor,
+        id,
+        mitKontierung({
+          supplierName: "Rechenzentrum Süd",
+          supplierUstId: "",
+          invoiceNumber: `V${docSeq}`,
+          documentDate: date,
+          dueDate: null,
+          category,
+          payment: "bank",
+          note: "",
+          amounts: [{ taxRate, net, tax: Math.round((net * taxRate) / 10_000) }],
+          privateShare: 0,
+          reverseCharge: null,
+        }),
+      );
       await documents.bookDocument(actor, id);
       return id;
     };
@@ -398,6 +437,26 @@ describe.skipIf(!testDatabaseUrl)("Export der BWA (Postgres, #1635)", () => {
       // „leer=1“: auch Zeilen ohne Beträge
       expect(text).toContain("Material- und Wareneinkauf;0,00;");
     }, 60_000);
+
+    it.each([
+      ["Trenner und Punkt am Ende", "Mustermann IT · Max Mustermann e.K.", "-Mustermann-IT-Max-Mustermann-e.K"],
+      ["Sonderzeichen am Rand", '"Bau" – Nord?', "-Bau-Nord"],
+      ["Strich mit nur einem Leerzeichen", "Müller -Söhne", "-Müller-Söhne"],
+      ["Header und Pfad", 'Evil"\r\nBcc: x@example.com; filename="../x.exe', "-Evil-Bcc-x@example.com;-filename=-..-x.exe"],
+      ["sehr langer Name", "ü".repeat(200), `-${"ü".repeat(92)}`],
+      ["nur Sonderzeichen", "///", ""],
+      ["ohne Namen", "", ""],
+    ])(
+      "Dateiname wie bei allen anderen Dateien (#2535): %s",
+      async (_, name, ende) => {
+        await reset("ist", "SKR03", "einzelunternehmen");
+        await sql`update company set name = ${name} where id = 1`;
+        const header = (await abrufen("csv", "jahr=2026&zeitraum=q1&vergleich=keiner")).headers.get("Content-Disposition")!;
+        expect(header).toMatch(/^attachment; filename\*=UTF-8''[A-Za-z0-9\-._~!%]+$/);
+        expect(decodeURIComponent(header.split("''")[1]!)).toBe(`BWA-2026-Q1${ende}.csv`);
+      },
+      60_000,
+    );
 
     it.each([
       ["xlsx", "jahr=2026&zeitraum=m3", 404],

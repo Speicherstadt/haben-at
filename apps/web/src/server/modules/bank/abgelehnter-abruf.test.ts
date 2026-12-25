@@ -28,6 +28,8 @@ const buchung = (ref: string, date: string, amount: string, status = "BOOK") => 
 
 describe.skipIf(!testDatabaseUrl)("Abgelehnter Abruf in Kontoübersicht und Datenexport, #306 (Postgres)", () => {
   let sync: typeof import("./bank-sync.ts");
+  let zugang: typeof import("./eb-zugang.ts");
+  let verbindungen: typeof import("./eb-verbindungen.ts");
   let sql: postgres.Sql;
   const t0 = today();
   const umsaetze: Record<string, ReturnType<typeof buchung>[]> = { "uid-a": [buchung("a1", tag(t0, -5), "10.00")], "uid-b": [] };
@@ -41,6 +43,8 @@ describe.skipIf(!testDatabaseUrl)("Abgelehnter Abruf in Kontoübersicht und Date
     });
     Object.assign(process.env, { ENABLE_BANKING_APP_ID: "app-1", ENABLE_BANKING_KEY: privateKey.replace(/\n/g, "\\n") });
     sync = await import("./bank-sync.ts");
+    zugang = await import("./eb-zugang.ts");
+    verbindungen = await import("./eb-verbindungen.ts");
     const { EnableBankingClient } = await import("@haben/import");
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
@@ -51,7 +55,7 @@ describe.skipIf(!testDatabaseUrl)("Abgelehnter Abruf in Kontoübersicht und Date
       if (url.pathname === "/sessions" && method === "POST")
         return json({
           session_id: "sess-1",
-          access: { valid_until: "2027-12-31T00:00:00Z" },
+          access: { valid_until: new Date(Date.now() + 365 * 86_400_000).toISOString() },
           accounts: [
             { uid: "uid-a", account_id: { iban: IBAN_A }, identification_hash: "hash-a", name: "Konto A", currency: "EUR" },
             { uid: "uid-b", account_id: { iban: IBAN_B }, identification_hash: "hash-b", name: "Konto B", currency: "EUR" },
@@ -68,7 +72,7 @@ describe.skipIf(!testDatabaseUrl)("Abgelehnter Abruf in Kontoübersicht und Date
       }
       return json({ message: "unbekannt" }, 404);
     }) as typeof fetch;
-    sync.setEnableBankingClientFactory((o) => new EnableBankingClient({ ...o, fetch: fetchFn }));
+    zugang.setEnableBankingClientFactory((o) => new EnableBankingClient({ ...o, fetch: fetchFn }));
   }, 60_000);
 
   afterAll(async () => {
@@ -81,7 +85,7 @@ describe.skipIf(!testDatabaseUrl)("Abgelehnter Abruf in Kontoübersicht und Date
     const [pending] = await sql`select state from bank_connections where status = 'wartet'`;
     // Zwei Konten: nach der Rückleitung beide wählen (#2168)
     expect((await verbindenMitAllen("test", await sync.completeConnection("test", { state: pending!.state, code: "c" }))).ok).toBe(true);
-    const [connection] = await sync.listConnections();
+    const [connection] = await verbindungen.listConnections();
     const { listAccounts } = await import("./index.ts");
     const vorher = (await listAccounts()).find((a) => a.iban === IBAN_A)!.lastImport;
     expect(vorher?.closingBalance).toBe(123456);

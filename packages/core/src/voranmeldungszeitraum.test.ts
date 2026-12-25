@@ -7,6 +7,7 @@ import {
   openFilingPeriod,
   periodMatchesFrequency,
   recentFilingPeriods,
+  standardPeriodImJahr,
   suggestFrequency,
   zaehlendeZeitraeume,
   zeitraumZaehlt,
@@ -138,6 +139,50 @@ describe("suggestFrequency (§ 18 Abs. 2 UStG)", () => {
     expect(suggestFrequency({ year: 2026, previousYearTax: 300_001, firstActivity: "2025-09" })?.frequency).toBe("monatlich");
     // Im Gründungsjahr zählt die voraussichtliche Steuer, die Haben nicht kennt
     expect(suggestFrequency({ year: 2026, previousYearTax: null, firstActivity: "2026-03" })).toBeNull();
+  });
+  it("Beginn erst nach dem Jahr: kein Vorschlag", () => {
+    expect(suggestFrequency({ year: 2027, previousYearTax: null, firstActivity: "2028-01" })).toBeNull();
+    // Buchungen vor dem Gründungsdatum: das Vorjahr war keine Tätigkeit, die sich hochrechnen ließe
+    expect(suggestFrequency({ year: 2026, previousYearTax: 300_000, firstActivity: "2027-03" })).toBeNull();
+  });
+
+  describe("Buchungen erst nach dem Beginn der Tätigkeit (#3892)", () => {
+    const hinweis = (basis: Parameters<typeof suggestFrequency>[0]) => suggestFrequency(basis)?.unvollstaendig;
+    it("älterer Betrieb, in Haben ab Juli des Vorjahres: Vorschlag als unvollständig gekennzeichnet", () => {
+      const basis = { year: 2027, previousYearTax: 380_000, firstActivity: "2019-04", firstEntry: "2026-07" };
+      const erwartet = "Unvollständig: In Haben stehen Buchungen erst ab Juli 2026. Fiel davor Steuer an, rechne sie hinzu.";
+      expect(suggestFrequency(basis)).toMatchObject({ frequency: "vierteljaehrlich", unvollstaendig: erwartet });
+      // Eröffnung mitten im Jahr (Wirtschaftsjahr ab Juli), Beginn unbekannt
+      expect(hinweis({ ...basis, firstActivity: null })).toBe(erwartet);
+    });
+    it("Befreiung möglich, aber unvollständig: nennt die Grenzen des Jahres, ab denen sie entfällt", () => {
+      const basis = { year: 2027, previousYearTax: 26_800, firstActivity: "2019-04", firstEntry: "2026-11" };
+      expect(suggestFrequency(basis)?.frequency).toBe("keine");
+      expect(hinweis(basis)).toContain("rechne sie hinzu; über 2.000 € im Jahr gilt vierteljährlich, über 9.000 € monatlich.");
+      expect(hinweis({ ...basis, year: 2024, firstEntry: "2023-11" })).toContain("über 1.000 € im Jahr gilt vierteljährlich, über 7.500 € monatlich.");
+    });
+    it("Gründung im Vorjahr vor der ersten Buchung: ab der Gründung hochgerechnet, fehlende Steuer gehört davor", () => {
+      // 3.000 € × 12 / 10 Monate = 3.600 €
+      const vorschlag = suggestFrequency({ year: 2026, previousYearTax: 300_000, firstActivity: "2025-03", firstEntry: "2025-05" });
+      expect(vorschlag?.reason).toContain("(10 Monate): 3.600 €");
+      expect(vorschlag?.unvollstaendig).toBe(
+        "Unvollständig: In Haben stehen Buchungen erst ab Mai 2025. Fiel davor Steuer an, rechne sie vor der Hochrechnung auf das Jahr hinzu.",
+      );
+    });
+    it("Buchungen ab Januar des Vorjahres, ab dem Beginn oder früher: vollständig", () => {
+      const vollstaendig = [
+        { year: 2027, firstActivity: "2019-04", firstEntry: "2026-01" },
+        { year: 2027, firstActivity: null, firstEntry: "2025-07" },
+        { year: 2026, firstActivity: "2025-09", firstEntry: "2025-09" },
+        { year: 2026, firstActivity: "2025-09", firstEntry: "2025-04" },
+      ];
+      for (const basis of vollstaendig) expect(hinweis({ ...basis, previousYearTax: 380_000 })).toBeNull();
+    });
+    it("monatlich nach Satz 4 hängt nicht an der Steuer: kein Hinweis", () => {
+      const vorschlag = suggestFrequency({ year: 2027, previousYearTax: 10_000, firstActivity: "2026-03", firstEntry: "2026-07" });
+      expect(vorschlag?.reason).toContain("Tätigkeit 2026 aufgenommen");
+      expect(vorschlag?.unvollstaendig).toBeNull();
+    });
   });
 });
 
@@ -298,5 +343,24 @@ describe("openFilingPeriod", () => {
     const bis2025 = [...jahr2024, ...[41, 42, 43, 44].map((month) => ({ year: 2025, month }))];
     expect(openFilingPeriod(wechsel, today, bis2025, vonAnfang)).toEqual({ year: 2027, month: 4 });
     expect(openFilingPeriod(wechsel, today, [...bis2025, ...[4, 5, 6, 7].map((month) => ({ year: 2027, month }))], vonAnfang)).toBeNull();
+  });
+});
+
+describe("standardPeriodImJahr", () => {
+  const heute = { year: 2026, month: 11 };
+  it("monatlich: im laufenden Jahr der Vormonat", () => {
+    expect(standardPeriodImJahr([], 2026, heute)).toEqual({ year: 2026, month: 10 });
+  });
+  it("vierteljährlich: im laufenden Jahr das letzte volle Quartal", () => {
+    expect(standardPeriodImJahr(quartal2026, 2026, heute)).toEqual({ year: 2026, month: 43 });
+  });
+  it("in einem vergangenen Jahr das letzte, in einem künftigen das erste Zeitraum des Jahres", () => {
+    expect(standardPeriodImJahr(quartal2026, 2025, heute)).toEqual({ year: 2025, month: 12 });
+    expect(standardPeriodImJahr(quartal2026, 2027, heute)).toEqual({ year: 2027, month: 41 });
+    expect(standardPeriodImJahr(quartal2026, 2026, { year: 2027, month: 1 })).toEqual({ year: 2026, month: 44 });
+  });
+  it("befreit: wie bei monatlicher Abgabe der Monat", () => {
+    const befreit: VatFrequencySetting[] = [{ year: 2026, fromMonth: 1, frequency: "keine" }];
+    expect(standardPeriodImJahr(befreit, 2026, heute)).toEqual({ year: 2026, month: 10 });
   });
 });

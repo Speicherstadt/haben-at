@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { elsterClient, elsterMode, loadActiveCertificate, starteAuftrag } from "../modules/elster/index.ts";
+import { elsterClient, elsterMode, loadActiveCertificate, SPERRE, starteAuftrag, unklareUebermittlung } from "../modules/elster/index.ts";
 import {
   bestaetigeZmNummern,
   submitZm,
@@ -16,7 +16,6 @@ import { env } from "../env.ts";
 import { UserError } from "../errors.ts";
 import { MAX_DOCUMENT_SIZE } from "../grenzen.ts";
 import { authMiddleware } from "../middleware.ts";
-import { today } from "../today.ts";
 
 /** Meldezeitraum der Zusammenfassenden Meldung: ein Kalendervierteljahr (41–44 wie in der Voranmeldung) */
 const quarterSchema = z.object({ year: z.number().int().min(2000).max(2100), month: z.number().int().min(41).max(44) });
@@ -25,19 +24,20 @@ export const getZm = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(quarterSchema)
   .handler(async ({ data: period }) => {
-    const [overview, submissions, vermerk, quartale, certificate] = await Promise.all([
+    const [overview, submissions, vermerk, quartale, certificate, unklar] = await Promise.all([
       zmOverview(period),
       zmSubmissions(period),
       zmVermerk(period),
       zmQuartale(),
       loadActiveCertificate(),
+      unklareUebermittlung(SPERRE.zm(period)),
     ]);
     return {
       ...overview,
       submissions,
+      unklar,
       /** Abgabe außerhalb von Haben, falls vermerkt (#2727) */
       vermerk,
-      today: today(),
       /** Quartale mit Umsätzen für die Meldung, zur Auswahl */
       quartale,
       certificate: certificate ? { filename: certificate.filename, validUntil: certificate.validUntil } : null,

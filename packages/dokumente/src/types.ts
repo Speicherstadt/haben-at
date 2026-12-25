@@ -2,6 +2,7 @@ import type {
   BasisPoints,
   Cents,
   Discount,
+  InvoiceDocumentType,
   InvoiceTotals,
   LegalInfo,
   LetterheadOptions,
@@ -10,6 +11,7 @@ import type {
   PriceMode,
   SkontoStufe,
   TaxTreatment,
+  VatTerritory,
 } from "@haben/core";
 
 /** Rechnung, Stornorechnung oder Rechnungskorrektur (Gutschrift) */
@@ -33,8 +35,20 @@ export interface Address {
 
 export interface Seller extends Address {
   name: string;
+  /** Namenszusatz, etwa „Inh. Max Mustermann“ (#1361): eigene Zeile unter dem Namen, in BT-27 dahinter; fehlt = keiner und auf älteren Rechnungen */
+  namenszusatz?: string;
+  /** Marke des Markenprofils (#245), etwa für die Fußzeile ({marke}); fehlt = keine */
+  marke?: string;
+  /** E-Mail-Adresse, die des Markenprofils oder aus den Firmendaten */
   email: string;
   telefon?: string;
+  /** Website des Markenprofils (#245); fehlt = keine */
+  website?: string;
+  /**
+   * Markenprofil, aus dem Gestaltung und Kontaktangaben stammen (#245), als Momentaufnahme beim Festschreiben; Folgebelege
+   * wie Mahnung und Storno nehmen dasselbe Profil. Fehlt auf älteren Belegen und ohne weiteres Profil: dann das Standardprofil.
+   */
+  profil?: { id: string; name: string };
   steuernummer?: string;
   ustId?: string;
   /** WEEE-Reg.-Nr. (§ 6 ElektroG), alle Rechtsformen; fehlt = keine und auf älteren Rechnungen */
@@ -50,13 +64,16 @@ export interface Seller extends Address {
 
 /**
  * Ansprechpartner des Käufers (#424), Stand beim Festschreiben. Im PDF steht nur der Name („z. Hd. …“), in der E-Rechnung
- * der Name als BT-56; E-Mail, Telefon und Funktion dienen Haben (Kontaktseite, Auswahl), nicht dem Beleg.
+ * der Name als BT-56; E-Mail, Telefon und Funktion dienen Haben (Kontaktseite, Auswahl), nicht dem Beleg. Die Anrede (#3129)
+ * dient nur dem Platzhalter {anrede} in den Texten des Belegs: Sie steht weder im PDF noch in der E-Rechnung und fehlt, wo
+ * keine hinterlegt ist.
  */
 export interface Ansprechpartner {
   name: string;
   email?: string;
   telefon?: string;
   funktion?: string;
+  anrede?: string;
 }
 
 /**
@@ -69,6 +86,8 @@ export interface DeliveryAddress extends Address {
 
 export interface Buyer extends Address {
   name: string;
+  /** Bestätigtes Umsatzsteuer-Sondergebiet im Käuferstand, nur für interne Steuerprüfungen. */
+  vatTerritory?: VatTerritory;
   email?: string;
   /** BT-58 Kontakt-E-Mail (#912), fehlt = wie email */
   kontaktEmail?: string;
@@ -79,6 +98,8 @@ export interface Buyer extends Address {
   kundennummer?: string;
   /** Unsere Lieferantennummer bei diesem Kunden, vom Kunden vergeben (#711): im PDF im Kopf, im XML als Verkäuferkennung (BT-29) */
   unsereLieferantennummer?: string;
+  /** Anrede des Kontakts (#3847), nur für {anrede} ohne gewählten Ansprechpartner, wie dessen Anrede weder im PDF noch in der E-Rechnung */
+  anrede?: string;
 }
 
 /**
@@ -120,6 +141,8 @@ export interface InvoiceDocumentLine {
   arbeitskosten?: boolean;
   /** Überschrift über der Position (#2084), im XML der Name einer Pauschale; fehlt oder leer = keine */
   heading?: string;
+  /** Textzeile nach der Position, ohne Nummer, Menge und Preis (#1210), im XML ein Hinweis (BT-22); fehlt oder leer = keine */
+  textAfter?: string;
   /** Zwischensumme nach der Position: Beträge seit der vorigen (#2084), im XML das Ende einer Pauschale; fehlt = nein */
   subtotalAfter?: boolean;
   /**
@@ -139,8 +162,10 @@ export interface Logo {
 /** Briefkopf aus den Einstellungen; nur für das PDF, nicht für das XML */
 export interface Letterhead {
   logo?: Logo;
-  /** Briefpapier als Bild hinter dem Beleg; nur PNG oder JPEG, ein PDF als Hintergrund geht in PDF/A-3b nicht */
+  /** Briefpapier als Bild hinter dem Beleg; PNG oder JPEG */
   background?: Logo;
+  /** PDF-Briefpapier, das nach Typst unter den fertigen Beleg gelegt wird */
+  backgroundPdf?: Uint8Array;
   /** #RRGGBB; fehlt = DEFAULT_ACCENT */
   accent?: string;
   /** Logo, Marken und Schalter aus dem Profil; fehlt = Vorgaben (DEFAULT_OPTIONS) */
@@ -161,6 +186,11 @@ export interface Letterhead {
    * kommen nur über legal, ihre Platzhalter in der Fußzeile bleiben leer (#1651).
    */
   legalFieldOnly?: boolean;
+  /**
+   * Markenprofil, aus dem der Briefkopf stammt (#245). Für das Setzen ohne Bedeutung; der Server wählt damit das Layout
+   * der Belegart aus demselben Profil (withCustomLayout in apps/web).
+   */
+  profil?: string;
 }
 
 /** Was eine Vorlage zum Setzen bekommt; data ist schon mit dem Briefkopf ergänzt (templateInputs) */
@@ -193,6 +223,8 @@ export interface InvoiceDocument extends Letterhead {
   buyer: Buyer;
   lines: InvoiceDocumentLine[];
   totals: InvoiceTotals;
+  /** Abweichender Zahlungsempfänger und Hinweis zur Abtretung der Forderung. */
+  factoring?: { name: string; iban: string; accountHolder?: string; notice: string };
   /** Gesamtrabatt wie eingegeben; je Satz als Document level allowance (BG-20), abgeleitet aus Zeilennetto und Steuerzeilen */
   discount?: Discount;
   /**
@@ -201,14 +233,18 @@ export interface InvoiceDocument extends Letterhead {
    * Steuerwährung EUR (BT-6) mit der Steuer in Euro (BT-111).
    */
   euroTax?: { tax: Cents; taxes: { rate: number; tax: Cents }[]; rate: string };
-  /** Bei Storno und Korrektur: die ursprüngliche Rechnung */
-  corrects?: { number: string; issueDate: string };
+  /** Bei Storno und Korrektur: die ursprüngliche Rechnung; mit Belegart, wenn sie eine erhaltene Gutschrift ist (#3744) */
+  corrects?: { number: string; issueDate: string; documentType?: InvoiceDocumentType | null };
   /** Einleitung über den Positionen (Kopftext) */
   intro?: string;
   /** Hinweis unter den Summen (Fußtext) */
   note?: string;
   /** Eigener Zahlungssatz aus den Firmendaten (#1211), Platzhalter eingesetzt; statt der Bitte um Überweisung, Skonto folgt dahinter */
   paymentText?: string;
+  /** Eigener Satz für den aktuellen Zahlungszustand; getrennt von älteren transfer-only `paymentText`-Snapshots. */
+  statusPaymentText?: string;
+  /** Eigene Skontosätze je Stufe; fehlt = vorhandener Standard je Stufe. */
+  skontoTexts?: string[];
   /** Positionen gegliedert nummeriert (#2259): 1, 2.1, 2.2 ab Überschriften; fehlt = durchgehend */
   groupedNumbering?: boolean;
   /** Fester Aufbewahrungshinweis für private Grundstücksleistungen (§ 14 Abs. 4 Nr. 9, § 14b Abs. 1 Satz 5 UStG); fehlt = aus */

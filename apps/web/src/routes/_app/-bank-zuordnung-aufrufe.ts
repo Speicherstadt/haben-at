@@ -9,10 +9,12 @@ import {
   neutralizeBankTransactions,
   reverseBankNeutralization,
   reverseTransactionAllocation,
+  saveAllocationNoteFn,
   splitTransaction,
   transferBetweenAccounts,
   unmarkBankTransactionPrivate,
 } from "../../server/functions/bank.ts";
+import { uploadAllocationFile } from "../../server/functions/bank-beleg.ts";
 import { allocatePaymentAndFee } from "../../server/functions/bank-gebuehr.ts";
 import { decideBankDuplicate, markiereBankDublette, sucheDublettenOriginale } from "../../server/functions/bank-dubletten.ts";
 import { bookAndAllocateDauerbelegFn } from "../../server/functions/dauerbelege.ts";
@@ -20,6 +22,8 @@ import { bookAndAllocateDauerbelegFn } from "../../server/functions/dauerbelege.
 /** Die Server-Aufrufe, mit denen die Zuordnung eines Bankumsatzes bucht */
 export function useZuordnungsAufrufe() {
   return {
+    uploadFileFn: useServerFn(uploadAllocationFile),
+    saveNoteFn: useServerFn(saveAllocationNoteFn),
     allocateFn: useServerFn(allocateTransaction),
     markPrivatFn: useServerFn(markBankTransactionPrivate),
     unmarkPrivatFn: useServerFn(unmarkBankTransactionPrivate),

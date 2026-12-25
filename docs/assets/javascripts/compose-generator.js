@@ -36,6 +36,7 @@
  * @property {string} oidcGroupsClaim
  * @property {string} oidcGroupInhaber
  * @property {string} oidcGroupSteuerberatung
+ * @property {string} [oidcGroupVertrieb]
  */
 
 /** @typedef {{ titel: string, variablen: [string, string][] }} EnvBlock */
@@ -116,6 +117,7 @@ const oidcVariables = (cfg) => {
     ["OIDC_GROUPS_CLAIM", sso(cfg.oidcGroupsClaim)],
     ["OIDC_GROUP_INHABER", sso(cfg.oidcGroupInhaber)],
     ["OIDC_GROUP_STEUERBERATUNG", sso(cfg.oidcGroupSteuerberatung)],
+    ["OIDC_GROUP_VERTRIEB", sso(cfg.oidcGroupVertrieb ?? "")],
     ["HABEN_FIRMENPORTAL_URL", ""],
   ];
 };
@@ -137,6 +139,8 @@ export const envBlocks = (cfg) => [
       ["MIGRATION_DATABASE_URL", "postgres://haben:${DB_PASSWORD}@db:5432/haben"],
       ["AUTH_SECRET", cfg.authSecret],
       ["ENCRYPTION_KEY", cfg.encryptionKey],
+      // Leer: Belegdateien unverschlüsselt (docs/installation-konfiguration.md, „Belegdateien verschlüsseln“)
+      ["STORAGE_ENCRYPTION_KEY", ""],
       ["RESTIC_PASSWORD", cfg.resticPassword],
     ],
   },
@@ -148,6 +152,8 @@ export const envBlocks = (cfg) => [
       ["AWS_SECRET_ACCESS_KEY", cfg.backupMode === "s3" ? PLATZHALTER : ""],
       ["AWS_DEFAULT_REGION", ""],
       ["BACKUP_TIME", cfg.backupTime],
+      ["BACKUP_EXPORT", ""],
+      ["FILE_CHECK_TIME", ""],
       ["RESTORE_CHECK_DAYS", cfg.restoreCheckDays],
       ["RCLONE_CONFIG", ""],
     ],
@@ -162,6 +168,33 @@ export const envBlocks = (cfg) => [
       ["ELSTER_HERSTELLER_ID", ""],
     ],
   },
+  {
+    titel: "E-Mail der Instanz (SMTP und IMAP getrennt, _FILE ist der Pfad auf dem Host)",
+    variablen: [
+      ["HABEN_MAIL_SMTP_HOST", ""],
+      ["HABEN_MAIL_SMTP_PORT", ""],
+      ["HABEN_MAIL_SMTP_SECURE", ""],
+      ["HABEN_MAIL_SMTP_USER", ""],
+      ["HABEN_MAIL_SMTP_PASSWORD", ""],
+      ["HABEN_MAIL_SMTP_PASSWORD_FILE", ""],
+      ["HABEN_MAIL_FROM", ""],
+      ["HABEN_MAIL_IMAP_HOST", ""],
+      ["HABEN_MAIL_IMAP_PORT", ""],
+      ["HABEN_MAIL_IMAP_SECURE", ""],
+      ["HABEN_MAIL_IMAP_USER", ""],
+      ["HABEN_MAIL_IMAP_PASSWORD", ""],
+      ["HABEN_MAIL_IMAP_PASSWORD_FILE", ""],
+      ["HABEN_MAIL_IMAP_FOLDER", ""],
+    ],
+  },
+  {
+    titel: "Systemversand an den Inhaber (SMTP-URL direkt oder als Datei im Container)",
+    variablen: [
+      ["HABEN_SYSTEM_MAIL_FROM", ""],
+      ["HABEN_SYSTEM_SMTP_URL", ""],
+      ["HABEN_SYSTEM_SMTP_URL_FILE", ""],
+    ],
+  },
   { titel: "KI-Auslesung von Belegen", variablen: aiVariables(cfg) },
   {
     titel: "Kontoabruf und mehrere Firmen",
@@ -171,9 +204,18 @@ export const envBlocks = (cfg) => [
       ["HABEN_FIRMEN", ""],
     ],
   },
+  { titel: "Vorab übersetzter Server (experimentell)", variablen: [["HABEN_AOT", ""]] },
+  {
+    titel: "Nur lesen und exportieren (optionaler Hinweis für angemeldete Konten)",
+    variablen: [
+      ["HABEN_READONLY", "false"],
+      ["HABEN_READONLY_HINWEIS", ""],
+    ],
+  },
   {
     titel: "Betreiber für andere (Name und https://-Links; leer heißt nicht angezeigt)",
     variablen: [
+      ["HABEN_BETREIBER_DIR", ""],
       ["HABEN_BETREIBER_NAME", ""],
       ["HABEN_BETREIBER_SUPPORT_URL", ""],
       ["HABEN_BETREIBER_IMPRESSUM_URL", ""],
@@ -181,6 +223,7 @@ export const envBlocks = (cfg) => [
     ],
   },
   { titel: "Single Sign-on", variablen: oidcVariables(cfg) },
+  { titel: "Einrichtungscode (leer heißt: Haben erzeugt bei jedem Start einen neuen)", variablen: [["HABEN_SETUP_CODE", ""]] },
 ];
 
 /** @param {Config} cfg */

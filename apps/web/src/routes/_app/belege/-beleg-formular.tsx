@@ -4,20 +4,24 @@ import { useServerFn } from "@tanstack/react-start";
 import { type Ref, useEffect, useState } from "react";
 import { Accordion } from "../../../components/Accordion.tsx";
 import { ConfirmDialog } from "../../../components/ConfirmDialog.tsx";
+import { Field } from "../../../components/Field.tsx";
 import { GbrPartnerSelect } from "../../../components/GbrPartnerSelect.tsx";
 import { Icon } from "../../../components/Icon.tsx";
 import { NoticeBanner } from "../../../components/NoticeBanner.tsx";
 import { BuchungLinks } from "../../../components/Ledger.tsx";
 import { UstIdVorBuchen } from "../../../components/UstIdVorFestschreiben.tsx";
-import { kursMonatKurz, wartendHinweis } from "../../../lib/belegliste.ts";
-import { formatDate, formatDateTime } from "../../../lib/format.ts";
+import { ablegenRuecknehmbar, alsRechnungUebernommen, gleicheNummerText, kursMonatKurz, wartendHinweis } from "../../../lib/belegliste.ts";
+import { formatDate, formatDateTime, mitPunkt } from "../../../lib/format.ts";
 import { checkSameInvoiceNumber } from "../../../server/functions/documents.ts";
 import { type BelegFormApi, useBelegAktionen, useBelegFormApi } from "./-beleg-aktionen.tsx";
+import { AusleseHinweis } from "./-beleg-auslese-hinweis.tsx";
 import { steuerSaetze } from "./-beleg-wort.ts";
 import { Belegdaten } from "./-beleg-belegdaten.tsx";
+import { VorlageHinweise, VorlagePositionen } from "./-beleg-vorlagegrundlage.tsx";
 import { Positionen } from "./-beleg-positionen-tabelle.tsx";
 import { SteuerSatzHinweis, steuerHinweiseAmBeleg } from "./-beleg-steuer-satz.tsx";
 import { type Aufgeklappt, SoWirdGebucht } from "./-beleg-so-wird-gebucht.tsx";
+import { umsatzText } from "./-beleg-umsatz.ts";
 import { Notiz, SteuerUndWaehrung } from "./-beleg-weitere-angaben.tsx";
 import type { Detail } from "./-beleg-vorschau.tsx";
 import { type DocumentFormState, useDocumentForm } from "./-beleg-zustand.ts";
@@ -51,12 +55,22 @@ export function DocumentForm({
   const { readOnly, dirty, form, onSave } = f;
   const { issues } = data;
   const gleicheNummer = useGleicheNummer(data, f);
+  const [ablegenGrund, setAblegenGrund] = useState("");
 
   return (
     <form ref={form} id="beleg-form" className="stack" onSubmit={onSave} noValidate>
       {/* Ergebnis von Speichern, Buchen und Auslesen; die Knöpfe dazu stehen im Kopf, die Meldung rollt in den Blick */}
       <NoticeBanner notice={f.notice} />
-      <BelegHinweise data={data} locked={f.locked} running={f.running} />
+      <BelegHinweise
+        data={data}
+        locked={f.locked}
+        running={f.running}
+        inhaber={inhaber}
+        gesperrt={f.busy || f.running}
+        onGutschrift={aktionen.gutschrift.oeffnen}
+      />
+      {/* Vorlagegrundlage (#3298): Kette zur Vorlage oder Ablage samt Rückgängig */}
+      <VorlageHinweise data={data} inhaber={inhaber} busy={f.busy} onRueckgaengig={() => aktionen.zuruecknehmenNow()} />
       {/* Zustand des Belegs vor der inhaltlichen Prüfung: Der Hinweis unten sagt „worauf er wartet" und meint diesen */}
       {data.document.wartendFehler && (
         <div className="banner" role="status">
@@ -68,9 +82,16 @@ export function DocumentForm({
       {/* Passt die ausgewiesene Steuer nicht zu Netto × Satz (#2790): Hinweis, keine Sperre */}
       <SteuerSatzHinweis hinweise={steuerHinweiseAmBeleg(f, f.locked)} />
 
-      <Belegdaten f={f} data={data} />
+      <Belegdaten f={f} data={data} onZuordnen={aktionen.mitUmsatzBuchen} />
 
-      <Positionen f={f} data={data} />
+      {/* Vorlagegrundlagen: abgelegt ohne Positionen; in Vorlage der Abschlag laut Schreiben und die Positionen eingeklappt zum Korrigieren (#3298, #3386) */}
+      {data.zustand === "abgelegt" || data.zustand === "in_vorlage" ? (
+        <VorlagePositionen zustand={data.zustand} doc={data.document} zeilen={data.abschlag} keinBeleg={data.keinBelegInVorlage}>
+          <Positionen f={f} data={data} />
+        </VorlagePositionen>
+      ) : (
+        <Positionen f={f} data={data} />
+      )}
       {/* Seltenes eingeklappt in einer Karte unter den Positionen, wie in Rechnung und Angebot (#355) */}
       <Accordion>
         <SteuerUndWaehrung f={f} data={data} />
@@ -85,7 +106,8 @@ export function DocumentForm({
         <div className="banner" role="status">
           <Icon name="alert" />
           <span>
-            Vor dem Buchen: {issues.map((issue) => issue.text).join(", ")}.{dirty && " Stand der letzten Speicherung."}
+            Vor dem Buchen: {mitPunkt(issues.map((issue) => issue.text).join(", "))}
+            {dirty && " Stand der letzten Speicherung."}
           </span>
         </div>
       )}
@@ -96,15 +118,17 @@ export function DocumentForm({
         facts={[
           ...(f.supplierName.trim() ? [{ label: "Lieferant", value: f.supplierName.trim() }] : []),
           ...(f.documentDate ? [{ label: "Belegdatum", value: formatDate(f.documentDate) }] : []),
-          ...(f.gross === null
+          ...(f.belegBetrag === null
             ? []
-            : [{ label: "Betrag", value: f.foreign ? `${formatDecimal(f.gross)} ${f.currencyCode}` : formatEuro(f.gross), strong: true }]),
+            : [{ label: "Betrag", value: f.foreign ? `${formatDecimal(f.belegBetrag)} ${f.currencyCode}` : formatEuro(f.belegBetrag), strong: true }]),
+          ...(aktionen.umsatz ? [{ label: "Bankumsatz", value: umsatzText(aktionen.umsatz) }] : []),
         ]}
         // Gibt es noch einen offenen Beleg, ist „Buchen und weiter“ die Hauptaktion, „Buchen“ bleibt auf dem Beleg (#1975)
-        confirmLabel={aktionen.weiterMoeglich ? "Buchen und weiter" : "Buchen"}
+        confirmLabel={aktionen.umsatz ? "Buchen und zuordnen" : aktionen.weiterMoeglich ? "Buchen und weiter" : "Buchen"}
         // Ohne weiteren offenen Beleg meldet die Seite danach, dass alle geprüft sind
-        onConfirm={() => aktionen.bookNow(true)}
-        zweite={aktionen.weiterMoeglich ? { label: "Buchen", onConfirm: () => aktionen.bookNow(false) } : undefined}
+        // Mit Bankumsatz bleibt die Seite auf dem Beleg: Dort steht danach die Zahlung
+        onConfirm={() => aktionen.bookNow(!aktionen.umsatz)}
+        zweite={aktionen.weiterMoeglich && !aktionen.umsatz ? { label: "Buchen", onConfirm: () => aktionen.bookNow(false) } : undefined}
         onClose={() => aktionen.setConfirming(false)}
         gesperrt={aktionen.buchenGesperrt}
       >
@@ -113,7 +137,10 @@ export function DocumentForm({
             Der Umrechnungskurs für {kursMonatKurz(data.kursAusstehend)} fehlt in Haben. Der Beleg wartet. Sobald der Kurs da ist, versucht Haben ihn zu buchen.
           </p>
         ) : (
-          <p>Der Beleg wird gebucht und festgeschrieben. Danach ist er nicht mehr änderbar.</p>
+          <p>
+            Der Beleg wird gebucht und festgeschrieben{aktionen.umsatz && ", der Bankumsatz ihm zugeordnet"}. Danach ist der Beleg nicht mehr änderbar
+            {aktionen.umsatz && "; die Zuordnung hebst du im Bankabgleich wieder auf"}.
+          </p>
         )}
         {aktionen.gesellschafter && (
           <>
@@ -125,8 +152,8 @@ export function DocumentForm({
         )}
         {gleicheNummer.length > 0 && (
           <p>
-            <strong>Mögliche Dublette:</strong> Vom selben Lieferanten gibt es schon einen Beleg mit dieser Rechnungsnummer. Ist es dieselbe Rechnung, stünde
-            die Ausgabe nach dem Buchen doppelt in den Büchern, mit Vorsteuerabzug auch die Vorsteuer.
+            <strong>Mögliche Dublette:</strong> Vom selben Lieferanten gibt es schon {gleicheNummerText(gleicheNummer.length)} mit dieser Rechnungsnummer. Ist
+            es dieselbe Rechnung, stünde die Ausgabe nach dem Buchen doppelt in den Büchern, mit Vorsteuerabzug auch die Vorsteuer.
           </p>
         )}
         <UstIdVorBuchen open={aktionen.confirming} reverseCharge={f.reverseCharge} contactId={f.supplierContactId} ustId={f.supplierUstId} />
@@ -141,13 +168,78 @@ export function DocumentForm({
       >
         <p>Der Beleg und seine Datei werden gelöscht. Das lässt sich nicht rückgängig machen.</p>
       </ConfirmDialog>
+      <ConfirmDialog
+        open={aktionen.ablegenOffen}
+        title="Beleg ablegen?"
+        confirmLabel="Ablegen"
+        onConfirm={() => aktionen.ablegenNow(ablegenGrund)}
+        onClose={() => aktionen.setAblegenOffen(false)}
+      >
+        <p>
+          Der Beleg wird als „kein Buchungsbeleg“ abgelegt. Er bleibt im Archiv und als Anlage erhalten, wird aber weder gebucht noch als Ausgabe gezählt.{" "}
+          {ablegenRuecknehmbar(data)
+            ? "Rückgängig geht jederzeit."
+            : "Dieselbe Datei ist als Ausgangsrechnung gebucht; rückgängig geht es erst nach deren Storno."}
+        </p>
+        <Field label="Grund (optional)">
+          {(control) => (
+            <input
+              {...control}
+              name="ablegenGrund"
+              value={ablegenGrund}
+              maxLength={200}
+              onChange={(event) => setAblegenGrund(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                aktionen.ablegenNow(ablegenGrund);
+              }}
+            />
+          )}
+        </Field>
+      </ConfirmDialog>
+      <GutschriftRueckfrage gutschrift={aktionen.gutschrift} />
     </form>
   );
 }
 
+/** Rückfrage vor „Als Gutschrift übernehmen“ (#2584) */
+function GutschriftRueckfrage({ gutschrift }: { gutschrift: ReturnType<typeof useBelegAktionen>["gutschrift"] }) {
+  return (
+    <ConfirmDialog
+      open={gutschrift.offen}
+      title="Als Gutschrift übernehmen?"
+      confirmLabel="Übernehmen"
+      onConfirm={gutschrift.now}
+      onClose={gutschrift.schliessen}
+    >
+      <p>
+        Der Beleg bleibt als Original erhalten. Die Datei geht als wartende Ausgangsrechnung nach Rechnungen; dort prüfst du die Angaben und übernimmst sie.
+      </p>
+    </ConfirmDialog>
+  );
+}
+
 /** Hinweise über dem Formular: KI liest aus, Fehler beim Auslesen, Herkunft, Dauerbeleg, gebucht */
-function BelegHinweise({ data, locked, running }: { data: Detail; locked: boolean; running: boolean }) {
+function BelegHinweise({
+  data,
+  locked,
+  running,
+  inhaber,
+  gesperrt,
+  onGutschrift,
+}: {
+  data: Detail;
+  locked: boolean;
+  running: boolean;
+  inhaber: boolean;
+  /** Gesperrt wie der Menüpunkt: während Speichern, Buchen oder Auslesen */
+  gesperrt: boolean;
+  onGutschrift: () => void;
+}) {
   const doc = data.document;
+  // Erhaltene Gutschrift (#2584): Der Hinweis bietet die Übernahme als Ausgangsrechnung direkt an; nur der Inhaber handelt
+  const gutschrift = data.gutschrift && doc.status === "neu" && !doc.abgelegtAm && !data.inVorlage && doc.mimeType === "application/pdf";
   return (
     <>
       {running && (
@@ -160,11 +252,20 @@ function BelegHinweise({ data, locked, running }: { data: Detail; locked: boolea
           </span>
         </div>
       )}
-      {doc.extractionError && !locked && (
-        <div className={`banner ${doc.extractionStatus === "fehler" ? "banner-danger" : ""}`} role="status">
-          <Icon name="alert" />
-          <span>{doc.extractionError}</span>
-        </div>
+      {/* „Keine Ausgabe“ ist erledigt, sobald die Datei als Ausgangsrechnung übernommen ist (#3543) */}
+      {doc.extractionError && !locked && !alsRechnungUebernommen(doc.abgelegtGrund) && (
+        <AusleseHinweis
+          text={doc.extractionError}
+          status={doc.extractionStatus}
+          naechsterVersuch={data.naechsterVersuch}
+          aktion={
+            gutschrift && inhaber ? (
+              <button type="button" className="btn btn-sm" disabled={gesperrt} onClick={onGutschrift}>
+                Als Gutschrift übernehmen
+              </button>
+            ) : null
+          }
+        />
       )}
       {data.dauerbeleg && (
         <p className="small" style={{ margin: 0 }}>
@@ -231,7 +332,7 @@ function MoeglicheDublette({ belege, offen }: { belege: Detail["gleicheNummer"];
     <div className="banner" role="status">
       <Icon name="alert" />
       <span>
-        Mögliche Dublette: Vom selben Lieferanten gibt es schon {belege.length === 1 ? "einen Beleg" : `${belege.length} Belege`} mit dieser Rechnungsnummer:{" "}
+        Mögliche Dublette: Vom selben Lieferanten gibt es schon {gleicheNummerText(belege.length)} mit dieser Rechnungsnummer:{" "}
         {belege.map((b, i) => (
           <span key={b.id}>
             {i > 0 && "; "}

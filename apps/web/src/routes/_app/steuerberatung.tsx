@@ -1,3 +1,4 @@
+import { tabTitel } from "../../lib/tab-titel.ts";
 import { currentYear } from "@haben/core";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState, type MouseEvent } from "react";
@@ -10,11 +11,12 @@ import { formatDateTime } from "../../lib/format.ts";
 import { useAction } from "../../lib/use-action.ts";
 import { getSteuerberatungStart } from "../../server/functions/zugang.ts";
 import { Field } from "../../components/Field.tsx";
+import { jahrText } from "../../lib/jahre.ts";
 
 /** Startseite der Steuerberatung: was sich seit dem letzten Besuch geändert hat, Exporte, eigener Zugang */
 export const Route = createFileRoute("/_app/steuerberatung")({
   loader: () => getSteuerberatungStart(),
-  head: () => ({ meta: [{ title: "Steuerberatung · Haben" }] }),
+  head: () => ({ meta: [{ title: tabTitel("Steuerberatung") }] }),
   component: SteuerberatungPage,
 });
 
@@ -65,8 +67,8 @@ function Aenderungen({ data }: { data: Data["aenderungen"] }) {
     );
   }
   const rows = [
-    { n: data.neueBelege, text: "neue Belege", to: "/belege" as const },
-    { n: data.gebuchteBelege, text: "Belege gebucht", to: "/belege" as const },
+    { n: data.neueBelege, text: "neue Belege", to: "/belege" as const, search: { status: "pruefen" as const } },
+    { n: data.gebuchteBelege, text: "Belege gebucht", to: "/belege" as const, search: { status: "gebucht" as const } },
     { n: data.rechnungen, text: "Rechnungen festgeschrieben", to: "/rechnungen" as const },
     { n: data.buchungen, text: "Buchungen im Journal", to: "/buchungen" as const },
   ];
@@ -96,9 +98,15 @@ function Aenderungen({ data }: { data: Data["aenderungen"] }) {
             .filter((row) => row.n > 0)
             .map((row) => (
               <li key={row.text}>
-                <Link to={row.to}>
-                  {row.n} {row.text}
-                </Link>
+                {row.to === "/belege" ? (
+                  <Link to="/belege" search={row.search}>
+                    {row.n} {row.text}
+                  </Link>
+                ) : (
+                  <Link to={row.to}>
+                    {row.n} {row.text}
+                  </Link>
+                )}
               </li>
             ))}
         </ul>
@@ -109,6 +117,7 @@ function Aenderungen({ data }: { data: Data["aenderungen"] }) {
 
 function Exporte({ years }: { years: number[] }) {
   const [year, setYear] = useState(() => currentYear());
+  const { wirtschaftsjahrBeginn, wirtschaftsjahr } = Route.useRouteContext();
   const { notice, setNotice, run } = useAction();
   // Über fetch, damit eine Ablehnung (etwa neue Personenkonten, die nur der Inhaber festschreibt) hier lesbar erscheint (#452),
   // ebenso Nummern, die im Belegfeld 1 zusammenfallen (#675)
@@ -125,6 +134,9 @@ function Exporte({ years }: { years: number[] }) {
       <p className="small muted" style={{ margin: 0, maxWidth: 760 }}>
         Das Jahresarchiv enthält alle Rechnungen, Belege, Buchungen, Bankumsätze und Voranmeldungen eines Jahres mit den Originaldateien, CSV-Tabellen und
         Prüfsummen. Der DATEV-Buchungsstapel braucht Berater- und Mandantennummer, die der Inhaber in den Einstellungen hinterlegt.
+        {/* Ein Jahr für alle drei Knöpfe: das Archiv nach § 147 AO im Kalenderjahr, die Bücher im Wirtschaftsjahr (#2881) */}
+        {wirtschaftsjahrBeginn !== 1 &&
+          ` Das Jahresarchiv umfasst das Kalenderjahr ${year}, Buchungsstapel und Saldenliste das Wirtschaftsjahr ${jahrText(year, wirtschaftsjahr)}.`}
       </p>
       <Field label="Jahr" style={{ maxWidth: 200 }}>
         {(control) => (

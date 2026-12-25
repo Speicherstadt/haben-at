@@ -1,8 +1,10 @@
-import { formatEuro, KONFESSIONEN, type LstbWerte } from "@haben/core";
+import { tabTitel } from "../../../lib/tab-titel.ts";
+import { formatEuro, KONFESSIONEN, type LstbWerte, kalenderjahr } from "@haben/core";
 import { Link, createFileRoute, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useId, useState, type FormEvent } from "react";
 import { ElsterSubmit } from "../../../components/ElsterSubmit.tsx";
+import { ERST_KLAEREN, UebermittlungKlaeren } from "../../../components/UebermittlungKlaeren.tsx";
 import { EricHinweis } from "../../../components/EricHinweis.tsx";
 import { HistoryList } from "../../../components/HistoryList.tsx";
 import { Icon } from "../../../components/Icon.tsx";
@@ -13,7 +15,7 @@ import { useAction } from "../../../lib/use-action.ts";
 import { getLstb, stornoLstbFn, submitLstbFn, vermerkeLstbFn } from "../../../server/functions/lstb.ts";
 import { Field } from "../../../components/Field.tsx";
 import { JahrAuswahl, Zeitraumwahl } from "../../../components/Zeitraumwahl.tsx";
-import { jahrSchritt, naheJahre } from "../../../lib/jahre.ts";
+import { IM_KALENDERJAHR, jahrSchritt, naheJahre } from "../../../lib/jahre.ts";
 import { DatumFeld } from "../../../components/DatumFeld.tsx";
 import { useElsterAuftrag } from "../../../lib/use-elster-auftrag.ts";
 import { nachPruefung } from "../../../lib/felder-pruefen.ts";
@@ -32,7 +34,7 @@ export const Route = createFileRoute("/_app/lohn/bescheinigung/$jahr")({
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw notFound();
     return getLstb({ data: year });
   },
-  head: ({ loaderData }) => ({ meta: [{ title: `Lohnsteuerbescheinigungen ${loaderData?.year ?? ""} · Haben` }] }),
+  head: ({ loaderData }) => ({ meta: [{ title: tabTitel(`Lohnsteuerbescheinigungen ${loaderData?.year ?? ""}`) }] }),
   component: LstbPage,
 });
 
@@ -54,8 +56,8 @@ const zahl = (tausendstel: number) => (tausendstel / 1000).toLocaleString("de-DE
 function LstbPage() {
   const data = Route.useLoaderData();
   const navigate = useNavigate();
-  const zurueck = jahrSchritt(data.year, -1);
-  const vor = jahrSchritt(data.year, 1);
+  const zurueck = jahrSchritt(data.year, -1, IM_KALENDERJAHR);
+  const vor = jahrSchritt(data.year, 1, IM_KALENDERJAHR);
   return (
     <>
       <div className="page-head">
@@ -72,7 +74,7 @@ function LstbPage() {
           >
             <JahrAuswahl
               jahr={data.year}
-              jahre={naheJahre(data.year, Number(data.heute.slice(0, 4)))}
+              jahre={naheJahre(data.year, kalenderjahr(data.heute))}
               onWahl={(jahr) => void navigate({ to: "/lohn/bescheinigung/$jahr", params: { jahr: String(jahr) } })}
             />
           </Zeitraumwahl>
@@ -141,12 +143,13 @@ function MitarbeiterKarte({ data, m }: { data: Data; m: Mitarbeiter }) {
           </a>
         </p>
       )}
+      <UebermittlungKlaeren unklar={m.unklar} beim="bei der Finanzverwaltung" />
       {!data.ohneSchnittstelle && m.naechste && <EricSenden data={data} m={m} />}
       {!data.ohneSchnittstelle && !offen && m.aktuell?.kind !== "portal" && <EricStorno data={data} m={m} />}
-      {(m.naechste || (offen && m.ergebnis.status === "nicht-unterstuetzt")) && (
+      {!m.unklar && (m.naechste || (offen && m.ergebnis.status === "nicht-unterstuetzt")) && (
         <Vermerk data={data} m={m} art={m.naechste === "korrektur" ? "korrektur" : "neu"} />
       )}
-      {!offen && <Vermerk data={data} m={m} art="storno" />}
+      {!m.unklar && !offen && <Vermerk data={data} m={m} art="storno" />}
       {m.verlauf.length > 0 && (
         <div>
           <h3 style={{ margin: "0 0 4px" }}>Verlauf</h3>
@@ -174,7 +177,7 @@ function Werte({ werte: w, name }: { werte: LstbWerte; name: string }) {
       ? ([
           w.jahr >= 2026
             ? ["Private Basiskranken- und Pflege-Pflichtversicherung im Monat", formatEuro(w.pkvBasis.letzterMonat)]
-            : ["28. Private Kranken- und Pflege-Pflichtversicherung", formatEuro(w.pkvBasis.jahr)],
+            : ["28. Private Kranken- und Pflege-Pflichtversicherung oder Mindestvorsorgepauschale", formatEuro(w.pkvBasis.jahr)],
         ] as [string, string][])
       : []),
     ...w.merkmale.map((x): [string, string] => [
@@ -229,9 +232,12 @@ function EricSenden({ data, m }: { data: Data; m: Mitarbeiter }) {
       ready={data.firmenfehler.length === 0}
       busy={action.busy}
       notice={action.notice}
-      confirmTitle={`${korrektur ? "Korrektur der " : ""}Lohnsteuerbescheinigung ${data.year} für ${m.name} verbindlich senden?`}
-      confirmFacts={bescheinigungFakten(data.year, m.name)}
-      confirmText={`Die ${korrektur ? "Korrektur der " : ""}Lohnsteuerbescheinigung ${data.year} von ${m.name} geht verbindlich an die Finanzverwaltung.`}
+      lockedHint={m.unklar ? ERST_KLAEREN : undefined}
+      bestaetigung={{
+        titel: `${korrektur ? "Korrektur der " : ""}Lohnsteuerbescheinigung ${data.year} für ${m.name} verbindlich senden?`,
+        text: `Die ${korrektur ? "Korrektur der " : ""}Lohnsteuerbescheinigung ${data.year} von ${m.name} geht verbindlich an die Finanzverwaltung.`,
+        fakten: bescheinigungFakten(data.year, m.name),
+      }}
       footer="Datenart LStB im Verfahren ElsterLohn über ERiC. ERiC prüft dabei nur den Umschlag; Fehler in den Daten meldet die Finanzverwaltung im Verarbeitungsprotokoll. Die PIN wird nicht gespeichert."
       onSubmit={onSubmit}
     />
@@ -257,11 +263,14 @@ function EricStorno({ data, m }: { data: Data; m: Mitarbeiter }) {
       ready
       busy={action.busy}
       notice={action.notice}
-      confirmTitle={`Lohnsteuerbescheinigung ${data.year} von ${m.name} stornieren?`}
-      confirmFacts={bescheinigungFakten(data.year, m.name)}
-      confirmText={`Die Lohnsteuerbescheinigung ${data.year} von ${m.name} wird bei der Finanzverwaltung storniert.`}
-      confirmLabel="Storno senden"
-      confirmDanger
+      lockedHint={m.unklar ? ERST_KLAEREN : undefined}
+      bestaetigung={{
+        titel: `Lohnsteuerbescheinigung ${data.year} von ${m.name} stornieren?`,
+        text: `Die Lohnsteuerbescheinigung ${data.year} von ${m.name} wird bei der Finanzverwaltung storniert.`,
+        knopf: "Storno senden",
+        gefahr: true,
+        fakten: bescheinigungFakten(data.year, m.name),
+      }}
       footer="Nur, wenn die Bescheinigung nicht hätte übermittelt werden dürfen, etwa für den falschen Arbeitnehmer; falsche Werte korrigierst du mit einer Korrektur (§ 93c Abs. 3 AO)."
       onSubmit={onSubmit}
     />

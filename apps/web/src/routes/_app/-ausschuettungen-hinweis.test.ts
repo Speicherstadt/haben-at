@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
+vi.mock("../../server/functions/elster-klaerung.ts", () => ({ klaereElsterUebermittlung: {} }));
 vi.mock("../../server/functions/eric.ts", () => ({ getElsterAuftrag: {} }));
 vi.mock("../../server/functions/ausschuettung.ts", () => ({
   getAusschuettungen: {},
@@ -13,10 +14,15 @@ vi.mock("../../server/functions/ausschuettung.ts", () => ({
 }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: () => async () => ({}) }));
 vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (options: unknown) => ({ options, useLoaderData: () => state.data }),
+  createFileRoute: () => (options: unknown) => ({
+    options,
+    useLoaderData: () => state.data,
+    useRouteContext: () => ({ wirtschaftsjahrBeginn: 1, wirtschaftsjahr: { beginnMonat: 1 } }),
+  }),
   Link: ({ children, to }: { children: ReactNode; to: string }) => createElement("a", { href: to }, children),
   useNavigate: () => async () => {},
   useRouter: () => ({ invalidate: async () => {} }),
+  useRouteContext: () => ({ wirtschaftsjahrBeginn: 1, wirtschaftsjahr: { beginnMonat: 1 } }),
 }));
 import { EricHinweis } from "../../components/EricHinweis.tsx";
 import type { getAusschuettungen } from "../../server/functions/ausschuettung.ts";
@@ -27,6 +33,7 @@ const hinweis = renderToStaticMarkup(createElement(EricHinweis));
 type Daten = Awaited<ReturnType<typeof getAusschuettungen>>;
 const ausschuettung = (id: string, beschlussDate: string): Daten["ausschuettungen"][number] => ({
   id,
+  unklar: null,
   beschlussDate,
   auszahlungstag: "2026-07-01",
   geschaeftsjahr: 2025,

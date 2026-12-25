@@ -1,24 +1,28 @@
-import { inCents, previousMonthKey } from "@haben/core";
+import { kostenstellenZurWahl } from "../modules/kostenstellen/index.ts";
+import { previousMonthKey } from "@haben/core";
 import { notFound } from "@tanstack/react-router";
 import {
-  correctionBasis,
+  confirmationFrame,
+  correctionDetails,
+  correctionSelectionSchema,
   invoiceIdsByText,
   invoicesSentByMail,
   leistungsmonatHinweisFuer,
-  listInvoiceAttachments,
+  listDeliveryNotes,
   mailsForInvoice,
 } from "../modules/rechnungen/index.ts";
 import { createServerFn } from "@tanstack/react-start";
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { bankkontoStand } from "../../lib/kontenkarten.ts";
 import { ausbuchbarerRest, invoicePaymentList, listAccounts, listWriteOffs, zahlungVonHandMoeglich } from "../modules/bank/index.ts";
 import { buchungenZu } from "../modules/buchhaltung/index.ts";
-import { kleinunternehmerStand, openPositions, umsatzImMonat } from "../modules/auswertungen/index.ts";
+import { openPositions, umsatzImMonat } from "../modules/auswertungen/index.ts";
 import { deliverSoon, deliveryForInvoice } from "../modules/ablage/index.ts";
 import { serviceEntriesOfInvoice } from "../modules/leistungen/index.ts";
-import { editorContext } from "../modules/stammdaten/index.ts";
-import { authMiddleware, readMiddleware } from "../middleware.ts";
+import { siehtPruefhinweise, siehtRechnung } from "../../lib/rollen.ts";
+import { editorContext, kontaktFuerRolle } from "../modules/stammdaten/index.ts";
+import { authMiddleware, readMiddleware, verkaufMiddleware, verkaufLesenMiddleware } from "../middleware.ts";
 import {
   cancelInvoice,
   copyInvoice,
@@ -28,10 +32,8 @@ import {
   documentPreview,
   documentPreviewSchema,
   draftSchema,
-  finalizeInvoice,
-  UmsatzgrenzeError,
   finalizeIssues,
-  getInvoice,
+  type getInvoice,
   invoiceSummary,
   lastFinalizedByCircle,
   listInvoices,
@@ -39,6 +41,7 @@ import {
   numbering,
   contactNumbering,
   abschlagLinks,
+  abzugVeraltet,
   openAbschlaege,
   invoiceSettlementReversalSchema,
   invoiceSettlementSchema,
@@ -49,35 +52,39 @@ import {
   updateDraft,
 } from "../modules/rechnungen/index.ts";
 import { db, schema } from "../db/index.ts";
-import { dunningsFor } from "../modules/rechnungen/index.ts";
+import { dunningsFor, invoiceEditorQuotes, invoiceWithVersion, quoteOfInvoice } from "../modules/rechnungen/index.ts";
 import { today } from "../today.ts";
-import { detailId, textSucheSchema } from "./schemas.ts";
+import { detailId, draftVersionSchema, gezeigterAbzugSchema, textSucheSchema } from "./schemas.ts";
 
-/** Ohne PDF und XML, die gehen über die Download-Routen */
-function withoutFiles<T extends { pdf: unknown; xml: unknown }>({ pdf, xml, ...rest }: T) {
-  return { ...rest, hasPdf: pdf !== null, hasXml: xml !== null };
+/** Ohne PDF und XML, die gehen über die Download-Routen; das PDF liegt in der Spalte oder im Dokumentenspeicher (#2835) */
+function withoutFiles<T extends { pdf: unknown; pdfSha256: string | null; xml: unknown }>({ pdf, xml, ...rest }: T) {
+  return { ...rest, hasPdf: pdf !== null || rest.pdfSha256 !== null, hasXml: xml !== null };
 }
 
 export const getInvoices = createServerFn({ method: "GET" })
-  .middleware([readMiddleware])
+  .middleware([verkaufLesenMiddleware])
   .handler(async ({ context }) => {
     const [invoices, mailed] = await Promise.all([listInvoices(today()), invoicesSentByMail()]);
-    // Entwürfe sind Arbeitsstand des Inhabers, für die Steuerberatung zählt nur Festgeschriebenes
-    const visible = context.user.role === "inhaber" ? invoices : invoices.filter((invoice) => invoice.status !== "draft");
+    // Entwürfe sind Arbeitsstand, für die Steuerberatung zählt nur Festgeschriebenes. „vertrieb“ sieht nur Entwürfe:
+    // An festgeschriebenen Rechnungen hängen Zahlungen (#607)
+    const { role } = context.user;
+    const visible = invoices.filter((invoice) => siehtRechnung(role, invoice.status));
     return visible.map((invoice) => ({ ...invoice, mailed: mailed.has(invoice.id) }));
   });
 
-/** Rechnungen, die über Positionen oder Texte zur Suche der Liste passen (#2075); für die Steuerberatung ohne Entwürfe */
+/** Rechnungen, die über Positionen oder Texte zur Suche der Liste passen (#2075); für die Steuerberatung ohne Entwürfe, für „vertrieb“ nur Entwürfe */
 export const getInvoiceTextHits = createServerFn({ method: "GET" })
-  .middleware([readMiddleware])
+  .middleware([verkaufLesenMiddleware])
   .validator(textSucheSchema)
-  .handler(({ data, context }) => invoiceIdsByText(data.suche, { includeDrafts: context.user.role === "inhaber" }));
+  .handler(({ data, context }) =>
+    invoiceIdsByText(data.suche, { includeDrafts: context.user.role !== "steuerberatung", onlyDrafts: context.user.role === "vertrieb" }),
+  );
 
 /** Blatt der Vorschau aus dem Stand des Formulars, für Rechnung und Angebot; gespeichert wird nichts */
 export const renderDocumentPreview = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
+  .middleware([verkaufMiddleware])
   .validator(documentPreviewSchema)
-  .handler(({ data }) => documentPreview(data));
+  .handler(({ data, context }) => documentPreview(data, { vertrieb: context.user.role === "vertrieb" }));
 
 export const getInvoiceSummary = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -116,19 +123,17 @@ export const getInvoiceSummary = createServerFn({ method: "GET" })
   });
 
 /** Editor-Daten samt offenen Abschlagsrechnungen für die Schlussrechnung */
-async function invoiceEditorContext() {
-  const [context, abschlaege, lastFinalized, quotes] = await Promise.all([
-    editorContext("rechnung"),
+async function invoiceEditorContext(role: string, status: "draft" | "final") {
+  const [context, abschlaege, lastFinalized, quotes, kostenstellen] = await Promise.all([
+    editorContext("rechnung", status, role),
     openAbschlaege(),
     lastFinalizedByCircle(),
-    db
-      .select({ id: schema.quotes.id, contactId: schema.quotes.contactId, number: schema.quotes.number, issueDate: schema.quotes.issueDate })
-      .from(schema.quotes)
-      .where(eq(schema.quotes.status, "final"))
-      .orderBy(asc(schema.quotes.issueDate)),
+    invoiceEditorQuotes(),
+    kostenstellenZurWahl(),
   ]);
   return {
     ...context,
+    kostenstellen,
     abschlaege: abschlaege.map(
       ({
         id,
@@ -169,22 +174,27 @@ async function invoiceEditorContext() {
 }
 
 export const getNewInvoice = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async () => ({ draft: await newDraftDefaults(today()), ...(await invoiceEditorContext()) }));
+  .middleware([verkaufMiddleware])
+  .handler(async ({ context }) => ({ draft: await newDraftDefaults(today()), kontext: await invoiceEditorContext(context.user.role, "draft") }));
 
 /** Bezüge für den Rechnungsaustausch im Editor und am festgeschriebenen Beleg. */
 async function replacementReferences({ invoice, correctedBy }: NonNullable<Awaited<ReturnType<typeof getInvoice>>>) {
   if (invoice.kind !== "rechnung" || invoice.variant !== null) return { replaces: null, replacedBy: null };
   const { id, number, replacesInvoiceId, status, kind, variant } = schema.invoices;
-  const { issueDate, serviceDate } = schema.invoices;
+  const { issueDate, serviceDate, documentType } = schema.invoices;
   const [ersetzt] = invoice.replacesInvoiceId
-    ? await db.select({ id, number, issueDate, serviceDate }).from(schema.invoices).where(eq(id, invoice.replacesInvoiceId)).limit(1)
+    ? await db.select({ id, number, issueDate, serviceDate, documentType }).from(schema.invoices).where(eq(id, invoice.replacesInvoiceId)).limit(1)
     : [];
   // Leistungstag des Originals: Er gilt für den Ersatz weiter, auch für § 19 nach dem Wechsel (#2014, replacementPerformanceDate)
-  const replaces = ersetzt && { id: ersetzt.id, number: ersetzt.number, leistungstag: ersetzt.serviceDate ?? ersetzt.issueDate };
+  const replaces = ersetzt && {
+    id: ersetzt.id,
+    number: ersetzt.number,
+    documentType: ersetzt.documentType,
+    leistungstag: ersetzt.serviceDate ?? ersetzt.issueDate,
+  };
   const [replacedBy] = correctedBy.some((row) => row.kind === "storno" && row.status === "final")
     ? await db
-        .select({ id, number })
+        .select({ id, number, documentType })
         .from(schema.invoices)
         .where(and(eq(replacesInvoiceId, invoice.id), eq(status, "final"), eq(kind, "rechnung"), isNull(variant)))
         .limit(1)
@@ -193,45 +203,40 @@ async function replacementReferences({ invoice, correctedBy }: NonNullable<Await
 }
 
 export const getInvoiceDetail = createServerFn({ method: "GET" })
-  .middleware([readMiddleware])
+  .middleware([verkaufLesenMiddleware])
   .validator(detailId)
   .handler(async ({ data, context }) => {
-    const result = await getInvoice(data);
-    if (!result || (context.user.role !== "inhaber" && result.invoice.status === "draft")) throw notFound();
-    const issues = result.invoice.status === "draft" ? await finalizeIssues(data) : [];
+    const { found: result, attachments, version } = await invoiceWithVersion(data);
+    if (!result || !siehtRechnung(context.user.role, result.invoice.status)) throw notFound();
+    const issues = result.invoice.status === "draft" && siehtPruefhinweise(context.user.role, result.invoice) ? await finalizeIssues(data) : [];
     // Hinweis statt Sperre (#694): Der Leistungsmonat kann in einer schon übermittelten Voranmeldung liegen.
     const leistungsmonat = await leistungsmonatHinweisFuer(result.invoice);
     // Mahnungen und ob die Rechnung gerade überfällig ist (offen und Fälligkeit vorbei)
     const listed = result.invoice.status === "final" ? (await listInvoices(today(), data))[0] : undefined;
     return {
       ...result,
+      contact: result.contact && kontaktFuerRolle(result.contact, context.user.role),
+      version,
       invoice: withoutFiles(result.invoice),
       ...(await replacementReferences(result)),
       issues,
-      // Entwurf einer Korrektur: der Editor rechnet ihre Steuer aus dem Gesamtstand wie der Server (#2079)
-      correctionBasis:
-        result.invoice.status === "draft" && result.invoice.kind === "korrektur" && result.invoice.correctsId
-          ? (await correctionBasis(db, result.invoice.correctsId)).document
-          : null,
+      abzugVeraltet: await abzugVeraltet(result.invoice, result.lines),
+      ...(context.user.role === "inhaber" ? await correctionDetails(result.invoice) : { correctionBasis: null, correctionRemainder: null }),
       leistungsmonat,
-      attachments: (await listInvoiceAttachments(data)).map(({ id, filename, size }) => ({ id, filename, size })),
+      attachments: attachments.map(({ id, filename, size }) => ({ id, filename, size })),
       dunnings: await dunningsFor([data]),
+      // Lieferscheine aus der festgeschriebenen Rechnung (#2995); nur für den Inhaber, die Steuerberatung sieht keine Lieferscheine
+      deliveryNotes:
+        context.user.role === "inhaber" && result.invoice.status === "final" && result.invoice.kind === "rechnung"
+          ? await listDeliveryNotes({ invoiceId: data })
+          : [],
       mails: result.invoice.status === "final" ? await mailsForInvoice(data) : [],
       /** Weitergabe an das Dokumentenarchiv (Einstellungen › Export) */
       ablage: result.invoice.status === "final" ? await deliveryForInvoice(result.invoice) : null,
       overdue: listed?.listStatus === "ueberfaellig",
       // Buchung der Rechnung im Journal (#1855); Zahlungen führen über ihren Umsatz dorthin
       buchungen: (await buchungenZu(["invoice"], [data])).get(data) ?? [],
-      // Angebot der Rechnung: über invoices.quote_id oder (ältere Rechnungen aus dem Angebot) über quotes.invoice_id
-      fromQuote:
-        (
-          await db
-            .select({ id: schema.quotes.id, number: schema.quotes.number })
-            .from(schema.quotes)
-            .where(
-              result.invoice.quoteId ? or(eq(schema.quotes.id, result.invoice.quoteId), eq(schema.quotes.invoiceId, data)) : eq(schema.quotes.invoiceId, data),
-            )
-        )[0] ?? null,
+      fromQuote: await quoteOfInvoice(data, result.invoice.quoteId),
       open: listed?.open ?? 0,
       listStatus: listed?.listStatus ?? null,
       /** Für die Auskunft unter dem Status im Seitenkopf */
@@ -255,11 +260,10 @@ export const getInvoiceDetail = createServerFn({ method: "GET" })
       /** „Zahlung von Hand eintragen“ (#1867): offen über das Konto, mit einem Konto für Umsätze von Hand */
       zahlungVonHand: result.invoice.status === "final" && (await zahlungVonHandMoeglich(context.user.role, { kind: "invoice", invoiceId: data })),
       /** Leistungen, aus denen die Rechnung entstanden ist (Nachweis); die Steuerberatung sieht sie nicht, wie die Seite Leistungen */
-      serviceEntries: context.user.role === "inhaber" ? await serviceEntriesOfInvoice(data) : [],
-      /** Vorschlag für das Datum einer Ausbuchung, nach deutscher Zeit */
-      today: today(),
+      serviceEntries: context.user.role !== "steuerberatung" ? await serviceEntriesOfInvoice(data) : [],
       ...(await abschlagLinks(data)),
-      ...(await invoiceEditorContext()),
+      kontext: await invoiceEditorContext(context.user.role, result.invoice.status),
+      confirmationFrame: await confirmationFrame(data),
     };
   });
 
@@ -286,47 +290,23 @@ export const reverseInvoiceSettlementFn = createServerFn({ method: "POST" })
   });
 
 export const saveInvoiceDraft = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(z.object({ id: z.uuid().nullable(), draft: draftSchema }))
+  .middleware([verkaufMiddleware])
+  // basis: nur beim Speichern direkt vor dem Festschreiben (draft-version.ts); gezeigt auch vor der Entwurfs-PDF (advance-deductions.ts)
+  .validator(z.object({ id: z.uuid().nullable(), draft: draftSchema, basis: draftVersionSchema.optional(), gezeigt: gezeigterAbzugSchema.optional() }))
   .handler(async ({ data, context }) => {
-    const saved = data.id ? await updateDraft(context.user.id, data.id, data.draft) : await createDraft(context.user.id, data.draft);
-    return { id: saved.id };
+    const { basis, gezeigt, id } = data;
+    // Wohin der Kunde zahlt, legt allein der Inhaber fest (#607): ohne die Angabe bleibt, was am Entwurf steht
+    const draft = context.user.role === "vertrieb" ? { ...data.draft, factoring: undefined } : data.draft;
+    const saved = id ? await updateDraft(context.user.id, id, draft, basis, undefined, gezeigt) : await createDraft(context.user.id, draft, {}, { gezeigt });
+    return { id: saved.id, version: saved.version };
   });
 
 export const removeInvoiceDraft = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
+  .middleware([verkaufMiddleware])
   .validator(z.uuid())
   .handler(async ({ data, context }) => {
     await deleteDraft(context.user.id, data);
     return { ok: true };
-  });
-
-export const finalizeInvoiceDraft = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(
-    z.object({
-      id: z.uuid(),
-      bestaetigt: z
-        .object({ umsatz: inCents(z.int()), rechnung: inCents(z.int()), grenze: inCents(z.int()), vorjahresumsatz: inCents(z.int()).optional() })
-        .optional(),
-    }),
-  )
-  .handler(async ({ data, context }) => {
-    try {
-      const invoice = await finalizeInvoice(context.user.id, data.id, kleinunternehmerStand, data.bestaetigt);
-      deliverSoon();
-      return { status: "final" as const, id: invoice.id };
-    } catch (error) {
-      if (!(error instanceof UmsatzgrenzeError)) throw error;
-      return {
-        status: "umsatzgrenze" as const,
-        id: data.id,
-        umsatz: error.umsatz,
-        rechnung: error.rechnung,
-        grenze: error.grenze,
-        vorjahresumsatz: error.vorjahresumsatz,
-      };
-    }
   });
 
 export const cancelFinalInvoice = createServerFn({ method: "POST" })
@@ -340,9 +320,9 @@ export const cancelFinalInvoice = createServerFn({ method: "POST" })
 
 export const correctFinalInvoice = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.uuid())
+  .validator(z.object({ id: z.uuid(), selection: correctionSelectionSchema.optional() }))
   .handler(async ({ data, context }) => {
-    const draft = await createCorrection(context.user.id, data, today());
+    const draft = await createCorrection(context.user.id, data.id, today(), data.selection);
     return { id: draft.id };
   });
 
@@ -362,13 +342,18 @@ export const copyInvoiceAsReplacementDraft = createServerFn({ method: "POST" })
     return { id: draft.id };
   });
 
-/** Nummernkreise für Rechnungen und Angebote, heute: im Jahr oder durchlaufend */
+/** Nummernkreise für Rechnungen, Angebote, Auftragsbestätigungen und Lieferscheine, heute: im Jahr oder durchlaufend */
 export const getNumbering = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async () => {
     const date = today();
-    const [invoice, quote] = await Promise.all([numbering(date, "rechnung"), numbering(date, "angebot")]);
-    return { invoice, quote };
+    const [invoice, quote, orderConfirmation, deliveryNote] = await Promise.all([
+      numbering(date, "rechnung"),
+      numbering(date, "angebot"),
+      numbering(date, "auftragsbestaetigung"),
+      numbering(date, "lieferschein"),
+    ]);
+    return { invoice, quote, orderConfirmation, deliveryNote };
   });
 
 /** Die Nummernkreise eines Kunden (#1426): je Art nur, wenn deren Zähler je Kunde läuft, sonst null */
@@ -382,7 +367,7 @@ export const saveNextNumber = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(
     z.object({
-      kind: z.enum(["rechnung", "angebot"]).default("rechnung"),
+      kind: z.enum(["rechnung", "angebot", "auftragsbestaetigung", "lieferschein"]).default("rechnung"),
       next: z.number().int().min(1).max(999_999),
       contactId: z.string().uuid().nullable().optional(),
     }),

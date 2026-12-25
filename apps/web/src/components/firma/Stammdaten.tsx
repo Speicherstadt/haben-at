@@ -1,4 +1,5 @@
-import { BUNDESLAENDER, type Bundesland } from "@haben/core";
+import { ART_DES_BETRIEBS_MAX, BUNDESLAENDER, type Bundesland } from "@haben/core";
+import { land } from "../../lib/land.ts";
 import type { ChangeEvent } from "react";
 import type { loadCompany } from "../../server/modules/stammdaten/index.ts";
 import { DatumFeld } from "../DatumFeld.tsx";
@@ -7,6 +8,8 @@ import { EinklappAbschnitt } from "./EinklappAbschnitt.tsx";
 import { elsterHinweis } from "./ElsterLuecken.tsx";
 
 type Firma = Awaited<ReturnType<typeof loadCompany>>;
+
+const TAETIGKEIT_HINWEIS = `Für die Anlage EÜR, dort höchstens ${ART_DES_BETRIEBS_MAX} Zeichen; bei GmbH und UG der Gegenstand des Unternehmens`;
 
 export function Unternehmen({
   company,
@@ -37,10 +40,16 @@ export function Unternehmen({
         >
           {(control) => <input {...control} name="name" defaultValue={company.name} autoComplete="organization" />}
         </Field>
-        <Field label="Art des Betriebs" hint={elsterHinweis(elsterLeer("taetigkeit"), "Für die Anlage EÜR, bei GmbH und UG der Gegenstand des Unternehmens")}>
+        <Field label="Art des Betriebs" hint={elsterHinweis(elsterLeer("taetigkeit"), TAETIGKEIT_HINWEIS)}>
           {(control) => <input {...control} name="taetigkeit" defaultValue={company.taetigkeit} placeholder="z. B. Softwareentwicklung" maxLength={100} />}
         </Field>
       </div>
+      <Field
+        label="Namenszusatz"
+        hint="Etwa der Inhaber zu einem Fantasienamen. Eigene Zeile unter dem Namen in der Fußzeile der Belege (in einer eigenen Fußzeile mit {namenszusatz}), in der E-Rechnung hinter dem Namen. ELSTER, Lohn und das Bankkonto nehmen nur den Namen."
+      >
+        {(control) => <input {...control} name="namenszusatz" defaultValue={company.namenszusatz} placeholder="z. B. Inh. Max Mustermann" maxLength={100} />}
+      </Field>
       <div className="form-row cols-2">
         <Field label="E-Mail" error={error("email")}>
           {(control) => <input {...control} name="email" type="email" value={email} onChange={(e) => onEmail(e.target.value)} autoComplete="email" />}
@@ -55,7 +64,10 @@ export function Unternehmen({
       >
         {(control) => <input {...control} name="weeeNummer" defaultValue={company.weeeNummer} placeholder="DE 12345678" maxLength={40} />}
       </Field>
-      <Field label="Gründungsdatum" hint="Datum, an dem du deine unternehmerische Tätigkeit aufgenommen hast.">
+      <Field
+        label="Gründungsdatum"
+        hint="Datum, an dem du deine unternehmerische Tätigkeit aufgenommen hast. War eine GmbH oder UG als Vorgesellschaft schon ab der Beurkundung nach außen tätig, der Tag der Beurkundung."
+      >
         {(control) => <DatumFeld {...control} name="foundedOn" min="0001-01-01" defaultValue={company.foundedOn ?? ""} />}
       </Field>
     </section>
@@ -129,7 +141,7 @@ export function postanschriftFehler(werte: PostanschriftWerte): Record<"postansc
   const teile = [werte.strasse, werte.plz, werte.ort].map((teil) => teil.trim() !== "");
   return {
     "postanschrift-strasse": new Set(teile).size > 1 ? "Straße, PLZ und Ort angeben oder alle drei leer lassen." : null,
-    "postanschrift-plz": /^(\d{5})?$/.test(werte.plz.trim()) ? null : "PLZ hat fünf Ziffern.",
+    "postanschrift-plz": land.firmenPlz.muster.test(werte.plz.trim()) ? null : `${land.firmenPlz.meldung}.`,
   };
 }
 

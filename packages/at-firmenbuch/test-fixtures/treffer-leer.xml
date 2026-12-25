@@ -1,0 +1,6 @@
+<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">
+   <env:Header/>
+   <env:Body>
+      <ns13:SUCHEFIRMARESPONSE ns13:REQUEST_EXAKTESUCHE="true" ns13:REQUEST_FIRMENWORTLAUT="Niemand" ns13:REQUEST_GERICHT="" ns13:REQUEST_ORTNR="" ns13:REQUEST_RECHTSEIGENSCHAFT="" ns13:REQUEST_RECHTSFORM="" ns13:REQUEST_SUCHBEREICH="1" xmlns:ns13="ns://firmenbuch.justiz.gv.at/Abfrage/SucheFirmaResponse"/>
+   </env:Body>
+</env:Envelope>

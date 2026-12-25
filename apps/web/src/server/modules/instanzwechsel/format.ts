@@ -30,7 +30,7 @@ export const SETTINGS_EXPORT_FORMAT = "haben-einstellungen";
 // (kontaktZusatzSchema in stammdaten/uebernahme.ts).
 // 15: eigene Schriften für eigene Layouts (#1376). Eine ältere Datei hat keine.
 // 16: gespeicherte Lieferanschriften am Kontakt (#913). Eine ältere Datei hat keine; ihre Kontakte kommen ohne an
-// (contactSchema in stammdaten/contacts.ts, die Spalte hat die Vorgabe []).
+// (contactSchema in stammdaten/contact-input.ts, die Spalte hat die Vorgabe []).
 // 17: benannte E-Mail-Vorlagen (#2501). Eine ältere Datei hat keine; die Instanz behält ihre (mailCommonSchema in
 // mail/settings.ts, das Feld ist optional).
 // 18: Nummernformat der Lieferscheine (#2479). Eine ältere Datei hat keines; die Firma behält ihres, in einer neuen Instanz
@@ -39,4 +39,45 @@ export const SETTINGS_EXPORT_FORMAT = "haben-einstellungen";
 // nicht; ihre Kontakte bekommen die Adressen und Nummern aus email und telefon (kommunikationAusText in stammdaten/contacts.ts).
 // 20: Tag, ab dem nach dem Kleinunternehmer die Regelbesteuerung gilt (#2772). Eine ältere Datei hat keinen; die Firma
 // bekommt ohne Wechsel keinen (companySchema in stammdaten/company.ts, regelbesteuerungAbNach in packages/core).
-export const SETTINGS_EXPORT_VERSION = 20;
+// 21: Die Anrede der Mahnung steht in der Einleitung (#355). Die Standard-Einleitungen der Mahnstufen aus einer älteren
+// Datei bekommen sie vorangestellt (textbausteineUebernehmen in stammdaten/uebernahme.ts).
+// 22: Eigene Seiten mit Position und drei Zielen (#3242). Bis Version 21 stand nur openInNewTab in der Datei.
+// 23: Anrede am Ansprechpartner (#3129). Eine ältere Datei hat keine; ihre Ansprechpartner bekommen eine leere
+// (contactPersonInputSchema in stammdaten/contact-persons.ts, im Text des Belegs gilt dann „Guten Tag“).
+// 24: bestätigtes Umsatzsteuer-Sondergebiet am Kontakt (#2392). Eine ältere Datei hat keine manuelle Gebietsangabe.
+// 25: Herkunft aus dem Umzug aus Papierkram am Kontakt (papierkramId, #416). Eine ältere Datei hat keine; ihre Kontakte bekommen keine.
+// 26: Schalter „Zahlungsverhalten einrechnen“ in der Liquiditätsvorschau (#2759). Eine ältere Datei hat keinen; die Firma
+// bekommt die Vorgabe „an“ (firmaErgaenzen in stammdaten/uebernahme.ts).
+// 27: Briefpapier kann als geprüftes PDF vorliegen; ältere Instanzen kennen nur PNG und JPEG.
+// 28: Umsatzsteuer-Vorgabe am Kontakt (#2512). Eine ältere Datei hat keine; ihre Kontakte bekommen keine (contactSchema in
+// stammdaten/contact-input.ts), neue Entwürfe nehmen dann die Vorgabe aus den Firmendaten.
+// 29: Kennzeichen Sammelkontakt am Kontakt (isSammelkontakt, #3442). Eine ältere Datei hat keines; ihre Kontakte sind keine.
+// 30: Beginn des Wirtschaftsjahres in den Firmendaten (#2881). Eine ältere Datei hat keinen; die Firma behält ihren, in einer
+// neuen Instanz also Januar (companySchema in stammdaten/company.ts, wirtschaftsjahrBeginnNach in auswertungen/settings-guard.ts).
+// 31: Referenz eines Dienstes am Kontakt (externalSource und externalId, #3500). Eine ältere Datei hat keine; ihre Kontakte bekommen keine.
+// 32: Nummernformat der Auftragsbestätigungen und „Zähler läuft weiter“ für Auftragsbestätigungen und Lieferscheine
+// (#3610). Eine ältere Datei hat sie nicht; die Firma behält ihre, in einer neuen Instanz also die Vorgabe (formateSchema
+// in rechnungen/uebernahme.ts).
+// 33: Eigene Belegtexte je Slug und Sprache (#3630). Ältere Dateien überführen Zahlungssatz und Angebotsschlusssatz.
+// 34: Tags am Kontakt (tags, Namen, #2377). Eine ältere Datei hat keine; ihre Kontakte kommen ohne Tags an (contactSchema in
+// stammdaten/contact-input.ts, das Feld ist optional).
+// 35: Namenszusatz in den Firmendaten (#1361). Eine ältere Datei hat keinen; die Firma behält ihren, in einer neuen Instanz also
+// keinen (companySchema in stammdaten/company.ts, das Feld ist optional).
+// 36: Zahlungsziel am Kontakt (paymentTermDays, #2585). Eine ältere Datei hat keins; ihre Kontakte bekommen keins (contactSchema in
+// stammdaten/contact-input.ts, das Feld ist optional).
+// 37: Markenprofile (#245): alle Profile mit Kontaktangaben, Zahlungskonto, Logo und Briefpapier, das Profil am Kontakt.
+// Eine ältere Datei hat nur das Standardprofil mit Logo und Briefpapier daneben (logo, background); ihre Kontakte nutzen es.
+// 38: Erste Voranmeldung und erste Jahreserklärung aus Haben in den Firmendaten (#3662). Eine ältere Datei hat sie nicht; die Firma
+// behält ihre, in einer neuen Instanz also keine (companySchema in stammdaten/company.ts, die Felder sind optional).
+// 39: Herkunft aus dem Umzug aus Lexware Office am Artikel (lexofficeId, #1910). Eine ältere Datei hat keine; ihre Artikel
+// bekommen keine (herkunftArtikel in stammdaten/uebernahme.ts).
+// 40: Standard-Ansprechpartner am Kontakt (isDefault, #3880). Eine ältere Datei hat keinen; ihre Kontakte bekommen keinen
+// (contactPersonInputSchema in stammdaten/contact-persons.ts).
+// 41: Anrede am Kontakt (anrede, #3847). Eine ältere Datei hat keine; ihre Kontakte bekommen eine leere (contactSchema in
+// stammdaten/contact-input.ts, das Feld ist optional).
+// 42: Absender, E-Mail-Vorlagen und Belegtexte am Markenprofil und das Markenprofil am Standard-Textbaustein (#245). Eine ältere
+// Datei hat sie nicht: Neue Profile nehmen dann Absender und Texte der Firma, vorhandene behalten ihre (profilSchema in
+// stammdaten/uebernahme-gestaltung.ts, die Felder sind optional); ihre Standards gelten für alle Marken.
+// 43: Angabe zur Kasse für die Verfahrensdokumentation (#3378). Eine ältere Datei hat keine; die Instanz behält ihre, eine
+// neue also keine (procedureDetailsSchema in verfahrensdoku/angaben.ts, das Feld ist optional).
+export const SETTINGS_EXPORT_VERSION = 43;

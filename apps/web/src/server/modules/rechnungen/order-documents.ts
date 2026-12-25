@@ -1,8 +1,8 @@
 import { UserError } from "../../errors.ts";
 import {
   buildConfirmationPdf,
-  buildDeliveryNotePdf,
   type Buyer,
+  companyFilename,
   type DeliveryAddress,
   type DeliveryNoteDocument,
   type Letterhead,
@@ -17,13 +17,15 @@ import { withCurrentBuyer, withCurrentSeller } from "./invoice-document.ts";
 import { quoteChoices } from "./quote-choices.ts";
 import { documentDeliveryAddress } from "./delivery-address.ts";
 import { documentReferences, type ReferenceColumns } from "./order-references.ts";
-import { quoteDocumentFor } from "./quotes.ts";
+import type { SelectedQuantity } from "./confirmation-selection.ts";
+import { quoteDocumentFor } from "./quote-document.ts";
 import { today } from "../../today.ts";
+import { belegSaetze } from "./beleg-markenprofil.ts";
 import { angebotMitPlatzhaltern, mitVorlage } from "./beleg-platzhalter.ts";
 
 /**
- * Auftragsbestätigung zum angenommenen Angebot und Lieferschein zur festgeschriebenen Rechnung entstehen auf Abruf.
- * Den Lieferschein zur Auftragsbestätigung gibt es als eigenen Beleg (delivery-notes.ts). Sie buchen nichts; Positionen und Datum folgen aus dem gespeicherten Beleg, Einleitung und Hinweis aus
+ * Die Auftragsbestätigung zum angenommenen Angebot entsteht auf Abruf. Lieferscheine gibt es als eigenen Beleg
+ * (delivery-notes.ts), hier steht nur ihr Inhalt. Beide buchen nichts; Positionen und Datum folgen aus dem gespeicherten Beleg, Einleitung und Hinweis aus
  * dem Angebot, ohne eigenen Text dort aus dem aktuellen Standard-Textbaustein (#1494).
  */
 
@@ -46,19 +48,26 @@ export async function acceptedQuote(id: string, tx?: Tx) {
 
 type AcceptedQuote = Awaited<ReturnType<typeof acceptedQuote>>;
 
+/** Absender der Auftragsbestätigung; Nummern, die beim Festschreiben des Angebots noch fehlten (#3831), kommen aus den Firmendaten von heute */
+function confirmationSeller(seller: Seller, company: Company): Seller {
+  const { steuernummer, ustId } = company;
+  return { ...(steuernummer ? { steuernummer } : {}), ...(ustId ? { ustId } : {}), ...withCurrentSeller(seller, company) };
+}
+
 /**
  * Inhalt der Auftragsbestätigung zum angenommenen Angebot, auf Abruf wie festgeschrieben (#1572): nur die Positionen nach
  * der Auswahl des Kunden, auf Wunsch mit dem Zahlungsplan, Anschriften aus den aktuellen Stammdaten. Ohne Entwurf greift
  * der Standardtext beim Erzeugen (#1494), aber nur, wo das Angebot keinen eigenen Text hat
  */
-export async function confirmationQuoteDocument(q: Db | Tx, { quote, lines, choices }: AcceptedQuote, company: Company) {
-  const standard = await standardTexte("auftragsbestaetigung", q);
+export async function confirmationQuoteDocument(q: Db | Tx, { quote, lines, choices }: AcceptedQuote, company: Company, selection?: SelectedQuantity[]) {
+  const standard = await standardTexte("auftragsbestaetigung", quote.seller.profil?.id, q);
   const texte = mitVorlage(quote);
   const mitStandard = { intro: texte.intro || standard.kopf, note: texte.note || standard.fuss };
   const buyer = await withCurrentBuyer(q, quote.buyer, quote.contactId);
-  return quoteDocumentFor({ ...quote, ...mitStandard }, lines, withCurrentSeller(quote.seller, company), buyer, quote.number, {
+  return quoteDocumentFor({ ...quote, ...mitStandard }, lines, confirmationSeller(quote.seller, company), buyer, quote.number, {
     choices,
     withPlan: quote.paymentPlanInConfirmation,
+    selection,
   });
 }
 
@@ -69,11 +78,16 @@ export async function confirmationPdf(quoteId: string) {
   const company = await loadCompany();
   // Platzhalter mit den Werten der Bestätigung (gewählte Positionen), nicht mit denen des Angebots (#1334); unter der Summe
   // steht der eigene Satz der Bestätigung (confirmationText), nicht der Schlusssatz des Angebots (#1211)
-  const doc = angebotMitPlatzhaltern(await confirmationQuoteDocument(db, accepted, company), company);
-  const pdf = await withCustomLayout("auftragsbestaetigung", await loadLetterhead(), (letterhead) =>
+  const doc = angebotMitPlatzhaltern(await confirmationQuoteDocument(db, accepted, company), await belegSaetze(db, company, quote));
+  // Wie beim Festschreiben (order-confirmations.ts): Das Angebot geht ohne die Nummern, die Bestätigung nicht (#3831)
+  if (!doc.seller.steuernummer && !doc.seller.ustId) throw new OrderDocumentError("Firmendaten: Steuernummer oder USt-IdNr. fehlt.");
+  const pdf = await withCustomLayout("auftragsbestaetigung", await loadLetterhead(db, quote.seller.profil?.id), (letterhead) =>
     buildConfirmationPdf({ ...doc, ...letterhead }, today(quote.decidedAt)),
   );
-  return { pdf, filename: `${quote.language === "en" ? "Order-confirmation" : "Auftragsbestaetigung"}-${quote.number}.pdf` };
+  return {
+    pdf,
+    filename: companyFilename(`${quote.language === "en" ? "Order-confirmation" : "Auftragsbestaetigung"}-${quote.number}`, doc.seller.name, "pdf"),
+  };
 }
 
 export interface DeliverySource {
@@ -90,38 +104,24 @@ export interface DeliverySource {
   /** Gegliederte Nummern (#2259) wie im Beleg, aus dem der Lieferschein kommt */
   groupedNumbering: boolean;
   /** heading und subtotalAfter: Gliederung wie auf Rechnung und Angebot (#2084); die Zwischensumme schließt eine Gruppe (#2259) */
-  lines: { description: string; detail: string; itemNumber: string; quantity: number; unit: string; heading: string; subtotalAfter: boolean }[];
+  lines: {
+    description: string;
+    detail: string;
+    itemNumber: string;
+    quantity: number;
+    unit: string;
+    heading: string;
+    textAfter: string | null;
+    subtotalAfter: boolean;
+  }[];
   /** Bestellnummer des Kunden und eigene Auftragsnummer; die Lieferscheinnummer nennt der Lieferschein nicht noch einmal */
   references: OrderReferences;
   /** Abweichende Lieferanschrift des Belegs (#913); null = die des Kunden */
   deliveryAddress: DeliveryAddress | null;
 }
 
-async function invoiceDeliverySource(id: string): Promise<DeliverySource> {
-  const [invoice] = await db.select().from(schema.invoices).where(eq(schema.invoices.id, id));
-  if (invoice?.status !== "final" || invoice.kind !== "rechnung" || !invoice.number || !invoice.seller || !invoice.buyer) {
-    throw new OrderDocumentError("Lieferscheine gibt es nur zu festgeschriebenen Rechnungen.");
-  }
-  const lines = await db.select().from(schema.invoiceLines).where(eq(schema.invoiceLines.invoiceId, id)).orderBy(asc(schema.invoiceLines.position));
-  return {
-    number: invoice.number,
-    issueDate: invoice.issueDate,
-    date: invoice.issueDate,
-    deliveryDate: invoice.serviceTo ?? invoice.serviceFrom ?? invoice.issueDate,
-    serviceFrom: invoice.serviceFrom,
-    seller: invoice.seller,
-    buyer: invoice.buyer,
-    contactId: invoice.contactId,
-    language: invoice.language,
-    groupedNumbering: invoice.groupedNumbering,
-    // Abzüge einer Schlussrechnung sind keine Lieferung
-    lines: lines.filter((l) => !l.deductionOf),
-    references: orderReferencesOf(invoice),
-    deliveryAddress: invoice.deliveryAddress,
-  };
-}
-
-function orderReferencesOf(row: ReferenceColumns): OrderReferences {
+/** Bestellnummer und eigene Auftragsnummer; die Lieferscheinnummer nennt der Lieferschein nicht noch einmal */
+export function orderReferencesOf(row: ReferenceColumns): OrderReferences {
   const { despatchAdvice: _despatchAdvice, ...references } = documentReferences(row).references ?? {};
   return references;
 }
@@ -156,20 +156,11 @@ export async function deliveryNoteContent(
       ...(l.detail ? { detail: l.detail } : {}),
       ...(l.itemNumber ? { itemNumber: l.itemNumber } : {}),
       heading: l.heading,
+      ...(l.textAfter ? { textAfter: l.textAfter } : {}),
       // Ohne Preise steht keine Zwischensumme da, sie schließt aber die Gruppe der gegliederten Nummern
       subtotalAfter: l.subtotalAfter,
       quantity: l.quantity,
       unit: l.unit as UnitLabel,
     })),
   } satisfies Omit<DeliveryNoteDocument, keyof Letterhead>;
-}
-
-/** Lieferschein zu einer festgeschriebenen Rechnung, auf Abruf; den zur Auftragsbestätigung gibt es als eigenen Beleg (delivery-notes.ts) */
-export async function deliveryNotePdf(id: string) {
-  const base = await invoiceDeliverySource(id);
-  // Dieser Lieferschein hat keinen Entwurf: Ein Standard-Fußtext steht beim Erzeugen als Hinweis darauf (#1494)
-  const { fuss } = await standardTexte("lieferschein");
-  const content = await deliveryNoteContent(db, "rechnung", base, fuss);
-  const pdf = await withCustomLayout("lieferschein", await loadLetterhead(), (letterhead) => buildDeliveryNotePdf({ ...content, ...letterhead }));
-  return { pdf, filename: `${base.language === "en" ? "Delivery-note" : "Lieferschein"}-${base.number}.pdf` };
 }

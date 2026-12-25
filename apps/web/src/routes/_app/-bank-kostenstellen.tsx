@@ -1,0 +1,110 @@
+import { direktMitKostenstelle } from "@haben/core";
+import { useEffect, useRef, useState } from "react";
+import { Field } from "../../components/Field.tsx";
+import { kostenstellenEintraege, type KostenstellenWahlwert } from "../../components/KostenstelleWahl.tsx";
+import { Select } from "../../components/Select.tsx";
+
+export type BankKostenwahl = { kost1Id?: string | null; kost2Id?: string | null };
+
+export function sichtbareKostenwahl(wert: BankKostenwahl, vorgabe?: BankKostenwahl) {
+  return {
+    kost1Id: wert.kost1Id === undefined ? (vorgabe?.kost1Id ?? null) : wert.kost1Id,
+    kost2Id: wert.kost2Id === undefined ? (vorgabe?.kost2Id ?? null) : wert.kost2Id,
+  };
+}
+
+export function aktiveKontovorgabe(
+  kostenstellen: readonly KostenstellenWahlwert[],
+  konto?: { defaultKost1Id: string | null; defaultKost2Id: string | null },
+): BankKostenwahl {
+  const aktiv = (id?: string | null) => (kostenstellen.some((k) => k.id === id && !k.archivedAt) ? id : null);
+  return { kost1Id: aktiv(konto?.defaultKost1Id), kost2Id: aktiv(konto?.defaultKost2Id) };
+}
+
+/** Arten mit Auswahl der Kostenstellen; das Darlehen hat eine eigene Vorgabe und keine Sphärenpflicht (#3672) */
+export const mitKostenstellenWahl = (art: string) => art === "darlehen" || direktMitKostenstelle(art);
+
+/** Beim Darlehen gilt die Vorgabe des gewählten Darlehens statt der des Kontos (#3672) */
+export function darlehenVorgabe(
+  kostenstellen: readonly KostenstellenWahlwert[],
+  loans: readonly { value: string; defaultKost1Id: string | null; defaultKost2Id: string | null }[],
+  loanId: string,
+): BankKostenwahl {
+  return aktiveKontovorgabe(
+    kostenstellen,
+    loans.find((loan) => loan.value === loanId),
+  );
+}
+
+/** Die früher immer gewählte KOST1 (#3325); hat sie gewechselt oder ist sie archiviert, bleibt es bei der Vorgabe des Kontos */
+export function gelernteKostenwahl(ids: readonly string[] | undefined, kostenstellen: readonly KostenstellenWahlwert[]): BankKostenwahl {
+  const kost1Id = ids?.length === 1 ? kostenstellen.find((k) => k.id === ids[0] && !k.archivedAt)?.id : undefined;
+  return kost1Id ? { kost1Id } : {};
+}
+
+/**
+ * `Select` ist ein Knopf und kennt keine Regeln des Browsers: Dieses verdeckte Feld meldet `felderPruefen` die fehlende Wahl,
+ * `Field` zeigt sie. Eine Wahl löst selbst kein Ereignis aus, deshalb `change`, damit die Meldung danach verschwindet.
+ */
+function PflichtWahl({ value }: { value: string }) {
+  const feld = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (value) feld.current?.dispatchEvent(new Event("change", { bubbles: true }));
+  }, [value]);
+  return <input ref={feld} hidden required value={value} onChange={() => {}} />;
+}
+
+export function BankKostenstellenWahl({
+  kostenstellen,
+  wert,
+  vorgabe,
+  onChange,
+  label = "",
+  kost1Pflicht = false,
+  describedBy,
+}: {
+  kostenstellen: readonly KostenstellenWahlwert[];
+  wert: BankKostenwahl;
+  vorgabe?: BankKostenwahl;
+  onChange: (wahl: BankKostenwahl) => void;
+  label?: string;
+  /** Mit eingeschalteten Sphären braucht die Buchung eine KOST1 (#3325); ob sie eine Sphäre hat, prüft der Server */
+  kost1Pflicht?: boolean;
+  /** `id` eines gemeinsamen Hinweises über den Feldern */
+  describedBy?: string;
+}) {
+  const wahl = sichtbareKostenwahl(wert, vorgabe);
+  // Beim Abwählen einer archivierten Kostenstelle bleibt das aktive Feld bis zum Schließen des Formulars stehen.
+  const [anfang] = useState(wahl);
+  const felder = (["kost1", "kost2"] as const).flatMap((dimension) => {
+    const feld = `${dimension}Id` as const;
+    const value = wahl[feld] ?? "";
+    const options = kostenstellenEintraege(kostenstellen, value, dimension).map((option) =>
+      option.disabledReason ? { ...option, closedLabel: `${option.label} (archiviert)` } : option,
+    );
+    return options.length > 1 || anfang[feld] !== null ? [{ dimension, feld, value, options }] : [];
+  });
+  if (felder.length === 0) return null;
+  return (
+    <div className="form-row cols-2" style={{ gridColumn: "1 / -1" }}>
+      {felder.map(({ dimension, feld, value, options }) => {
+        const pflicht = kost1Pflicht && dimension === "kost1";
+        return (
+          <Field
+            key={dimension}
+            label={`${dimension.toUpperCase()}${label}`}
+            hint={pflicht && "Pflicht, weil Sphären eingeschaltet sind."}
+            describedBy={describedBy}
+          >
+            {(control) => (
+              <>
+                <Select {...control} required={pflicht} options={options} value={value} onChange={(id) => onChange({ ...wert, [feld]: id || null })} />
+                {pflicht && <PflichtWahl value={value} />}
+              </>
+            )}
+          </Field>
+        );
+      })}
+    </div>
+  );
+}

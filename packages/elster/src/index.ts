@@ -1,6 +1,7 @@
 export * from "./types.ts";
 export * from "./ticket.ts";
 export * from "./xml.ts";
+export { zeichenErsetzen } from "./zeichensatz.ts";
 export * from "./dauerfrist.ts";
 export * from "./zm.ts";
 export * from "./erklaerung.ts";
@@ -14,6 +15,8 @@ export * from "./vorauszahlung.ts";
 export * from "./bankverbindung.ts";
 export * from "./postfach.ts";
 export * from "./formatprobe.ts";
+export * from "./rueckgabepuffer.ts";
+export * from "./eric-pruefen.ts";
 export * from "./felder.ts";
 export * from "./process-client.ts";
 export * from "./fake-client.ts";

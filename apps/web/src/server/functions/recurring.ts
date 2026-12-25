@@ -1,7 +1,16 @@
 import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { contactsLastUsed, listContacts, listTextBlocks, listUnits, loadCompany } from "../modules/stammdaten/index.ts";
+import {
+  contactPersonOptions,
+  contactsLastUsed,
+  editorArticles,
+  listContacts,
+  listMarkenprofile,
+  listTextBlocks,
+  listUnits,
+  loadCompany,
+} from "../modules/stammdaten/index.ts";
 import { authMiddleware } from "../middleware.ts";
 import {
   createRecurring,
@@ -9,23 +18,37 @@ import {
   getRecurring,
   listRecurring,
   recurringInputSchema,
+  recurringPreview,
+  recurringPreviewSchema,
   runDueRecurring,
   updateRecurring,
 } from "../modules/rechnungen/index.ts";
-import { fastbillRecurringOrigin, sevdeskRecurringOrigin } from "../modules/archiv/index.ts";
+import { fastbillRecurringOrigin, mocoRecurringOrigin, sevdeskRecurringOrigin } from "../modules/archiv/index.ts";
 import { kleinunternehmerStand } from "../modules/auswertungen/index.ts";
+import { kostenstellenZurWahl } from "../modules/kostenstellen/index.ts";
 import { today } from "../today.ts";
 import { detailId } from "./schemas.ts";
 
 async function formContext() {
-  const [company, textBlocks, units, contacts, lastUsed] = await Promise.all([
+  const [company, textBlocks, units, contacts, lastUsed, kostenstellen, articles, markenprofile, contactPersons] = await Promise.all([
     loadCompany(),
     listTextBlocks(),
     listUnits(),
     listContacts(),
     contactsLastUsed("kunde"),
+    kostenstellenZurWahl(),
+    editorArticles(),
+    listMarkenprofile(),
+    contactPersonOptions(),
   ]);
   return {
+    /** Katalog wie im Rechnungseditor, mit den Rabatten je Kunde (#3826) */
+    articles,
+    kostenstellen,
+    /** Markenprofile (#245); die Auswahl erst ab dem zweiten */
+    markenprofile: markenprofile.map(({ id, name, isDefault, bankverbindungId }) => ({ id, name, isDefault, bankverbindungId })),
+    /** Ansprechpartner aller Kunden (#3465); das Formular filtert nach dem gewählten */
+    contactPersons,
     textBlocks: textBlocks.map(({ id, name, kind, text, contactId }) => ({ id, name, kind, text, contactId })),
     /** Eigene Einheiten (#748), ohne archivierte */
     units: units.filter((unit) => !unit.archivedAt).map((unit) => unit.label),
@@ -39,6 +62,11 @@ async function formContext() {
       ustId: c.ustId,
       isCustomer: c.isCustomer,
       isSupplier: c.isSupplier,
+      taxTreatment: c.taxTreatment,
+      taxExemption: c.taxExemption,
+      paymentTermDays: c.paymentTermDays,
+      /** Sprache der erzeugten Rechnungen, für die Texte der Artikel */
+      language: c.language,
       lastUsed: lastUsed.get(c.id) ?? null,
     })),
     defaults: { paymentTermDays: company.paymentTermDays, format: company.defaultFormat, kleinunternehmer: company.kleinunternehmer },
@@ -64,6 +92,7 @@ export const getRecurringDetail = createServerFn({ method: "GET" })
       ...result,
       sevdesk: await sevdeskRecurringOrigin(result.recurring.id),
       fastbill: await fastbillRecurringOrigin(result.recurring.id),
+      moco: await mocoRecurringOrigin(result.recurring.id),
       ...(await formContext()),
     };
   });
@@ -83,6 +112,12 @@ export const removeRecurring = createServerFn({ method: "POST" })
     await deleteRecurring(context.user.id, data);
     return { ok: true };
   });
+
+/** Blatt der nächsten Rechnung aus dem Stand des Formulars (#3829); gespeichert wird nichts */
+export const renderRecurringPreview = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(recurringPreviewSchema)
+  .handler(({ data }) => recurringPreview(data, today()));
 
 /** Fällige Termine sofort ausführen, statt auf den stündlichen Lauf zu warten */
 export const runRecurringNow = createServerFn({ method: "POST" })

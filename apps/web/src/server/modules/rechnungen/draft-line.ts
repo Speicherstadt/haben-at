@@ -3,7 +3,7 @@ import { z } from "zod";
 
 /**
  * Position mit der mehrzeiligen Beschreibung unter der Bezeichnung; gleich für Rechnung, Angebot und wiederkehrende
- * Rechnung. Eigene Datei ohne weitere Abhängigkeiten: quotes.ts und recurring.ts bauen ihre Schemas beim Laden daraus,
+ * Rechnung. Eigene Datei ohne weitere Abhängigkeiten: quote-draft-schema.ts und recurring.ts bauen ihre Schemas beim Laden daraus,
  * auch wenn ein anderes Modul der Rechnungen über einen Importkreis noch nicht fertig geladen ist.
  */
 export const draftLineSchema = z.object({
@@ -15,21 +15,29 @@ export const draftLineSchema = z.object({
   arbeitskosten: z.boolean().default(false),
   /** Überschrift über der Position (#2084); leer = keine */
   heading: z.string().trim().max(LINE_DESCRIPTION_MAX, `Überschrift höchstens ${LINE_DESCRIPTION_MAX} Zeichen`).default(""),
+  /** Textzeile nach der Position (#1210); leer = keine */
+  textAfter: z.string().trim().max(LINE_DETAIL_MAX, `Textzeile höchstens ${LINE_DETAIL_MAX} Zeichen`).default(""),
   /** Zwischensumme nach der Position (#2084) */
   subtotalAfter: z.boolean().default(false),
   /** Einzelpreis, Betrag und Rabatt auf dem Blatt leer; die E-Rechnung nennt die Position in einer Pauschale (#2084) */
   hidePrice: z.boolean().default(false),
 });
 
-/** Überschrift, Zwischensumme und ausgeblendeter Preis einer Position für einen neuen Entwurf (#2084); alte Vorlagen haben sie nicht */
-export const lineLayout = (line: { heading?: string; subtotalAfter?: boolean; hidePrice?: boolean }) => ({
+/** Überschrift, Textzeile (#1210), Zwischensumme und ausgeblendeter Preis einer Position für einen neuen Entwurf (#2084); alte Vorlagen haben sie nicht */
+export const lineLayout = (line: { heading?: string; textAfter?: string | null; subtotalAfter?: boolean; hidePrice?: boolean }) => ({
   heading: line.heading ?? "",
+  textAfter: line.textAfter ?? "",
   subtotalAfter: line.subtotalAfter ?? false,
   hidePrice: line.hidePrice ?? false,
 });
 
 /** Position einer Rechnung mit Positionsrabatt (Prozent oder Betrag im Preismodus); wiederkehrende Rechnungen haben keinen */
-export const invoiceDraftLineSchema = draftLineSchema.extend({ discount: z.nullable(discountSchema).default(null) });
+const rabattiertePosition = draftLineSchema.extend({ discount: z.nullable(discountSchema).default(null) });
+
+export const invoiceDraftLineSchema = rabattiertePosition.extend({
+  kost1Id: z.uuid().nullable().optional(),
+  kost2Id: z.uuid().nullable().optional(),
+});
 
 /** Position eines Angebots: dazu optional oder Alternative zur Hauptposition davor (null = normale Position) */
-export const quoteDraftLineSchema = invoiceDraftLineSchema.extend({ kind: z.enum(QUOTE_LINE_KINDS).nullable().default(null) });
+export const quoteDraftLineSchema = rabattiertePosition.extend({ kind: z.enum(QUOTE_LINE_KINDS).nullable().default(null) });

@@ -1,4 +1,4 @@
-import type { Cents } from "@haben/core";
+import { type Cents, kalenderjahr } from "@haben/core";
 import { istKalenderdatum } from "./kilometergeld.ts";
 
 export interface LineareAfaAnlage {
@@ -42,7 +42,7 @@ export function lineareJahresAfa({ afaBasis, nutzungsdauer, inbetriebnahme }: Li
   if (inbetriebnahme === null) return { afa: 0, restbuchwert: afaBasis };
   if (!istKalenderdatum(inbetriebnahme) || inbetriebnahme.startsWith("0000-")) return null;
 
-  const startjahr = Number(inbetriebnahme.slice(0, 4));
+  const startjahr = kalenderjahr(inbetriebnahme);
   if (jahr < startjahr) return { afa: 0, restbuchwert: afaBasis };
 
   // Bei durchgehender Nutzung bis Jahresende gilt ab Inbetriebnahme im zweiten Halbjahr die halbe Jahres-AfA.

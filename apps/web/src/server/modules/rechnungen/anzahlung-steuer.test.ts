@@ -3,7 +3,7 @@ import { datevAccountTotals, parseDatevBuchungsstapel } from "@haben/import";
 import { eq } from "drizzle-orm";
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+import { leeren, setupTestDb, siegelDokument, testDatabaseUrl } from "../../test-db.ts";
 import { kleinunternehmerStand } from "../auswertungen/test-umsatz-stand.ts";
 
 /** #622: Die Anforderung einer Anzahlung ist bei Soll noch kein ausgeführter Umsatz (§ 13 Abs. 1 Nr. 1 a UStG). */
@@ -275,8 +275,7 @@ describe.skipIf(!testDatabaseUrl)("Anzahlung vor Leistung (Postgres)", () => {
     await bank.createCashInvoiceEntry(actor, { invoiceId: final.id, date: "2027-01-12", amount: 35_700 }, "2027-01-12");
     await tax(2027, 1, 0, 0);
     expect(await sql`select * from invoices where id = ${final.id}`).toEqual(snapshot);
-    const [seal] = await sql`select columns from seals where table_name = 'invoices' and row_id = ${final.id}`;
-    expect(seal!.columns.invoices).toContain("advance_type");
+    expect(await siegelDokument(sql, "invoices", final.id)).toHaveProperty("advance_type");
     await expect(sql`update invoices set advance_type = 'anzahlung' where id = ${final.id}`).rejects.toThrow(/festgeschrieben/);
   });
 
@@ -338,6 +337,7 @@ describe.skipIf(!testDatabaseUrl)("Anzahlung vor Leistung (Postgres)", () => {
 
   // #2587: Der Zahlungsbetrag kommt aus einer bigint-Spalte. Der Plan muss den gespeicherten Steueranteil jeder Zahlung
   // übernehmen; rechnet er anteilig nach, geht die Rundung der Teilzahlungen verloren.
+  // Die Buchungen werden absichtlich nicht in der Reihenfolge ihrer Zahlungsdaten erfasst.
   it("gibt die gespeicherten Steueranteile der Zahlungen zurück, nicht neu gerechnete", async () => {
     const created = await invoices.createDraft(actor, {
       contactId,
@@ -352,8 +352,8 @@ describe.skipIf(!testDatabaseUrl)("Anzahlung vor Leistung (Postgres)", () => {
     const invoice = await invoices.finalizeInvoice(actor, created.id, kleinunternehmerStand);
     expect(invoice.gross).toBe(11_900);
     for (const [date, amount] of [
-      ["2027-01-05", 3967],
       ["2027-01-06", 3967],
+      ["2027-01-05", 3967],
       ["2027-01-07", 3966],
     ] as const)
       await bank.createCashInvoiceEntry(actor, { invoiceId: invoice.id, date, amount }, "2027-01-10");
@@ -362,7 +362,7 @@ describe.skipIf(!testDatabaseUrl)("Anzahlung vor Leistung (Postgres)", () => {
     const anteil = (share: { rate: number; base: number; tax: number }) => `${share.rate}:${share.base}:${share.tax}`;
     const { db } = await import("../../db/index.ts");
     const { paymentEvents } = await import("./advance-vat-plan.ts");
-    const events = await paymentEvents([invoice], db);
+    const events = (await paymentEvents([invoice], db)).toSorted((a, b) => a.date.localeCompare(b.date));
     expect(events.map((event) => [event.date, (event.paid ?? []).map(anteil)])).toEqual(gespeichert.map((row) => [row.date, row.tax_shares.map(anteil)]));
   });
 

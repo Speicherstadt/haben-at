@@ -1,5 +1,7 @@
+import { tabTitel } from "../../../lib/tab-titel.ts";
 import {
   BESCHAEFTIGUNGSARTEN,
+  DIRECT_BOOKINGS,
   formatEuro,
   LSTA_TURNUS_LABEL,
   lstaKey,
@@ -16,8 +18,9 @@ import { Link, createFileRoute, notFound, useNavigate, useRouter } from "@tansta
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { ElsterSubmit } from "../../../components/ElsterSubmit.tsx";
+import { ERST_KLAEREN, UebermittlungKlaeren } from "../../../components/UebermittlungKlaeren.tsx";
 import { EricHinweis } from "../../../components/EricHinweis.tsx";
-import { HistoryList, outcomeError, outcomeStatus } from "../../../components/HistoryList.tsx";
+import { HistoryList, outcomeError, outcomeStatus, outcomeTicket } from "../../../components/HistoryList.tsx";
 import { Icon } from "../../../components/Icon.tsx";
 import { NoticeBanner } from "../../../components/NoticeBanner.tsx";
 import { ELSTER_KIND_LABEL, elsterNotice, zahllastFakt, type ElsterKind } from "../../../lib/elster.ts";
@@ -26,7 +29,7 @@ import { useAction } from "../../../lib/use-action.ts";
 import { getLsta, saveLstaTurnusFn, submitLstaFn } from "../../../server/functions/lsta.ts";
 import { Field } from "../../../components/Field.tsx";
 import { ZeitraumAuswahl, Zeitraumwahl } from "../../../components/Zeitraumwahl.tsx";
-import { zeitraumSchritt } from "../../../lib/jahre.ts";
+import { IM_KALENDERJAHR, zeitraumSchritt } from "../../../lib/jahre.ts";
 import { useElsterAuftrag } from "../../../lib/use-elster-auftrag.ts";
 import { nachPruefung } from "../../../lib/felder-pruefen.ts";
 import { FirmendatenFehlen } from "../../../components/FirmendatenFehlen.tsx";
@@ -37,7 +40,7 @@ export const Route = createFileRoute("/_app/lohn/anmeldung/$zeitraum")({
     if (!zeitraum) throw notFound();
     return getLsta({ data: zeitraum });
   },
-  head: ({ loaderData }) => ({ meta: [{ title: `Lohnsteuer-Anmeldung ${loaderData?.label ?? ""} · Haben` }] }),
+  head: ({ loaderData }) => ({ meta: [{ title: tabTitel(`Lohnsteuer-Anmeldung ${loaderData?.label ?? ""}`) }] }),
   component: LstaPage,
 });
 
@@ -50,8 +53,8 @@ type Data = Awaited<ReturnType<typeof getLsta>>;
 function ZeitraumImKopf({ zeitraum, optionen }: { zeitraum: LstaZeitraum; optionen: { value: string; label: string }[] }) {
   const navigate = useNavigate();
   const jetzt = { jahr: zeitraum.year, code: zeitraum.zeitraum };
-  const zurueck = zeitraumSchritt(jetzt, -1);
-  const vor = zeitraumSchritt(jetzt, 1);
+  const zurueck = zeitraumSchritt(jetzt, -1, IM_KALENDERJAHR);
+  const vor = zeitraumSchritt(jetzt, 1, IM_KALENDERJAHR);
   const ziel = (z: { jahr: number; code: number }) => lstaKey({ year: z.jahr, zeitraum: z.code });
   return (
     <Zeitraumwahl
@@ -109,7 +112,7 @@ function LstaPage() {
               <p style={{ margin: 0 }}>Keine Kennzahlen; siehe die Hinweise oben.</p>
             )}
             <p className="small muted" style={{ margin: 0 }}>
-              Bezahlen: im <Link to="/bank">Bankabgleich</Link> mit „Lohnsteuer an das Finanzamt“; Haben schlägt das vor, wenn eine Lastschrift des Finanzamts
+              Bezahlen: im <Link to="/bank">Bankabgleich</Link> mit „{DIRECT_BOOKINGS.lohnsteuer}“; Haben schlägt das vor, wenn eine Lastschrift des Finanzamts
               genau den Gesamtbetrag (Kz 83) einer übermittelten Anmeldung hat.
             </p>
           </section>
@@ -295,6 +298,7 @@ function Senden({ data }: { data: Data }) {
 
   return (
     <div className="stack">
+      <UebermittlungKlaeren unklar={data.unklar} />
       {data.sent && (
         <section className="card" aria-labelledby="lsta-status-heading">
           <h2 id="lsta-status-heading">Übermittelt</h2>
@@ -313,19 +317,21 @@ function Senden({ data }: { data: Data }) {
           ready={!fehler}
           busy={action.busy}
           notice={action.notice}
-          lockedHint={data.abgelaufen ? undefined : "Echt senden geht erst nach Ablauf des Zeitraums."}
-          confirmTitle={`${naechste.berichtigt ? "Berichtigte " : ""}Lohnsteuer-Anmeldung ${data.label} verbindlich senden?`}
-          confirmFacts={[
-            { label: "Steuerart", value: "Lohnsteuer-Anmeldung" },
-            { label: "Zeitraum", value: data.label },
-            ...(data.kennzahlen ? [zahllastFakt(data.kennzahlen.kz83)] : []),
-          ]}
-          confirmText={`Die ${naechste.berichtigt ? "berichtigte " : ""}Lohnsteuer-Anmeldung ${data.label} geht verbindlich an das Finanzamt.`}
+          lockedHint={data.unklar ? ERST_KLAEREN : data.abgelaufen ? undefined : "Echt senden geht erst nach Ablauf des Zeitraums."}
+          bestaetigung={{
+            titel: `${naechste.berichtigt ? "Berichtigte " : ""}Lohnsteuer-Anmeldung ${data.label} verbindlich senden?`,
+            text: `Die ${naechste.berichtigt ? "berichtigte " : ""}Lohnsteuer-Anmeldung ${data.label} geht verbindlich an das Finanzamt.`,
+            fakten: [
+              { label: "Steuerart", value: "Lohnsteuer-Anmeldung" },
+              { label: "Zeitraum", value: data.label },
+              ...(data.kennzahlen ? [zahllastFakt(data.kennzahlen.kz83)] : []),
+            ],
+          }}
           footer="Lohnsteuer-Anmeldung (Datenart LStA) über ERiC. Das Übertragungsprotokoll wird als PDF abgelegt. Die PIN wird nicht gespeichert."
           onSubmit={onSubmit}
         />
       )}
-      {data.ausfuellliste && (
+      {data.ausfuellliste && !data.unklar && (
         <section className="card stack" aria-labelledby="lsta-mein-elster-heading" style={{ gap: 8 }}>
           <h2 id="lsta-mein-elster-heading" style={{ margin: 0 }}>
             In Mein ELSTER eintragen
@@ -362,7 +368,7 @@ function Senden({ data }: { data: Data }) {
             entries={data.submissions.map((entry) => ({
               id: entry.id,
               title: `${ELSTER_KIND_LABEL[entry.kind]}${entry.berichtigt ? " (Berichtigung)" : ""}`,
-              facts: [`Kz 83 ${formatEuro(entry.kennzahlen.kz83)}`, entry.transferTicket && `Ticket ${entry.transferTicket}`],
+              facts: [`Kz 83 ${formatEuro(entry.kennzahlen.kz83)}`, outcomeTicket(entry)],
               error: outcomeError(entry),
               protocolHref: entry.hasPdf ? `/api/protokoll/${entry.id}` : undefined,
               status: outcomeStatus(entry.ok, entry.createdAt),

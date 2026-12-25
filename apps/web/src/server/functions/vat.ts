@@ -1,4 +1,5 @@
 import {
+  betriebeAktiv,
   currentFilingPeriod,
   currentMonth,
   dueDate,
@@ -18,13 +19,14 @@ import {
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { companyIssueSentences, kleinunternehmerForMonth, loadCompany } from "../modules/stammdaten/index.ts";
-import { inputTaxForPeriod } from "../modules/belege/index.ts";
+import { countDocuments, inputTaxForPeriod } from "../modules/belege/index.ts";
 import {
   computeVatFigures,
   dauerfristFor,
   dauerfristOverview,
   ersterBuchungsmonat,
-  ersterBuchungszeitraum,
+  ersterVoranmeldungszeitraum,
+  voranmeldungenAb,
   aeltesterOffenerZeitraum,
   frequencyOverview,
   kz39For,
@@ -47,7 +49,7 @@ import {
 import { UserError } from "../errors.ts";
 import { MAX_DOCUMENT_SIZE } from "../modules/belege/index.ts";
 import { abgleichIssues, kleinunternehmerStand, vatAbgleich } from "../modules/auswertungen/index.ts";
-import { elsterClient, elsterMode, loadActiveCertificate, starteAuftrag } from "../modules/elster/index.ts";
+import { elsterClient, elsterMode, loadActiveCertificate, SPERRE, starteAuftrag, unklareUebermittlung } from "../modules/elster/index.ts";
 import { env } from "../env.ts";
 import { authMiddleware } from "../middleware.ts";
 import { openAppealDeadlines, ueberfaelligeFristen } from "../modules/finanzamt/index.ts";
@@ -102,18 +104,22 @@ export const getVatPeriod = createServerFn({ method: "GET" })
       // Mit Dauerfristverlängerung einen Monat später (§ 46 UStDV)
       dueDate: dueDate(period, company.bundesland, dauerfrist.active),
       /** Dauerfristverlängerung und Sondervorauszahlung des Jahres */
-      dauerfrist,
+      dauerfrist: { ...dauerfrist, unklar: await unklareUebermittlung(SPERRE.dauerfrist(period.year)) },
+      /** Übermittlung des Entwurfs, deren Ausgang der Nutzer klären muss (#2941) */
+      unklar: current && (await unklareUebermittlung(SPERRE.ustva(current.id))),
       /** Abzug der Sondervorauszahlung, nur in der letzten Voranmeldung des Jahres */
       kz39: await kz39For(period),
       /** Zeiträume zur Auswahl nach der Einstellung: der laufende und die der letzten zwölf Monate */
       periods: recentFilingPeriods(settings, currentMonth(new Date())),
       /** Voranmeldungszeitraum des Jahres und Vorschlag aus der Steuer des Vorjahres */
-      frequency: await frequencyOverview(period.year, settings),
+      frequency: await frequencyOverview(period.year, company.foundedOn, settings),
       /** Passt der Zeitraum nicht zur Einstellung, die Meldung dazu; gesendete Anmeldungen bleiben trotzdem sichtbar */
       periodProblem: periodProblem(settings, period),
       kleinunternehmer,
-      /** Zählt der Zeitraum wie bei den Fristen (ab dem ersten Buchungsmonat, #2103)? Nur dann wird er ohne Anmeldung überfällig */
-      pflichtig: zeitraumZaehlt(settings, await ersterBuchungszeitraum(today()), period, kleinunternehmer),
+      /** Mehrere Betriebe eingeschaltet: Die Seite verweist auf die Umsatzsteuer je Betrieb (#484) */
+      betriebe: betriebeAktiv(company),
+      /** Zählt der Zeitraum wie bei den Fristen (`voranmeldungenAb`, #2103)? Nur dann wird er ohne Anmeldung überfällig */
+      pflichtig: zeitraumZaehlt(settings, await ersterVoranmeldungszeitraum(today()), period, kleinunternehmer),
       current,
       returns,
       submissions,
@@ -140,7 +146,7 @@ export const getVatPeriod = createServerFn({ method: "GET" })
   });
 
 /**
- * Zeitraum, den /umsatzsteuer öffnet: der älteste abgelaufene, der noch nicht abgegeben ist, ab dem ersten Buchungsmonat
+ * Zeitraum, den /umsatzsteuer öffnet: der älteste abgelaufene, der noch nicht abgegeben ist, ab `voranmeldungenAb`
  * wie bei den Fristen (#2103); sind alle abgegeben, der zuletzt abgelaufene. Nie der laufende (§ 18 Abs. 1 UStG).
  */
 export const getOpenFilingPeriodKey = createServerFn({ method: "GET" })
@@ -187,8 +193,8 @@ export const getOverview = createServerFn({ method: "GET" })
         .filter((p) => p.offen !== 0)
         .map((p) => ({ vatReturnId: p.vatReturnId, year: p.year, month: p.month, offen: p.offen, faellig: p.faellig, berichtigt: p.berichtigt })),
       dueDate: dueDate(period, company.bundesland, await dauerfristFor(period.year)),
-      /** Wie bei den Fristen: Was vor dem ersten Buchungsmonat endete, ist in der Übersicht nicht fällig */
-      ersterBuchungsmonat: await ersterBuchungsmonat(today(now)),
+      /** Wie bei den Fristen: Was vor der ersten Voranmeldung aus Haben endete, ist in der Übersicht nicht fällig */
+      voranmeldungenAb: voranmeldungenAb(company, await ersterBuchungsmonat(today(now))),
       /** Von der Voranmeldung befreit: keine Aufgabe zur Voranmeldung */
       exempt: ended === null || periodProblem(settings, period) !== null,
       /** Vormonat, für den Umsatz in der Übersicht */
@@ -196,6 +202,8 @@ export const getOverview = createServerFn({ method: "GET" })
       // Stand am Ende des Zeitraums: nach der Umstellung zum Jahreswechsel ist der Dezember noch fällig
       kleinunternehmer: await kleinunternehmerForMonth(last.year, last.month),
       afaPending: await pendingDepreciation(today()),
+      /** Offene Belege für „N Belege zu prüfen“: dieselbe Auswahl wie die Liste unter „Zu prüfen“ (neu, ohne Vorlagegrundlagen) */
+      belegeOffen: await countDocuments({ status: "neu" }),
       appeals: (await openAppealDeadlines(today())).map((d) => ({
         id: d.id,
         datenart: d.datenart,
@@ -225,6 +233,7 @@ export const saveVatDraft = createServerFn({ method: "POST" })
         period: filingPeriodSchema,
         kz81: centsSchema,
         kz86: centsSchema,
+        kz87: centsSchema.default(0),
         kz21: centsSchema,
         kz45: centsSchema,
         kz60: centsSchema.default(0),
@@ -244,6 +253,8 @@ export const saveVatDraft = createServerFn({ method: "POST" })
         // Im ERiC-Schema nie negativ (GanzzahlNichtNeg)
         kz50: inCents(z.number().int().min(0, "Kz 50 ist nie negativ.").max(KENNZAHL_GRENZE)).default(0),
         kz39: centsSchema.default(0),
+        // § 15a mit Vorzeichen: zurückzuzahlen negativ (Anleitung zur Umsatzsteuer-Voranmeldung 2026, Zeile 44)
+        kz64: centsSchema.default(0),
         reason: z.string().trim().min(10, "Bitte begründen, warum von den berechneten Werten abgewichen wird (mindestens 10 Zeichen).").max(1000),
       }),
     ]),
@@ -359,7 +370,6 @@ export const fileVatReturnElsewhere = createServerFn({ method: "POST" })
     const file = data.get("protokoll");
     if (!(file instanceof File) || file.size === 0) throw new UserError("Bitte das Übermittlungsprotokoll (PDF) auswählen.");
     if (file.size > MAX_DOCUMENT_SIZE) throw new UserError("Das Protokoll ist größer als 20 MB.");
-    // Haken „In der alten Buchhaltung bezahlt“ (#2649): gesetzt als „1“, sonst fehlt das Feld
     return { ...fields.data, file, paidInPreviousBooks: data.get("paidInPreviousBooks") === "1" };
   })
   .handler(async ({ data, context }) => {

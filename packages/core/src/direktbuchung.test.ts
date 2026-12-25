@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { DARLEHEN_KONTEN } from "./darlehen.ts";
-import { DIRECT_BOOKING_TEXT, DIRECT_BOOKINGS, directBookingLabel, directBookingsFor, directBookingText, directPosting } from "./direktbuchung.ts";
+import {
+  DIRECT_BOOKING_TEXT,
+  DIRECT_BOOKINGS,
+  directBookingLabel,
+  directBookingsFor,
+  directBookingText,
+  directPosting,
+  istDirektbuchung,
+} from "./direktbuchung.ts";
 import { ACCOUNTS, EXPENSE_CATEGORIES } from "./kontenplan.ts";
 
 describe("Buchungstext einer Buchung ohne Beleg", () => {
@@ -14,6 +22,53 @@ describe("Buchungstext einer Buchung ohne Beleg", () => {
     expect(directBookingText("privat", "gmbh", "Max Muster")).toBe("Max Muster · Gesellschafter (Verrechnungskonto)");
     expect(directBookingText("privat", "ug", "")).toBe("Bankumsatz · Gesellschafter (Verrechnungskonto)");
     expect(directBookingText("geldtransit", "ug", "Steuerkonto")).toBe("Steuerkonto · Geldtransit");
+  });
+});
+
+describe("Steuer-Optionen im Bankabgleich nennen Zahlung und Erstattung (#3029)", () => {
+  // Wörtlich, nicht aus der Konstante: Die Bezeichnung ist, was Nutzer in „Buchen als“ lesen
+  const BEZEICHNUNGEN = {
+    ustVorauszahlung: "Umsatzsteuer-Voranmeldung (Zahlung oder Erstattung)",
+    sondervorauszahlung: "Sondervorauszahlung bei Dauerfristverlängerung (Zahlung oder Erstattung)",
+    lohnsteuer: "Lohnsteuer-Anmeldung (Zahlung oder Erstattung)",
+  } as const;
+
+  it.each(Object.entries(BEZEICHNUNGEN))("%s heißt „%s“", (kind, text) => {
+    const art = kind as keyof typeof BEZEICHNUNGEN;
+    expect(DIRECT_BOOKINGS[art]).toBe(text);
+    expect(directBookingLabel(art, "einzelunternehmen")).toBe(text);
+    expect(directBookingLabel(art, "gmbh")).toBe(text);
+  });
+
+  it("nennt Zahlung und Erstattung und gibt keine Richtung „an das Finanzamt“ vor", () => {
+    for (const art of Object.keys(BEZEICHNUNGEN) as (keyof typeof BEZEICHNUNGEN)[]) {
+      expect(DIRECT_BOOKINGS[art]).toContain("Zahlung");
+      expect(DIRECT_BOOKINGS[art]).toContain("Erstattung");
+      expect(DIRECT_BOOKINGS[art]).not.toContain("an das Finanzamt");
+    }
+  });
+
+  it("der Buchungstext im Journal bleibt kurz und ohne Richtung", () => {
+    expect(directBookingText("ustVorauszahlung", "einzelunternehmen", "Finanzamt")).toBe("Finanzamt · USt-Vorauszahlung");
+    expect(directBookingText("sondervorauszahlung", "gmbh", "Finanzamt")).toBe("Finanzamt · USt-Sondervorauszahlung");
+    expect(directBookingText("lohnsteuer", "einzelunternehmen", "Finanzamt")).toBe("Finanzamt · Lohnsteuer");
+  });
+
+  it.each([
+    ["SKR03", "ustVorauszahlung", "1780"],
+    ["SKR04", "ustVorauszahlung", "3820"],
+    ["SKR03", "sondervorauszahlung", "1781"],
+    ["SKR04", "sondervorauszahlung", "3830"],
+  ] as const)("%s, %s: Zahlung und Erstattung buchen weiter auf Konto %s", (kontenrahmen, kind, konto) => {
+    const bank = ACCOUNTS[kontenrahmen].bank;
+    expect(directPosting(kind, -500, kontenrahmen, "einzelunternehmen")).toEqual([
+      { account: bank, debit: 0, credit: 500, taxCode: null },
+      { account: konto, debit: 500, credit: 0, taxCode: null },
+    ]);
+    expect(directPosting(kind, 500, kontenrahmen, "einzelunternehmen")).toEqual([
+      { account: bank, debit: 500, credit: 0, taxCode: null },
+      { account: konto, debit: 0, credit: 500, taxCode: null },
+    ]);
   });
 });
 
@@ -66,5 +121,21 @@ describe("Mahngebühren und Verzugszinsen an Lieferanten (#610)", () => {
     ]);
     expect(directPosting("mahnerloes", 500, "SKR04", "einzelunternehmen").map((l) => l.account)).toEqual(["1800", "7100"]);
     expect(DIRECT_BOOKING_TEXT.mahnerloes).toBe("Mahngebühren und Zinsen");
+  });
+});
+
+describe("Notiz nur an Direktbuchungen (#2438)", () => {
+  it.each([
+    ["Rechnung", { kind: "invoice", invoiceId: "r1" }],
+    ["Beleg", { kind: "document", documentId: "b1" }],
+    ["Voranmeldung", { kind: "ustVorauszahlung", vatReturnId: "v1" }],
+    ["Gegenzeile", { kind: "gebuehren", reversesId: "z1" }],
+    ["Kursdifferenz", { kind: "kursdifferenz" }],
+  ])("keine Notiz an: %s", (_name, zuordnung) => {
+    expect(istDirektbuchung(zuordnung)).toBe(false);
+  });
+
+  it("aber an der USt-Vorauszahlung ohne Bezug auf eine Voranmeldung", () => {
+    expect(istDirektbuchung({ kind: "ustVorauszahlung", vatReturnId: null })).toBe(true);
   });
 });

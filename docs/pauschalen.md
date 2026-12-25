@@ -15,7 +15,7 @@ Unter **Pauschalen** trägst du Betriebsausgaben ein, für die es keine Rechnung
 - Verpflegungsmehraufwand auf Geschäftsreisen,
 - Wege zwischen Wohnung und Betriebsstätte (Entfernungspauschale).
 
-Pauschalen gibt es nur im Einzelunternehmen; bei einer GbR, GmbH oder UG fehlen sie im Menü (siehe [Rechtsform](einrichtung.md#rechtsform-einzelunternehmen-gmbh-oder-ug)). Haben bucht jede Pauschale sofort als Ausgabe an Privateinlage, weil du sie privat getragen hast. In der [Anlage EÜR](jahreserklaerung.md) landet sie in der passenden Zeile.
+Pauschalen gibt es nur im Einzelunternehmen; bei einer GbR, GmbH oder UG fehlen sie im Menü (siehe [Rechtsform](einrichtung.md#rechtsform-einzelunternehmen-gmbh-oder-ug)). Haben bucht jede Pauschale sofort als Ausgabe an Privateinlage, weil du sie privat getragen hast. Ein „Bezahlt am“ gibt es nur an privat bezahlten Belegen ([Belege bezahlen](belege-bezahlen.md#bezahlung)). In der [Anlage EÜR](jahreserklaerung.md) landet sie in der passenden Zeile.
 
 Halte fest, wann du wo warst, zum Beispiel im Kalender oder in einer Fahrtenliste. Das Finanzamt kann danach fragen. Die Eingabe in Haben ist der Eigenbeleg.
 
@@ -28,7 +28,8 @@ Halte fest, wann du wo warst, zum Beispiel im Kalender oder in einer Fahrtenlist
 
 - Ab 2023 zählt ein Tag auch dann, wenn du auswärts oder an der ersten Tätigkeitsstätte gearbeitet hast, sofern dir dauerhaft kein anderer Arbeitsplatz zur Verfügung steht (Nr. 6c Satz 2).
 - Du trägst die Tage je Monat ein. Haben bucht sie zum Monatsletzten.
-- Haben lässt nicht mehr Tage zu, als der Monat hat, und nicht mehr, als im Jahr erlaubt sind.
+- Arbeitest du in einem Monat für mehrere Betriebe, teile die Tage auf: ein Eintrag je Betrieb mit einer KOST1 dieses [Betriebs](buchhaltung.md#mehrere-betriebe). Einen Tag, an dem du für mehrere gearbeitet hast, trägst du nur bei einem ein: Die Pauschale gilt je Kalendertag einmal, auch bei mehreren Tätigkeiten ([BMF-Schreiben vom 15.8.2023, Rn. 29](https://lsth.bundesfinanzministerium.de/lsth/2026/B-Anhaenge/Anhang-19/I/anhang-19-I.html)). Verzichtest du auf die Aufteilung, ordne alle Tage einem Betrieb zu, für den die Voraussetzungen vorliegen.
+- Haben lässt über alle Einträge nicht mehr Tage zu, als der Monat hat, und nicht mehr, als im Jahr erlaubt sind. Ob du denselben Tag bei zwei Betrieben einträgst, prüft Haben nicht.
 - Konto: SKR03 4287, SKR04 6347 („Tagespauschale für die Tätigkeit in der häuslichen Wohnung“). Für Buchungsjahre bis 2024 steht sie auf 4288 bzw. 6348, ab Buchungsjahr 2025 auf 4287 bzw. 6347, weil DATEV das Konto der Tagespauschale erst ab 2025 führt. Versionen bis einschließlich 0.15.1 buchten auch 2025 und 2026 dorthin. Seit #2391 gehört 4288 dem Arbeitszimmer; alte Buchungen bleiben, wo sie sind, und zählen weiter als Tagespauschale, weil ihre Herkunft das entscheidet.
 - Anlage EÜR: Zeile „Tagespauschale“ (Kennzahl E6006405) ab 2024; für 2023 steht sie in E6003101, siehe den 2023-Fall beim Arbeitszimmer.
 
@@ -43,14 +44,105 @@ Halte fest, wann du wo warst, zum Beispiel im Kalender oder in einer Fahrtenlist
 - Konto: SKR03 4288, SKR04 6348 („Aufwendungen für ein häusliches Arbeitszimmer (abziehbarer Anteil)“).
 - Anlage EÜR: Zeile „Aufwendungen für ein häusliches Arbeitszimmer“ (Kennzahl E6003101). Für 2023 gilt der Altfall: Der Vordruck hatte kein eigenes Feld für die Tagespauschale, deshalb trägt E6003101 dort das Arbeitszimmer und, was von der Tagespauschale nach dem Ausschluss bleibt.
 - Wer die tatsächlichen Kosten ansetzt, nimmt diese Pauschale nicht: Nr. 6b Satz 3 stellt beides gegeneinander.
+- Haben bucht die Jahrespauschale ganz bei einem Betrieb: Wähle bei der Buchung dessen Kostenstelle. Grundsätzlich ist sie nach dem Nutzungsumfang auf die Tätigkeiten aufzuteilen. Das BMF-Schreiben vom 15.8.2023 beanstandet aber nicht, wenn du sie insgesamt einer Tätigkeit zuordnest (Rn. 17 Satz 3), und schließt eine Vervielfachung aus (Rn. 18). Eine Aufteilung nach dem Nutzungsumfang kennt Haben nicht.
+- Die Jahrespauschale eines Betriebs schließt in ihren Monaten die Tagespauschale aller Betriebe aus: Die Jahrespauschale ist personenbezogen ([BMF-Schreiben vom 15.8.2023, Rn. 1 und 20](https://lsth.bundesfinanzministerium.de/lsth/2026/B-Anhaenge/Anhang-19/I/anhang-19-I.html)), und Nr. 6c Satz 3 schließt die Tagespauschale für die Zeiträume aus, für die sie abgezogen wird (Rn. 39), nicht nur für eine Tätigkeit.
 
 Arbeitszimmer und Homeoffice-Tagespauschale schließen sich aus, aber nur für dieselben Monate: Nr. 6c Satz 3 EStG sagt „soweit". Das BMF-Schreiben vom 15.8.2023 grenzt den Ausschluss in Rn. 39 auf die Zeiträume ab, für die Nr. 6b abgezogen wird, und rechnet in Rn. 21 vor (7/12 = 735 € zuzüglich Tagespauschale für die übrigen Monate). Beides darf gebucht sein; in die Anlage EÜR geht das Arbeitszimmer, und von der Tagespauschale fallen nur die Monate weg, in denen du den Mittelpunkt hattest. Die übrigen Monate bleiben. Die Jahreserklärung nennt dir die betroffenen Monate und den Betrag.
 
-Tatsächliche Kosten auf der Kategorie Arbeitszimmer und die Jahrespauschale im selben Jahr gehen nicht zusammen: Nr. 6b Satz 3 gibt die Pauschale nur anstelle der Aufwendungen, und die Anleitung zur Anlage EÜR führt die Aufwendungen dann als nicht abziehbar (2025 Zeile 65, für 2023 Zeile 63). Diesen Ausweis kann Haben noch nicht; die Jahreserklärung sperrt deshalb die Übermittlung, bis du eine der beiden Buchungen aufhebst. Auch eine Erstattung auf der Kategorie, etwa aus der Nebenkostenabrechnung, sperrt.
+Liegen neben der Jahrespauschale Belege auf der Kategorie Arbeitszimmer, mindert in der Anlage EÜR nur die Pauschale den Gewinn: Nr. 6b Satz 3 gibt sie nur anstelle der tatsächlichen Aufwendungen. Die Belege übermittelt Haben nachrichtlich in der Spalte „nicht abziehbar“ (Kennzahl E6005102), wie es die [Anleitung zur Anlage EÜR 2025, Zeile 65](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2025-08-29-anlage-EUER-2025.pdf?__blob=publicationFile&v=2) verlangt ([2024](https://www.elster.de/eportal/helpGlobal?themaGlobal=help_euer_ufa_77_2024) ebenfalls Zeile 65, 2026 Zeile 66). Für 2023 steht die Spalte in Zeile 63; die Anleitung 2023 nennt dort den Ausweis neben der Jahrespauschale nicht.
 
-Die Anzeige löst das nicht auf: In der eingeklappten Liste der Anlage EÜR steht die gebuchte Tagespauschale in voller Höhe, die Summenzeile darüber trägt den Betrag nach dem Ausschluss. Die Differenz ist genau der Teil, der nach Nr. 6c Satz 3 nicht in die Summe geht, und der Hinweis nennt die Monate dazu.
+- Die Jahreserklärung zeigt dazu einen Hinweis und sperrt nicht. Willst du die tatsächlichen Kosten abziehen, hebe die Jahrespauschale auf.
+- Eine Erstattung, etwa aus der Nebenkostenabrechnung, mindert die nicht abziehbaren Aufwendungen, nicht die Pauschale. Hast du die erstatteten Kosten in einem früheren Jahr abgezogen, kann sie den Gewinn erhöhen; das rechnet Haben nicht, kläre es mit deiner Steuerberatung.
+- Mit mehreren Betrieben gilt die Pauschale eines Betriebs für die Belege aller Betriebe ([BMF-Schreiben vom 15.8.2023](https://lsth.bundesfinanzministerium.de/lsth/2026/B-Anhaenge/Anhang-19/I/anhang-19-I.html), Rn. 1).
+- Die Vorsteuer aus den Belegen bleibt abziehbar, § 15 Abs. 1a UStG nennt das Arbeitszimmer nicht.
+- Bilanzierst du, rechnet Haben die Belege dem steuerlichen Gewinn nicht hinzu und zeigt keinen Hinweis; kläre die Korrektur mit deiner Steuerberatung.
+- Nur die Anlage EÜR trennt beide Buchungen. Die Auswertungen (EÜR, BWA) und der Vorjahresgewinn im Antrag auf Herabsetzung der Vorauszahlungen zählen beide als Ausgabe.
+
+Beide Ansichten nennen dieselbe Zahl: In der eingeklappten Liste der Anlage EÜR steht die Tagespauschale nach dem Ausschluss, bei vollem Ausschluss fehlt die Zeile ganz, und für 2023 steht sie wie das Arbeitszimmer in E6003101 — so, wie sie übermittelt wird. Die Karte **Zusammen** auf der Seite Pauschalen nennt denselben einkommenswirksamen Betrag der Pauschalen; die gebuchte Pauschale und der ausgeschlossene Anteil stehen dort beschriftet daneben, und der Hinweis nennt die Monate dazu. Die Summenzeile **Summe Betriebsausgaben** der Anlage EÜR trägt dagegen alle abziehbaren Ausgaben des Jahres: Sie stimmt mit der Karte überein, solange neben den Pauschalen keine weitere Ausgabe gebucht ist.
 
 Liegen auf der Kategorie Arbeitszimmer Belege und daneben eine Tagespauschale, aber keine Jahrespauschale, bleibt beides in der Summe: Ein Beleg trägt keinen Zeitraum, deshalb kann Haben die Monate nicht vergleichen und nimmt nichts heraus. Die Jahreserklärung sagt das als Hinweis und sperrt die Übermittlung nicht.
+
+### Jahresaufstellung für den Steuerberater
+
+In der Jahreserklärung steht an der Anlage EÜR der Abruf **Jahresaufstellung des Arbeitszimmers (PDF)**. Mit datierten Zeilen im Jahr kommt das Blatt als kompakte 3-Seiten-Form: Seite 1 trägt unter der Überschrift **Steuerpflichtiger** (Firmenname) und **Anschrift des Betriebs** (aus `company.strasse`, `company.plz`, `company.ort`, leere Teile entfallen), die Kopfzeile mit Zeitraum, Quelldokumenten, Buchungsvorgängen und Buchungspositionen, den betrieblichen Anteil netto mit Fläche und Flächenanteil, die gewählte Abzugsmethode, Konto und Kennzahl der Anlage EÜR, die Jahresübersicht nach Kostenart, die Zeile zur Anlage EÜR, den USt-Hinweis, das Belegverzeichnis und den Umfang der Aufstellung.
+
+Die **Jahresübersicht** sortiert sachlich nach Kostenart: Miete, Betriebskosten und Heizung, Gutschrift Betriebskosten und Heizung, Nachzahlung Betriebskosten und Heizung, Strom (Abschlag, Nachzahlung, Gutschrift), Wasser (Frischwasser, Gutschrift Frischwasser, Abwasser, Gutschrift Abwasser), danach die übrigen alphabetisch. Die Summenzeile bleibt unten.
+
+Danach folgen je eine Seite für Januar bis Juni und Juli bis Dezember mit den Zeilen je Monat, Monatssummen und der „Summe Halbjahr“; reicht Seite 1 nicht, läuft das Verzeichnis auf die nächste Seite und die Halbjahre rücken nach.
+
+Ein Jahr nur mit Pauschale oder nur mit Belegen ohne Zahlung hat keine datierten Zeilen: Dann fehlen die beiden Halbjahresseiten, der Block „Betrieblicher Anteil netto“, die Jahresübersicht, die Zeile zur Anlage EÜR und der USt-Hinweis, und die Kontenzeile lautet nur „Anlage EÜR E6003101“ ohne Kontonummer. Bei reiner Pauschale fehlt auch das Belegverzeichnis.
+
+Belege ohne Zahlung stehen am Ende in einer eigenen Tabelle „Ohne Zahlung“, erste Spalte „–“. Es rechnet nichts nach: Die Jahrespauschale steht erst dann auf dem Blatt, wenn sie gebucht ist, und wird nie zu den tatsächlichen Kosten addiert.
+
+Die **Kopfzeile** nennt den Zeitraum und drei Zahlen: „Januar bis Dezember 2026 · {n} Quelldokumente · {n} Buchungsvorgänge · {n} Buchungspositionen“. Ein Quelldokument ist die Quelldatei: Belege mit demselben `sha256` in `documents` zählen zusammen, unabhängig von Rolle, Periode, Kostenart und Rechnungsnummer. Die Spalte `documents.sha256` ist `notNull`, einen Fallback auf den Dateinamen gibt es nicht. Ein Buchungsvorgang ist ein Beleg (je Monatsausprägung eines Dauerbelegs einer, ein gewöhnlicher Beleg einer), eine Buchungsposition eine Zeile auf dem Blatt.
+
+Die Zeilen stehen am **wirksamen Zahlungsdatum nach § 11 Abs. 2 EStG**, nicht am Buchungsdatum. Dafür nutzt das Blatt dieselben Ereignisse wie die Anlage EÜR: Ein Beleg auf Ziel zählt im Jahr seiner Zahlung, eine Teilzahlung trägt je Ereignis ihren anteiligen Betrag (die Spalten teilen sich kumulativ im Verhältnis der gebuchten Anteile), eine Verrechnung zählt am Tag der Aufrechnung, und ein Zahlungsstorno steht mit umgekehrtem Vorzeichen am Tag der Gegenbuchung.
+
+Ausnahme sind direkt gebuchte Zeilen ohne offenen Posten (privat bezahlt, Kasse, manuell, Import): Sie stehen an ihrem Buchungstag; ein privat bezahlter Beleg mit abweichendem **Bezahlt am** steht an diesem Zahltag.
+
+Ein Beleg ohne Zahlung steht ohne Datum im Block „Ohne Zahlung“ und zählt in keine Summe; das Blatt erscheint auch dann, wenn das Jahr nur solche Belege oder nur eine Pauschale hat. Ein Belegstorno (offener Posten null) zählt gar nicht.
+
+Zahlt jemand denselben Beleg in Raten über mehrere Kalenderjahre, führt jedes Jahresblatt den Stand des vorigen fort: Die Blätter ergeben zusammen in jeder Spalte den Beleg, und jede Rate steht mit dem Betrag darin, mit dem sie in der Anlage EÜR zählt.
+
+Die Spalten je Zeile sind **Zahlungsdatum**, **ID**, **Buchung**, **Betr. netto**, **USt betr.**, **Betr. brutto**, **Privat brutto** und **Gesamt**. „USt betr.“ ist die Umsatzsteuer auf den betrieblichen Anteil, nicht der abziehbare Teil; „Betr. brutto“ ist Netto plus USt, „Privat brutto“ die Entnahme brutto, „Gesamt“ beides zusammen.
+
+Unter der Jahresübersicht steht die Zeile **In Anlage EÜR, Kennzahl E6003101, berücksichtigte tatsächliche Aufwendungen: … €**. Sie nennt die Zeile E6003101 der Anlage EÜR desselben Laufs (ohne Vorsteuerabzug brutto, § 9b Abs. 1 EStG). Für 2023 trägt E6003101 außerdem die verbleibende Tagespauschale, weil es dafür kein eigenes Feld gab; die Zeile folgt dieser Faltung und der Abgleich-Hinweis nennt sie. Ohne EÜR-Figur gilt die Summe von `betrieblich` der Zeilen des Jahres.
+
+Ist zusätzlich die Jahrespauschale gebucht, steht sie als eigener Block daneben. Mit datierten Zeilen nennen Kontenzeile und Zeile zur Anlage EÜR dann E6005102, „als nicht abziehbar ausgewiesene tatsächliche Aufwendungen“; die verbleibende Tagespauschale 2023 steht bei der Pauschale in E6003101 und nicht in dieser Zeile.
+
+Bei § 13b UStG und innergemeinschaftlichem Erwerb zählt in E6003101 auch ohne Vorsteuerabzug nur das Netto. Die Steuer steht auf dem Blatt in „USt betr.“; in der Anlage EÜR zählt sie erst, wenn du sie ans Finanzamt zahlst, und dann bei der gezahlten Umsatzsteuer ([Belege aus dem Ausland](belege-ausland.md#voranmeldung-und-eür), [Anleitung zur Anlage EÜR 2026, Zeilen 58 und 59](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2026-09-01-anlage-EUER-2026.pdf?__blob=publicationFile&v=3#page=20)).
+
+Der **USt-Hinweis** unter der Jahresübersicht sagt, was die Spalte „USt betr.“ zeigt: die Umsatzsteuer auf den betrieblichen Anteil. Ob sie abziehbar ist, richtet sich nach § 15 UStG. Bei einem Mischbeleg zeigt „USt betr.“ nur die Umsatzsteuer der Arbeitszimmer-Position, auch wenn die Vorsteuer der Buchung die des ganzen Belegs ist.
+
+Der Umfang der Aufstellung zitiert das Gesetz: Aufwendungen für das häusliche Arbeitszimmer sind nach § 4 Abs. 7 EStG „einzeln und getrennt von den sonstigen Betriebsausgaben aufzuzeichnen“. Den Block „Ohne Zahlung“ nennt er nur, wenn es Belege ohne Zahlung gibt. Den Abschluss bildet der Satz „Der Nachweis der räumlichen und persönlichen Voraussetzungen für den Betriebsausgabenabzug erfolgt gesondert.“
+
+Die **Bezeichnung** einer Zeile kommt aus der ersten nicht-leeren Beschreibung der Arbeitszimmer-Positionen der Gruppe; fehlt sie, aus dem Namen des Dauerbelegs, sonst aus dem Lieferanten, zuletzt aus „Aufwendungen für das häusliche Arbeitszimmer“. Die Beschreibung beschriftet die Gruppe je Satz und Kostenstelle; die Gruppen entstehen aus Satz und Kostenstelle, nicht aus der Beschreibung. Feld und Platzhalter stehen unter [Dauerbelege › Platzhalter](belege.md#platzhalter).
+
+Für einen Abrechnungsbeleg über gemischte Kostenarten (Betriebskosten und Heizung) richtet sich die Bezeichnung der Buchung nicht nach einer einzelnen Kostenposition — deren Reihenfolge stammt aus der Auslesung: Die Buchung trägt den Saldo und heißt nach seiner Richtung „Gutschrift Betriebskosten und Heizung“ bei negativem, „Nachzahlung Betriebskosten und Heizung“ bei positivem Saldo. Fehlt der Saldo, entscheidet das Vorzeichen des Betrags; bei 0 bleibt die erste Positionsbeschreibung stehen.
+
+Enthält jede nicht-leere Kostenbeschreibung `wasser`, hat Wasser Vorrang vor Strom. Kommt `wasser` ausschließlich in `abwasser` vor, heißt der Buchungstext „Gutschrift Abwasser“ oder „Nachzahlung Abwasser“, etwa bei „Abwasser Grundpreis“. Sonst lautet die Kostenart „Frischwasser“, etwa bei „Wasser/Abwasser“ oder „Wasser Grundpreis“.
+
+Strom ist es, wenn jede **nicht-leere** Beschreibung ein Wort der Strom-Liste nennt — `strom`, `arbeitspreis`, `grundpreis`, `messstellenbetrieb`, `zählerwechsel`, `netzentgelt`, `leistungspreis`, `kwh` — und weder eine Beschreibung noch der Dateiname oder Lieferant des Belegs ein anderes Versorgungsgut oder einen anderen Brennstoff nennt; dann heißt es „Gutschrift Strom“ oder „Nachzahlung Strom“. Ein „Strom“ im Dateinamen schließt nicht aus; geprüft werden `filename` und `supplierName` nur gegen die Ausschlussliste.
+
+Die Ausschlussliste ist abschließend: `gas`, `wasser`, `heizöl`, `heizung`, `fernwärme`, `nahwärme`, `heizkosten`, `dampf`, `pellets`, `holz`, `kohle`, `briketts`; `abwasser` deckt `wasser` ab. „Arbeitspreis Gas“ und „Arbeitspreis Pellets“ bleiben deshalb gemischte Abrechnungen. Koks, Hackschnitzel oder Erdöl stehen nicht auf der Liste; sie gelten nur dann als Strom, wenn jede Beschreibung zusätzlich ein Wort aus `STROM_WORTE` enthält — sonst bleibt es bei „Betriebskosten und Heizung“.
+
+Die Suche erkennt auch Wortteile und ignoriert Groß- und Kleinschreibung. Steht auf einem Wasserbeleg als einzige Position „Grundpreis“ und enthalten weder Dateiname noch Lieferant ein Wort der Ausschlussliste, ordnet Haben ihn dem Strom zu.
+
+Je Satz gilt bei einer einzelnen Art die erste nicht-leere Beschreibung seiner Posten, etwa „Gutschrift Frischwasser“ (7 %) und „Gutschrift Abwasser“ (0 %); ein Posten, der nur „Wasser“ heißt, trägt den Art-Text „Frischwasser“, und eine Beschreibung, die die Art nicht selbst nennt („Grundpreis“ oder „Arbeitspreis“ bei Strom), tritt hinter den Art-Text zurück. Fehlt eine solche Beschreibung, bleibt der Art-Text.
+
+Ohne Richtung (Saldo 0) gilt keine Ein-Art-Benennung: Dann bleibt es bei der ersten nicht-leeren Positionsbeschreibung des Belegs ([#3577](https://github.com/Speicherstadt/haben/issues/3577), [#3616](https://github.com/Speicherstadt/haben/issues/3616), [#3668](https://github.com/Speicherstadt/haben/issues/3668), [#3725](https://github.com/Speicherstadt/haben/issues/3725)).
+
+Das **Belegverzeichnis** vergibt Kennungen `A` bis `Z`, dann `AA`, `AB` … je **Quelldokument** in der Reihenfolge des ersten Auftretens auf dem Blatt: Alle Belege derselben Quelldatei (gleicher `sha256`) tragen dieselbe Kennung, unabhängig von Rolle, Periode, Kostenart und Rechnungsnummer; eine Buchung ohne Beleg hat ihre eigene. Einträge ohne Datum sortiert es nach ihrer Referenz, der Block „Ohne Zahlung“ behält dagegen die Eingabereihenfolge. Zahlungsdatum und Kennung stehen in eigenen Spalten, damit sie nicht aneinanderkleben.
+
+Die Referenz ist der vollständige Dateiname (`documents.filename`), sonst die Rechnungsnummer, sonst „Beleg vom {Belegdatum}“ (aus dem Belegdatum, sonst dem wirksamen Datum der ersten Zeile); fehlen alle drei, steht „Beleg ohne Datum“. Der Kurztext ist „Lieferant · Rolle“ (bei einer Vorlage der Vorlagenname, bei einem gewöhnlichen Beleg die Positionsbeschreibung, bei einem Abrechnungsbeleg der Buchungstext); fehlt einer der beiden Teile, steht nur der vorhandene, fehlen beide, „–“. Die Fläche je Beleg kommt aus der Entnahme; hat ein Beleg zwei Räume, bleibt sie leer und wird im Kopf als „ohne Fläche“ gezählt.
+
+Ein zusammengelegter Eintrag über mehrere Belege derselben Quelldatei zeigt die aussagekräftigste verfügbare Dokumentreferenz: den ersten Dateinamen der Datei in der Reihenfolge ihres Auftretens auf dem Blatt, sonst die erste Rechnungsnummer, sonst die Referenz der ersten Zeile („Beleg vom …“) ([#3600](https://github.com/Speicherstadt/haben/issues/3600)).
+
+Der **Kurztext** nennt die Gruppen und Rollen der Belege einer Datei ([#3745](https://github.com/Speicherstadt/haben/issues/3745)).
+
+- **Ohne Vorlage** führt Haben mehrere unterschiedliche Gruppenbezeichnungen jeweils einmal auf. Bei nur einer bleibt es beim Buchungstext des Belegs. Bei mehreren Gutschriften oder Nachzahlungen steht dort etwa „Gutschriften für Frischwasser und Abwasser“ oder „Nachzahlungen für Frischwasser und Abwasser“.
+- **Mit Vorlage** geht der Vorlagenname den Gruppen dieses Belegs vor. Enthält die Datei nur Abschläge aus Vorlagen, bleibt es beim ersten Namen.
+- **Bei mehreren Rollen** verbindet Haben die erste und zweite mit „einschließlich“, jede weitere mit „sowie“. Dabei fasst es die Zeiträume zusammen, etwa „Abschlag Wasser 2025/26 und 2026/27 einschließlich Gutschriften für Frischwasser und Abwasser“.
+
+Haben erkennt Vorauszahlung, Abschlag und Miete am Vorlagennamen, Gutschrift und Nachzahlung am Anfang des Buchungstexts.
+
+Die Abzugsmethode nennt das Blatt ausdrücklich: bei tatsächlichen Aufwendungen „Tatsächliche Aufwendungen gemäß § 4 Abs. 5 Satz 1 Nr. 6b EStG. Die Jahrespauschale wird nicht in Anspruch genommen.“, bei der Jahrespauschale „Jahrespauschale nach § 4 Abs. 5 Satz 1 Nr. 6b EStG; tatsächliche Aufwendungen werden nicht angesetzt.“ Vor 2023 trägt der Hinweis, dass es die Pauschale erst ab 2023 gibt.
+
+Sind Pauschale und tatsächliche Kosten zugleich gebucht, steht stattdessen der Trenn-Satz „Jahrespauschale und tatsächliche Kosten stehen anstelle voneinander …“ über den Blöcken; sonst steht dort kein Satz, denn die Pauschale wird erst gezeigt, wenn sie gebucht ist.
+
+Ein Anteil, der als Miete gebucht ist, steht in der Zeile der Miete und deshalb nicht auf dem Blatt; der Hinweis dazu („Ein Anteil, der als Miete für Geschäftsräume gebucht ist, steht in der Zeile E6003201 …“) steht nur auf dem Blatt, wenn die Anlage EÜR des Jahres in der Figur `miete` (Zeile E6003201) einen von 0 abweichenden Betrag hat. Der Abruf erscheint, sobald das Jahr Aufwendungen (bezahlt oder ohne Zahlung) oder eine Pauschale auf dem Arbeitszimmer hat ([#2934](https://github.com/Speicherstadt/haben/issues/2934)).
+
+Bei einer Abrechnung über einen Zeitraum zeigt die Zeile den gebuchten Saldo mit seinem privaten Anteil, nicht die Aufstellung der Kosten; Netto und USt sind dann die des betrieblichen Anteils am Saldo.
+
+Trägt eine Buchungszeile einen Betrag, der zu keiner Position des Belegs eindeutig gehört — zwei Positionen mit demselben Betrag ohne Satz im Steuerschlüssel, oder die nicht abziehbare Vorsteuer bei teilweisem Vorsteuerabzug (§ 15 Abs. 4 UStG) —, nennt das Blatt die Zeile in einem Hinweis. Bei der mehrdeutigen Zeile stehen Netto und USt mit 0,00 €, der gebuchte Betrag unter „Betr. brutto“. Bei der nicht abziehbaren Vorsteuer stehen alle Spalten mit 0,00 €, weil der Betrag zusätzlich gebucht ist und sonst in „Betr. brutto“ und „Gesamt“ doppelt zählte; er steht allein in der Zeile zur Anlage EÜR und wird im Hinweis genannt.
+
+Auch der Privatanteil steht in diesen Hinweiszeilen mit 0,00 €; die Summe privat des Blattes kann deshalb zu niedrig sein, wenn solche Zeilen eine Entnahme tragen.
+
+Bei § 13b UStG und innergemeinschaftlichem Erwerb gibt es diese Hinweise nicht.
+
+Ein Beleg aus dem Altbestand (vor [#1975](https://github.com/Speicherstadt/haben/issues/1975) gebucht, ohne gespeicherte Positionen) zählt mit Kategorie, Privatanteil und Beträgen des Belegs; das Blatt nimmt dieselben Werte wie das Journal. Eine eigenständige Position `privatentnahme` ohne Verweis auf eine Arbeitszimmer-Position (etwa eine privat gekaufte Sache auf demselben Beleg) steht nicht unter „Privat brutto“: Sie gehört zu keiner Aufwandszeile des Arbeitszimmers und bucht nur auf SKR03 1800, SKR04 2100.
+
+Ein Altbestandsbeleg mit 100 % Privatanteil erscheint nicht auf dem Blatt: Das Journal bucht ihn ganz auf SKR03 1800, SKR04 2100 und nichts auf das Arbeitszimmerkonto. Ebenso erscheint er nicht, wenn sein betrieblicher Anteil auf 0 Cent rundet (etwa 1 Cent netto zu 0 % bei 50 % Privatanteil): Das Journal bucht dann nur die Entnahme auf 1800/2100, das Blatt führt seine Zeilen aber nach dem Arbeitszimmerkonto und hat für ihn keine.
 
 ## Fahrten mit dem Privatfahrzeug
 
@@ -145,10 +237,12 @@ Jede Pauschale wird beim Eintragen gebucht und festgeschrieben, zum Beispiel Hom
 
 Die Einlage erscheint in der Anlage EÜR bei den Einlagen. Umsatzsteuer und Vorsteuer sind nicht betroffen.
 
+Gibt es KOST1-Kostenstellen, kannst du über dem Formular unter **Kostenstelle** eine wählen. Sie bleibt nach dem Buchen und beim Wechsel der Art stehen, bis du sie änderst. Haben setzt sie an die Aufwandszeile, die Einlage trägt keine; die Liste zeigt sie in der Spalte **KOST1**. Der Storno übernimmt sie.
+
 Eine falsche Eingabe hebst du mit **Stornieren** auf. Die Rückfrage nennt Datum oder Monat mit Jahr, Beschreibung, Angaben und Betrag der Zeile.
 
 - Haben schreibt eine Gegenzeile mit negativem Betrag und eine Gegenbuchung am selben Tag, auf die Konten der ursprünglichen Buchung.
 - Das Original bleibt durchgestrichen stehen.
 - Danach trägst du die Pauschale richtig neu ein.
 
-Ändern oder Löschen geht nicht (GoBD). Ein Datum bzw. bei Homeoffice und Wegen zur Betriebsstätte ein Monat in der Zukunft ist nicht möglich. Im [Jahresarchiv](auswertungen.md) stehen die Pauschalen mit allen Angaben in `pauschalen/pauschalen.csv`.
+Ändern oder Löschen geht nicht (GoBD). Ein Datum bzw. bei Homeoffice und Wegen zur Betriebsstätte ein Monat in der Zukunft ist nicht möglich. Im [Jahresarchiv](auswertungen.md) stehen die Pauschalen mit allen Angaben außer der Kostenstelle in `pauschalen/pauschalen.csv`.

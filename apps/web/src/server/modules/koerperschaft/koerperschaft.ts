@@ -9,6 +9,7 @@ import {
   steuerKonten,
   type KapgSteuerAngaben,
   type KapgSteuern,
+  wirtschaftsjahrZu,
   type Kontenrahmen,
   type Prozent,
   inBasisPoints,
@@ -18,12 +19,13 @@ import {
 import { and, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import type { SteuerGrund } from "../../../lib/offene-afa.ts";
 import { withActor } from "../../db/actor.ts";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import { UserError } from "../../errors.ts";
 import { createManualEntry, iabAnlagenGewinn, iabEuerWerte, ledgerRange, saldenliste } from "../buchhaltung/index.ts";
 import { loadOwnAccountParents } from "../eigene-konten/index.ts";
-import { loadCompany } from "../stammdaten/index.ts";
+import { type Company, loadCompany, wirtschaftsjahrDerFirma, wirtschaftsjahrEinstellung } from "../stammdaten/index.ts";
 
 /*
  * Körperschaft- und Gewerbesteuer einer GmbH oder UG: Angaben je Jahr (Hebesatz, Verlustvorträge laut Bescheid), die
@@ -103,7 +105,8 @@ export type KapgErklaerungInput = z.input<typeof kapgErklaerungSchema>;
 
 /*
  * Gespeichert je Jahr als ein JSON: die Steuerangaben (Hebesatz, Vorträge) oben, die Angaben zur Erklärung unter
- * „erklaerung“. Beide Formulare speichern ihren Teil, der andere bleibt.
+ * „erklaerung“, die Gewerbesteuer einer gewerblichen GbR unter „gbrGewerbesteuer“ (#2542), die eines gewerblichen
+ * Einzelunternehmens unter „einzelGewerbesteuer“ (#3638). Jedes Formular speichert seinen Teil, die anderen bleiben.
  */
 async function storedRow(year: number, q: Db | Tx = db): Promise<Record<string, unknown> | null> {
   const [row] = await q.select({ data: schema.corporateTaxInputs.data }).from(schema.corporateTaxInputs).where(eq(schema.corporateTaxInputs.year, year));
@@ -111,8 +114,8 @@ async function storedRow(year: number, q: Db | Tx = db): Promise<Record<string, 
 }
 
 /** Unter Jahresabschluss gespeicherte Angaben des Jahres (Hebesatz, Verlustvorträge), ohne Fortschreibung aus dem Vorjahr */
-export async function storedAngaben(year: number): Promise<KapgSteuerAngaben | null> {
-  const row = await storedRow(year);
+export async function storedAngaben(year: number, q: Db | Tx = db): Promise<KapgSteuerAngaben | null> {
+  const row = await storedRow(year, q);
   const parsed = row ? kapgAngabenSchema.safeParse(row) : null;
   return parsed?.success ? parsed.data : null;
 }
@@ -127,10 +130,19 @@ export async function kapgErklaerungAngaben(year: number, q: Db | Tx = db): Prom
   const eigene = await read(year);
   if (eigene) return { angaben: eigene, gespeichert: true };
   const vorjahr = await read(year - 1);
-  // Aus dem Vorjahr: Gründung und Änderungsvermerke gelten nicht fort
-  if (vorjahr)
-    return { angaben: { ...vorjahr, gruendung: null, anteilseigner: vorjahr.anteilseigner.map((a) => ({ ...a, geaendert: false })) }, gespeichert: false };
-  return { angaben: kapgErklaerungSchema.parse({}), gespeichert: false };
+  const gruendung = gruendungImJahr(await loadCompany(q), year);
+  // Aus dem Vorjahr: Gründung und Änderungsvermerke gelten nicht fort; die Gründung schlagen die Firmendaten vor
+  if (vorjahr) return { angaben: { ...vorjahr, gruendung, anteilseigner: vorjahr.anteilseigner.map((a) => ({ ...a, geaendert: false })) }, gespeichert: false };
+  return { angaben: { ...kapgErklaerungSchema.parse({}), gruendung }, gespeichert: false };
+}
+
+/**
+ * Vorschlag für das Gründungsdatum der Erklärung: das aus den Firmendaten, wenn es im Wirtschaftsjahr `year` liegt
+ * (#2881). Dann ist `year` ein Rumpfwirtschaftsjahr ab der Gründung (§ 8b Satz 2 Nr. 1 EStDV) oder beginnt mit ihr.
+ */
+function gruendungImJahr(company: Company, year: number): string | null {
+  const { foundedOn } = company;
+  return foundedOn && wirtschaftsjahrZu(foundedOn, wirtschaftsjahrEinstellung(company)).jahr === year ? foundedOn : null;
 }
 
 /**
@@ -149,16 +161,39 @@ async function merge(actor: string, year: number, patch: Record<string, unknown>
   );
 }
 
+/** Schlüssel der Angaben zur Gewerbesteuer einer gewerblichen GbR (#2542) und eines gewerblichen Einzelunternehmens (#3638) */
+export type GewerbesteuerSchluessel = "gbrGewerbesteuer" | "einzelGewerbesteuer";
+
+/** Teil der Angaben unter diesem Schlüssel, ungeprüft; die übrigen Angaben bleiben außen vor */
+export async function gewerbesteuerGespeichert(schluessel: GewerbesteuerSchluessel, year: number): Promise<unknown> {
+  return (await storedRow(year))?.[schluessel];
+}
+
+/** Speichert nur den Teil unter diesem Schlüssel */
+export async function gewerbesteuerSpeichern(
+  actor: string,
+  schluessel: GewerbesteuerSchluessel,
+  year: number,
+  angaben: Record<string, unknown>,
+): Promise<void> {
+  await merge(actor, year, { [schluessel]: angaben });
+}
+
+/** „Steuerrückstellungen“ ohne Steuerart (DATEV-Kontenrahmen 2026, Namen in kontennamen.ts); hier stehen auch andere Steuern als die vom Ertrag */
+const STEUERRUECKSTELLUNGEN_ALLGEMEIN: Record<Kontenrahmen, string> = { SKR03: "0955", SKR04: "3020" };
+
 /**
  * Steht im Jahr eine Steuerrückstellung? Gezählt wird jede Buchung mit Datum im Jahr, die ein Rückstellungskonto
  * (steuerKonten) im Haben bebucht, auch eine von Hand. Nicht dazu gehören die Eröffnung (Bestand aus dem Vorjahr), eine
  * Gegenbuchung, eine Buchung, die noch im selben Jahr storniert ist, und eine Rückstellung für Vorjahre, etwa nach einer
  * Betriebsprüfung: Sie trägt im Soll ein Steuerkonto für Vorjahre (STEUER_KONTEN) und hängt nicht an den Angaben des
- * Jahres. Steht in derselben Buchung auch Steueraufwand des Jahres im Soll, zählt sie wieder. Zahlung und Auflösung einer Rückstellung des Vorjahres stehen im Soll. Die Konten gelten je Kontenrahmen der
- * Buchung, nicht der Firma von heute. Den offenen Betrag einer Rückstellung für den Bankabgleich rechnet
+ * Jahres. Steht in derselben Buchung auch Steueraufwand des Jahres im Soll, zählt sie wieder. Auf dem allgemeinen Konto
+ * (STEUERRUECKSTELLUNGEN_ALLGEMEIN) zählt sie nur mit Steueraufwand des Jahres im Soll (#3545). Zahlung und Auflösung einer Rückstellung des
+ * Vorjahres stehen im Soll. Die Konten gelten je Kontenrahmen der Buchung, nicht der Firma von heute. Den offenen Betrag einer Rückstellung für den Bankabgleich rechnet
  * `offeneRueckstellung` in bank/steuerzahlung.ts, das ist eine andere Frage.
  */
-async function rueckstellungGebucht(year: number): Promise<boolean> {
+async function rueckstellungGebucht(year: number, q: Db | Tx = db): Promise<boolean> {
+  const { von, bis } = wirtschaftsjahrDerFirma(await loadCompany(q), year);
   const e = schema.journalEntries;
   const l = schema.journalLines;
   const storno = alias(schema.journalEntries, "storno");
@@ -169,6 +204,7 @@ async function rueckstellungGebucht(year: number): Promise<boolean> {
     const k = steuerKonten(kontenrahmen);
     return and(eq(e.kontenrahmen, kontenrahmen), inArray(l.account, [k.rueckstellungKst, k.rueckstellungGewst]));
   });
+  const allgemein = alle.map((kontenrahmen) => and(eq(e.kontenrahmen, kontenrahmen), eq(l.account, STEUERRUECKSTELLUNGEN_ALLGEMEIN[kontenrahmen])));
   const vorjahresKonten = alle.map((kontenrahmen) => {
     const k = STEUER_KONTEN[kontenrahmen];
     return and(eq(e.kontenrahmen, kontenrahmen), inArray(vorjahre.account, [k.kstVorjahre, k.soliVorjahre, k.gewstVorjahre]));
@@ -177,23 +213,22 @@ async function rueckstellungGebucht(year: number): Promise<boolean> {
     const k = STEUER_KONTEN[kontenrahmen];
     return and(eq(e.kontenrahmen, kontenrahmen), inArray(laufend.account, [k.kst, k.soli, k.gewst]));
   });
-  const [row] = await db
+  const [row] = await q
     .select({ id: e.id })
     .from(e)
     .innerJoin(l, eq(l.entryId, e.id))
-    .leftJoin(storno, and(eq(storno.reversesId, e.id), lte(storno.date, `${year}-12-31`)))
+    .leftJoin(storno, and(eq(storno.reversesId, e.id), lte(storno.date, bis)))
     .leftJoin(vorjahre, and(eq(vorjahre.entryId, e.id), gt(vorjahre.debit, 0), or(...vorjahresKonten)))
     .leftJoin(laufend, and(eq(laufend.entryId, e.id), gt(laufend.debit, 0), or(...laufendeKonten)))
     .where(
       and(
-        gte(e.date, `${year}-01-01`),
-        lte(e.date, `${year}-12-31`),
+        gte(e.date, von),
+        lte(e.date, bis),
         ne(e.sourceType, "eroeffnung"),
         isNull(e.reversesId),
         isNull(storno.id),
-        or(isNull(vorjahre.id), isNotNull(laufend.id)),
         gt(l.credit, 0),
-        or(...konten),
+        or(and(or(...konten), isNull(vorjahre.id)), and(or(...konten, ...allgemein), isNotNull(laufend.id))),
       ),
     )
     .limit(1);
@@ -224,7 +259,11 @@ export async function saveKapgAngaben(actor: string, year: number, input: KapgAn
 
 export async function saveKapgErklaerungAngaben(actor: string, year: number, input: KapgErklaerungInput): Promise<void> {
   const erklaerung = kapgErklaerungSchema.parse(input);
-  if (erklaerung.gruendung && !erklaerung.gruendung.startsWith(`${year}-`)) throw new KoerperschaftError(`Das Gründungsdatum liegt nicht in ${year}.`);
+  // Im Wirtschaftsjahr `year` gegründet (#2880)
+  const wj = wirtschaftsjahrDerFirma(await loadCompany(), year);
+  if (erklaerung.gruendung && (erklaerung.gruendung < wj.von || erklaerung.gruendung > wj.bis)) {
+    throw new KoerperschaftError(`Das Gründungsdatum liegt nicht in ${year}.`);
+  }
   const summe = erklaerung.anteilseigner.reduce((sum, a) => sum + a.anteil, 0);
   if (erklaerung.anteilseigner.length > 0 && summe !== 10_000) {
     throw new KoerperschaftError(`Die Anteile ergeben zusammen ${(summe / 100).toLocaleString("de-DE")} %, nicht 100 %.`);
@@ -232,15 +271,19 @@ export async function saveKapgErklaerungAngaben(actor: string, year: number, inp
   await merge(actor, year, { erklaerung });
 }
 
+/** Salden des Jahres, eigene Sachkonten auf das Konto der Elternkategorie aufgelöst, mit der gebuchten Nummer für die Hinzurechnung (hinzurechnungAusSalden) */
+export async function saldenMitKonto(company: Company, year: number, q: Db | Tx = db) {
+  const rows = (await saldenliste(ledgerRange(wirtschaftsjahrEinstellung(company), year), {}, q)).filter((r) => r.kontenrahmen === company.kontenrahmen);
+  const eigene = await loadOwnAccountParents(company.kontenrahmen, q);
+  return rows.map((r) => ({ account: resolveOwnAccount(company.kontenrahmen, r.account, eigene), konto: r.account, saldo: r.saldo }));
+}
+
 /** Salden und Jahresergebnis des Jahres; null, wenn das Unternehmen keine Kapitalgesellschaft ist */
-async function berechne(year: number, angaben: KapgSteuerAngaben): Promise<KapgSteuern | null> {
-  const company = await loadCompany();
+async function berechne(year: number, angaben: KapgSteuerAngaben, q: Db | Tx = db): Promise<KapgSteuern | null> {
+  const company = await loadCompany(q);
   if (!isKapitalgesellschaft(company.rechtsform)) return null;
-  // Eigene Sachkonten auf das Konto der Elternkategorie aufgelöst, mit der gebuchten Nummer für die Hinzurechnung (kapgSteuern)
-  const rows = (await saldenliste(ledgerRange(year))).filter((r) => r.kontenrahmen === company.kontenrahmen);
-  const eigene = await loadOwnAccountParents(company.kontenrahmen);
-  const salden = rows.map((r) => ({ account: resolveOwnAccount(company.kontenrahmen, r.account, eigene), konto: r.account, saldo: r.saldo }));
-  const [iab, anlagenkorrektur] = await Promise.all([iabEuerWerte(year), iabAnlagenGewinn(year)]);
+  const salden = await saldenMitKonto(company, year, q);
+  const [iab, anlagenkorrektur] = await Promise.all([iabEuerWerte(year, q), iabAnlagenGewinn(year, q)]);
   return kapgSteuern(company.kontenrahmen, year, salden, abschluss(company.kontenrahmen, salden).jahresergebnis, angaben, iab.figures, anlagenkorrektur);
 }
 
@@ -292,7 +335,24 @@ export async function kapgSteuernJahr(year: number): Promise<{
 }
 
 /**
- * Bucht die noch fehlenden Steuerrückstellungen zum 31.12. als Umbuchung: Körperschaftsteuer und Solidaritätszuschlag
+ * Warum am Ergebnis des Jahres Steuern hängen, sodass eine weitere Aufwandsbuchung sie noch ändert (#3545); null, wenn keine.
+ * Eine Rückstellung ist mit dem nötigen Erfüllungsbetrag anzusetzen (§ 249 Abs. 1 Satz 1, § 253 Abs. 1 Satz 2 HGB), die für
+ * Steuern also nach dem Ergebnis mit allem Aufwand. Eine gebuchte zählt in jeder Rechtsform; sonst rechnet Haben die Steuern
+ * nur für GmbH und UG, ohne gespeicherte Angaben des Jahres sind sie unbekannt. Fällt vor dem Aufwand keine Steuer an, dann
+ * danach erst recht nicht; ein angegebener Verlustrücktrag kann sich mit dem Verlust aber ändern (§ 10d Abs. 1 EStG).
+ */
+export async function steuernAmErgebnis(year: number, q: Db | Tx = db): Promise<SteuerGrund | null> {
+  if (await rueckstellungGebucht(year, q)) return "rueckstellung";
+  if (!isKapitalgesellschaft((await loadCompany(q)).rechtsform)) return null;
+  const angaben = await storedAngaben(year, q);
+  const s = angaben && (await berechne(year, angaben, q));
+  if (!s) return "angaben";
+  if (s.kst + s.soli + s.gewst > 0) return "steuern";
+  return (angaben.verlustruecktrag ?? 0) > 0 ? "ruecktrag" : null;
+}
+
+/**
+ * Bucht die noch fehlenden Steuerrückstellungen zum Schluss des Wirtschaftsjahres als Umbuchung: Körperschaftsteuer und Solidaritätszuschlag
  * an Körperschaftsteuerrückstellung, Gewerbesteuer an Gewerbesteuerrückstellung. Eine Erstattung bucht Haben nicht;
  * die Forderung gegen das Finanzamt klärt ihr mit der Steuerberatung.
  */
@@ -311,5 +371,7 @@ export async function bookSteuerrueckstellungen(actor: string, year: number, tod
       : []),
     ...(s.rueckstellung.gewst > 0 ? [...zeile(k.gewst, s.rueckstellung.gewst), ...zeile(k.rueckstellungGewst, -s.rueckstellung.gewst)] : []),
   ];
-  return createManualEntry(actor, { kind: "umbuchung", date: `${year}-12-31`, description: `Steuerrückstellungen ${year}`, lines }, today);
+  // Zum Schluss des Wirtschaftsjahres (#2880)
+  const bis = wirtschaftsjahrDerFirma(await loadCompany(), year).bis;
+  return createManualEntry(actor, { kind: "umbuchung", date: bis, description: `Steuerrückstellungen ${year}`, lines }, today);
 }

@@ -1,5 +1,5 @@
-import { entnahmeUmsatz, isKapitalgesellschaft, type AssetWithdrawal, type Rechtsform } from "@haben/core";
-import { eq } from "drizzle-orm";
+import { entnahmeUmsatz, isKapitalgesellschaft, kalenderjahr, type AssetWithdrawal, type Rechtsform } from "@haben/core";
+import { and, eq, sql } from "drizzle-orm";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import { kleinunternehmerHistory, lastDayOfMonth } from "../stammdaten/index.ts";
 
@@ -13,7 +13,8 @@ type AssetRow = typeof schema.assets.$inferSelect;
 
 /** Entnahme im Jahr des Abgangs; die Umsatzsteuer nach dem Stand als Kleinunternehmer im Monat der Entnahme */
 export function withdrawalForYear(asset: AssetRow, year: number, kleinunternehmer: (month: number) => boolean) {
-  if (!asset.disposalWithdrawal || !asset.disposalDate || Number(asset.disposalDate.slice(0, 4)) !== year) return null;
+  // Kalenderjahr (#2880): Entnahme und Privatnutzung gibt es nur im Einzelunternehmen und in der GbR; ein abweichendes Wirtschaftsjahr gibt es nur für GmbH und UG (#701)
+  if (!asset.disposalWithdrawal || !asset.disposalDate || kalenderjahr(asset.disposalDate) !== year) return null;
   const month = Number(asset.disposalDate.slice(5, 7));
   return {
     date: asset.disposalDate,
@@ -46,11 +47,22 @@ export async function assetWithdrawalsForMonth(year: number, month: number, q: D
   });
 }
 
-/** Vorbelegung „Beim Kauf Vorsteuer gezogen“: Der Anschaffungsbeleg hat ganz oder teilweise Vorsteuer abgezogen */
-export async function documentInputVat(documentId: string, q: Db | Tx = db): Promise<boolean> {
+/**
+ * Vorbelegung „Beim Kauf Vorsteuer gezogen“ (§ 3 Abs. 1b Satz 2 UStG): Der Anschaffungsbeleg hat ganz oder teilweise Vorsteuer
+ * abgezogen; bei mehreren Anlagen aus einem Beleg (#1469) zählen nur die Positionen dieser Anlage. Eine Position ohne Nummer gehört zur ersten
+ */
+export async function documentInputVat(documentId: string, assetNumber: number | null, q: Db | Tx = db): Promise<boolean> {
+  const d = schema.documents;
   const [doc] = await q
-    .select({ tax: schema.documents.tax, abzug: schema.documents.vorsteuerAbzug, anteil: schema.documents.vorsteuerAnteil })
-    .from(schema.documents)
-    .where(eq(schema.documents.id, documentId));
-  return Boolean(doc?.abzug && doc.tax > 0 && doc.anteil !== 0);
+    .select({ tax: d.tax, abzug: d.vorsteuerAbzug, anteil: d.vorsteuerAnteil, weitere: d.furtherAssets })
+    .from(d)
+    .where(eq(d.id, documentId));
+  if (!doc?.abzug) return false;
+  if (!doc.weitere?.length) return doc.tax > 0 && doc.anteil !== 0;
+  const s = schema.documentSplits;
+  const positionen = await q
+    .select({ tax: s.tax, anteil: s.vorsteuerAnteil })
+    .from(s)
+    .where(and(eq(s.documentId, documentId), sql`coalesce(${s.assetNumber}, 1) = ${assetNumber ?? 1}`));
+  return positionen.some((p) => p.tax > 0 && (p.anteil ?? doc.anteil) !== 0);
 }

@@ -1,9 +1,23 @@
-import { fixedRate, formatDecimal, type OutgoingTaxDetails, parseEuro, TAX_TREATMENTS, type TaxTreatment } from "@haben/core";
+import {
+  type Belegart,
+  belegartWorte,
+  fixedRate,
+  formatDecimal,
+  kleinunternehmerRegelnGelten,
+  type OutgoingTaxDetails,
+  parseEuro,
+  TAX_TREATMENTS,
+  type TaxTreatment,
+} from "@haben/core";
 import { Field } from "./Field.tsx";
-import { EMPTY_DETAILS, ForeignTaxFields } from "./OutgoingTaxFields.tsx";
+import { ForeignTaxFields } from "./ForeignTaxFields.tsx";
+import { AssetDisposalField, EMPTY_DETAILS } from "./OutgoingTaxFields.tsx";
 import { treatmentHint } from "./treatment-hint.ts";
 
-/** Steuer der übernommenen Fremdrechnung (#660): Behandlung, Leistungsort im Ausland (#1392), Netto und Steuer je Satz */
+/**
+ * Steuer der übernommenen Fremdrechnung (#660): Behandlung, Leistungsort im Ausland (#1392), Verkauf aus dem Anlagevermögen
+ * (#2873), Netto und Steuer je Satz
+ */
 
 export type TaxRow = { rate: string; net: string; tax: string };
 
@@ -21,11 +35,12 @@ export const FOREIGN = new Set<TaxTreatment>(["reverse_charge", "drittland", "eu
  * bestätigtem Leistungsort (wie im Editor), alle anderen nicht § 19. Die eigenen Befreiungen von Kleinunternehmern brauchen eine
  * strukturierte Vorschrift, die das Formular nicht abfragt; der Server lehnt sie ab, also werden sie nicht angeboten. Nach dem
  * Wechsel zur Regelbesteuerung steht § 19 da, wenn die Leistung in die Kleinunternehmerzeit fällt (#2014), und bleibt sichtbar,
- * solange er gewählt ist: Passt das Datum nicht mehr, nennt der Hinweis den Grund, statt dass die Auswahl still springt.
+ * solange er gewählt ist: Passt das Datum nicht mehr, nennt der Hinweis den Grund, statt dass die Auswahl still springt. Nach dem
+ * Wechsel zum Kleinunternehmer gilt für eine Leistung aus einem Jahr davor dieselbe Auswahl wie ohne § 19 (#2938).
  */
 export function offeredTreatments(kleinunternehmer: boolean, amLeistungstag?: boolean, gewaehlt?: TaxTreatment): TaxTreatment[] {
   const all = Object.keys(TAX_TREATMENTS) as TaxTreatment[];
-  return kleinunternehmer
+  return kleinunternehmerRegelnGelten(kleinunternehmer, amLeistungstag)
     ? all.filter((key) => key === "kleinunternehmer" || key === "nicht_steuerbar" || FOREIGN.has(key))
     : all.filter((key) => key !== "kleinunternehmer" || amLeistungstag === true || gewaehlt === "kleinunternehmer");
 }
@@ -55,6 +70,7 @@ export function startZeilen(taxes: { rate: number; net: number; tax: number }[],
 const nurNettoFeld = (treatment: TaxTreatment, rows: TaxRow[]) => fixedRate(treatment) === 0 && rows.length === 1 && rows[0]!.rate === "0";
 
 export function TaxSection({
+  art,
   treatment,
   onTreatment,
   kleinunternehmer,
@@ -63,31 +79,39 @@ export function TaxSection({
   onExemptionReason,
   foreignPlace,
   onForeignPlace,
+  assetDisposal,
+  onAssetDisposal,
   rows,
   onRows,
 }: {
+  /** Wie der Beleg in den Hinweisen heißt */
+  art?: Belegart;
   treatment: TaxTreatment;
   kleinunternehmer: boolean;
-  /** Firma heute regelbesteuert: War sie am Leistungstag Kleinunternehmer? Sonst undefined (#2014) */
+  /** Nach einem Wechsel: Fällt die Leistung unter § 19 (#2014, #2938)? Ohne Datum undefined */
   kleinunternehmerAmLeistungstag?: boolean | undefined;
   onTreatment: (treatment: TaxTreatment) => void;
   foreignPlace: OutgoingTaxDetails["foreignPlace"];
   onForeignPlace: (place: OutgoingTaxDetails["foreignPlace"]) => void;
+  assetDisposal: boolean;
+  onAssetDisposal: (assetDisposal: boolean) => void;
   exemptionReason: string;
   onExemptionReason: (reason: string) => void;
   rows: TaxRow[];
   onRows: (rows: TaxRow[]) => void;
 }) {
+  const { wort, mehrzahl, betrag } = belegartWorte(art);
   return (
     <section className="form-section" aria-labelledby="fremdrechnung-steuer">
-      <h2 id="fremdrechnung-steuer">Steuer</h2>
+      <h3 id="fremdrechnung-steuer">Steuer</h3>
       <Field
         label="Steuerbehandlung"
         hint={
-          kleinunternehmer && treatment === "kleinunternehmer"
-            ? "Als Kleinunternehmer übernimmt Haben hier Rechnungen nach § 19 UStG und Auslandsleistungen mit geklärtem Leistungsort."
-            : treatmentHint(treatment, false, kleinunternehmerAmLeistungstag)
+          kleinunternehmerRegelnGelten(kleinunternehmer, kleinunternehmerAmLeistungstag) && treatment === "kleinunternehmer"
+            ? `Als Kleinunternehmer übernimmt Haben hier ${mehrzahl} nach § 19 UStG und Auslandsleistungen mit geklärtem Leistungsort.`
+            : treatmentHint(treatment, kleinunternehmer, kleinunternehmerAmLeistungstag, art)
         }
+        announceHint
       >
         {(control) => (
           <select {...control} value={treatment} onChange={(e) => onTreatment(e.target.value as TaxTreatment)}>
@@ -100,7 +124,7 @@ export function TaxSection({
         )}
       </Field>
       {(treatment === "steuerfrei" || treatment === "steuerfrei_vorsteuer" || treatment === "kleinunternehmer") && (
-        <Field label="Befreiungsvorschrift" hint="Wie auf der Rechnung, etwa „Steuerfrei nach § 4 Nr. 14 UStG“">
+        <Field label="Befreiungsvorschrift" hint={`Wie auf der ${wort}, etwa „Steuerfrei nach § 4 Nr. 14 UStG“`}>
           {(control) => (
             <input
               {...control}
@@ -117,9 +141,10 @@ export function TaxSection({
           disabled={false}
           update={(patch) => onForeignPlace(patch.foreignPlace ?? null)}
           treatment={treatment}
-          kleinunternehmer={kleinunternehmer}
+          kleinunternehmer={kleinunternehmerRegelnGelten(kleinunternehmer, kleinunternehmerAmLeistungstag)}
         />
       )}
+      <AssetDisposalField values={{ ...EMPTY_DETAILS, assetDisposal }} disabled={false} update={(patch) => onAssetDisposal(patch.assetDisposal ?? false)} />
       {!nurNettoFeld(treatment, rows) ? (
         <>
           <TaxRowFields rows={rows} onChange={onRows} />
@@ -130,7 +155,7 @@ export function TaxSection({
           </div>
         </>
       ) : (
-        <Field label="Netto (€)" hint="Ohne deutsche Umsatzsteuer gilt 0 %; trag den Rechnungsbetrag ein.">
+        <Field label="Netto (€)" hint={`Ohne deutsche Umsatzsteuer gilt 0 %; trag den ${betrag} ein.`}>
           {(control) => (
             <input
               {...control}

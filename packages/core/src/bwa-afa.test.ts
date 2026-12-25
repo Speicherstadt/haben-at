@@ -216,6 +216,23 @@ describe("mitAnlagenverzeichnis", () => {
     expect(ergebnis.filter((p) => p.datum.startsWith("2026")).reduce((s, p) => s + (p.zeilen.afa ?? 0), 0)).toBe(100_000);
     expect(ergebnis.every((p) => p.kontenrahmen === "SKR03" || p.quelle.anlage?.ausPlan)).toBe(true);
   });
+
+  it("gemietete und geleaste Fahrzeuge (#3085): ohne Buchung je Monat aus den Angaben, gebucht aus dem Journal mit Namen", () => {
+    const privatnutzung = [
+      { monat: 3, entnahme: 20_000, ust: 12_160 },
+      { monat: 4, entnahme: 20_000, ust: 0 },
+    ];
+    const fahrzeug = { id: "f1", name: "Leasingwagen", jahr: 2026, gebucht: false, privatnutzung };
+    const offen = mitAnlagenverzeichnis([], [], "SKR03", [fahrzeug]);
+    expect(offen.map((p) => [p.datum, p.zeilen, p.quelle.sourceType, p.quelle.anlage])).toEqual([
+      ["2026-03-31", { privateKfz: 20_000 }, "fahrzeug", { id: "f1", name: "Leasingwagen", ausPlan: true, fahrzeug: true }],
+      ["2026-03-31", { ustEntnahmen: 12_160 }, "fahrzeug", { id: "f1", name: "Leasingwagen", ausPlan: true, fahrzeug: true }],
+      ["2026-04-30", { privateKfz: 20_000 }, "fahrzeug", { id: "f1", name: "Leasingwagen", ausPlan: true, fahrzeug: true }],
+    ]);
+    const journal = [posten("2026-03-31", { privateKfz: 20_000 }, "fahrzeug", "f1")];
+    const gebucht = mitAnlagenverzeichnis(journal, [], "SKR03", [{ ...fahrzeug, gebucht: true }]);
+    expect(gebucht).toEqual([{ ...journal[0], quelle: { ...journal[0]!.quelle, anlage: { id: "f1", name: "Leasingwagen", ausPlan: false, fahrzeug: true } } }]);
+  });
 });
 
 describe("Hinweis auf die anteilige AfA (#1635)", () => {
@@ -227,6 +244,17 @@ describe("Hinweis auf die anteilige AfA (#1635)", () => {
     // GWG im März: im Juni kein Anteil mehr
     expect(afaAnteiligIn([anlage({ method: "gwg", usefulLifeMonths: null })], { von: "2026-06-01", bis: "2026-06-30" })).toBe(false);
     expect(afaAnteiligIn([], maerz)).toBe(false);
+  });
+
+  it("nicht für Anlagen, deren AfA ganz im Monat der Anschaffung steht", () => {
+    const gwg = anlage({ method: "gwg", usefulLifeMonths: null, acquisitionDate: "2026-03-10" });
+    const digital = anlage({ method: "digital", acquisitionDate: "2026-03-10" });
+    expect(anlagenPosten(gwg)).not.toEqual([]);
+    expect(afaAnteiligIn([gwg, digital], maerz)).toBe(false);
+    expect(afaAnteiligIn([gwg, anlage({})], maerz)).toBe(true);
+    // Elektrofahrzeug: im ersten Jahr ganz im Monat der Anschaffung, danach gleichmäßig
+    expect(afaAnteiligIn([anlage({ method: "elektro", acquisitionDate: "2026-03-10" })], maerz)).toBe(false);
+    expect(afaAnteiligIn([anlage({ method: "elektro", acquisitionDate: "2025-03-10" })], maerz)).toBe(true);
   });
 
   it("Anschaffung nach dem Jahr: keine Monate, keine Posten", () => {

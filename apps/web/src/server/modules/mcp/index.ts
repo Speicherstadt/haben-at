@@ -7,7 +7,9 @@
  * (Modulgrenzen, scripts/modulgrenzen/regel.ts).
  */
 export { handleMcpRequest, rateLimited } from "./server.ts";
+export { ladeStand } from "./stand.ts";
 export {
+  authenticateBasicToken,
   authenticateMcp,
   createMcpToken,
   hasScope,
@@ -20,6 +22,7 @@ export {
   revokeMcpToken,
   reactivateMcpToken,
   setMcpEnabled,
+  QUELLEN_RECHTE,
   TOKEN_SCOPE_LABELS,
   TOKEN_SCOPES,
   type McpAccess,

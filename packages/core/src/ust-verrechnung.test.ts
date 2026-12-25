@@ -15,6 +15,8 @@ import { istUstAufrechnung, istUstVerrechnung, ustVerrechnungskonten } from "./u
 const KONTENRAHMEN: Kontenrahmen[] = ["SKR03", "SKR04"];
 /** „Umsatzsteuer laufendes Jahr“ im DATEV-Kontenrahmen 2026 */
 const LAUFEND = { SKR03: "1789", SKR04: "3840" } as const;
+/** „Umsatzsteuerforderungen Vorjahr“ und „Umsatzsteuerforderungen frühere Jahre“ */
+const FORDERUNGEN_VORJAHRE = { SKR03: ["1546", "1539"], SKR04: ["1422", "1425"] } as const;
 
 const zeile = (account: string, debit: number, credit: number, taxCode: string | null = null): JournalZeile => ({ account, debit, credit, taxCode });
 /** Eine Buchung „soll an haben“ wie ein DATEV-Buchungssatz, ohne Steuerschlüssel */
@@ -56,7 +58,8 @@ describe.each(KONTENRAHMEN)("Verrechnungskonten der Umsatzsteuer (%s)", (kr) => 
   const laufend = LAUFEND[kr];
 
   it("erkennt Forderungen und Verbindlichkeiten aus Umsatzsteuer-Vorauszahlungen und ihre Zahlung", () => {
-    const weitere = kr === "SKR03" ? ["1545", "1546", "1797"] : ["1420", "1422", "1425", "3860"];
+    const [ausVorauszahlungen, verbindlichkeit] = kr === "SKR03" ? ["1545", "1797"] : ["1420", "3860"];
+    const weitere = [ausVorauszahlungen, ...FORDERUNGEN_VORJAHRE[kr], verbindlichkeit];
     const steuer = STEUER_KONTEN[kr];
     expect(ustVerrechnungskonten(kr)).toEqual([a.ustVorauszahlung, a.sondervorauszahlung, laufend, steuer.ustVorjahr, steuer.ustFruehereJahre, ...weitere]);
     const bisher = kr === "SKR03" ? ["1780", "1781", "1789", "1790", "1791"] : ["3820", "3830", "3840", "3841", "3845"];
@@ -84,6 +87,7 @@ describe.each(KONTENRAHMEN)("Verrechnungskonten der Umsatzsteuer (%s)", (kr) => 
     const vorjahre = [zeile(ustVorjahr, 0, 7_000), zeile(ustFruehereJahre, 0, 4_000)];
     expect(istUstAufrechnung(kr, [zeile(a.ustVorauszahlung, 11_000, 0), ...vorjahre])).toBe(true);
     expect(istUstAufrechnung(kr, satz(ustVorjahr, ustFruehereJahre, 4_000))).toBe(false);
+    for (const konto of FORDERUNGEN_VORJAHRE[kr]) expect(istUstAufrechnung(kr, satz(a.ustVorauszahlung, konto, 500)), konto).toBe(true);
     // Im Sammelabschluss steht zusätzlich „Umsatzsteuer laufendes Jahr“.
     const abschluss = [zeile(laufend, 13_000, 0), zeile(a.ustVorauszahlung, 0, 2_000), ...vorjahre];
     expect(istUstAufrechnung(kr, abschluss)).toBe(false);
@@ -113,6 +117,14 @@ describe.each(KONTENRAHMEN)("Kennzahlen mit der Umbuchung im Abschluss (%s)", (k
       expect(kennzahlenAusJournal(kr, versteuerung, [...jahr(kr), umbuchung(kr).flat()])).toEqual(ohne);
     });
   }
+
+  it.each(["soll", "ist"] as const)("%s: Vorsteuer auf Forderungen der Vorjahre umgebucht: keine Kennzahl, keine Meldung der Verprobung", (versteuerung) => {
+    for (const konto of FORDERUNGEN_VORJAHRE[kr]) {
+      const buchung = satz(konto, a.vorsteuer[1900], 500);
+      expect(ohneNull(kennzahlenAusJournal(kr, versteuerung, [buchung])), konto).toEqual({});
+      expect(verprobeBuchung(kr, versteuerung, buchung), konto).toEqual([]);
+    }
+  });
 
   it("Buchung mit Bemessungsgrundlage auf der Umsatzsteuer zählt wie bisher", () => {
     const buchung = [zeile(a.bank, 11_900, 0), { ...zeile(a.ust[1900], 0, 1_900), basis: 10_000 }, { ...zeile(a.erloese[1900], 0, 10_000), basis: 10_000 }];
@@ -211,7 +223,7 @@ describe.each(KONTENRAHMEN)("Umbuchung weiterer Steuerkonten auf das laufende Ja
   for (const versteuerung of ["soll", "ist"] as const)
     it(`${versteuerung}: eine Sammelbuchung mit § 13b ohne Satz ändert keine Kennzahl`, () => {
       const sammelbuchung = [...satz(w.ust7, laufend, 7_000), ...satz(w.ust13b, laufend, 700), ...satz(laufend, w.vorsteuer13b, 700)];
-      const erwartet = { kz86: 100_000, tax86: 7_000, kz89: 200_000, tax89: 38_000, kz61: 38_000 };
+      const erwartet = { kz86: 100_000, tax86: 7_000, kz89: 200_000, tax89: 38_000, kz61: 38_000, kz47: 700, kz67: 700 };
       expect(ohneNull(kennzahlenAusJournal(kr, versteuerung, [...weiteresJahr, leistung13b]))).toEqual(erwartet);
       expect(ohneNull(kennzahlenAusJournal(kr, versteuerung, [...weiteresJahr, leistung13b, sammelbuchung]))).toEqual(erwartet);
     });
@@ -222,7 +234,7 @@ describe.each(KONTENRAHMEN)("Umbuchung weiterer Steuerkonten auf das laufende Ja
  * (Review #2786, Befund des Maintainers): Umsatzsteuer ohne Satz, aus EU-Lieferungen, aus Erwerb ohne Vorsteuerabzug,
  * Nachsteuer (Kz 65), unrichtig ausgewiesene Steuer (Kz 69), Neufahrzeuge, Dreiecksgeschäft, OSS, im anderen EU-Land
  * steuerpflichtig, Umsatzsteuerlager, nicht fällig; Vorsteuer aus Dreiecksgeschäft, Neufahrzeugen, Umsatzsteuerlager,
- * § 15a und aufzuteilende Vorsteuer. SKR03 Art.-Nr. 11174 S. 9–12, SKR04 Art.-Nr. 11175 S. 5 und 13–14.
+ * § 15a und aufzuteilende Vorsteuer. SKR03 Art.-Nr. 11174 S. 8–11, SKR04 Art.-Nr. 11175 S. 4–5 und 13–14.
  */
 const DATEV_STEUER = {
   SKR03: {
@@ -275,8 +287,31 @@ describe.each(KONTENRAHMEN)("Umbuchung von DATEV-Steuerkonten, die Haben nicht b
     }
   });
 
+  it("ordnet nur bezahlte Nachsteuer und im anderen EU-Land geschuldete Umsatzsteuer dem Umsatz zu", () => {
+    const nachsteuer = kr === "SKR03" ? "1782" : "3832";
+    const ausland = kr === "SKR03" ? ["1728", "1767", "1768"] : ["3798", "3817", "3818"];
+    expect(euerZuordnung(kr, nachsteuer)).toBeNull();
+    expect(euerZuordnung(kr, nachsteuer, "importZahlung")).toBe("vereinnahmteUst");
+    for (const konto of ausland) {
+      expect(euerZuordnung(kr, konto), konto).toBeNull();
+      expect(euerAusZeilen(kr, satz(a.bank, konto, 700), "importZahlung").zeilen, konto).toEqual({ einnahmenSteuerfrei: 700 });
+      expect(euerAusZeilen(kr, satz(konto, a.bank, 300), "importZahlung").zeilen, konto).toEqual({ einnahmenSteuerfrei: -300 });
+      expect(euerZuordnung(kr, konto, "importZahlung", true), konto).toBe("einnahmenKleinunternehmer");
+    }
+  });
+
+  it("trennt Erstattung und Zahlung bei § 15a nach der Zahlungsrichtung", () => {
+    const konten = kr === "SKR03" ? ["1528", "1529", "1556", "1557", "1558", "1559"] : ["1376", "1377", "1396", "1397", "1398", "1399"];
+    for (const konto of konten) {
+      expect(euerZuordnung(kr, konto), konto).toBeNull();
+      expect(euerAusZeilen(kr, satz(a.bank, konto, 700), "importZahlung").zeilen, konto).toEqual({ erstatteteUst: 700 });
+      expect(euerAusZeilen(kr, satz(konto, a.bank, 300), "importZahlung").zeilen, konto).toEqual({ gezahlteUst: 300 });
+    }
+  });
+
   it("Konten ohne Steuer daneben bleiben außen vor, auch gegen die Bank", () => {
     for (const konto of KEINE_STEUER[kr]) expect(istUstVerrechnung(kr, satz(konto, laufend, 1_000)), konto).toBe(false);
+    for (const konto of KEINE_STEUER[kr]) expect(euerZuordnung(kr, konto, "importZahlung"), konto).toBeNull();
     for (const konto of ust) expect(istUstVerrechnung(kr, satz(konto, a.bank, 1_000)), konto).toBe(false);
   });
 });

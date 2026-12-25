@@ -23,7 +23,9 @@ describe.skipIf(!testDatabaseUrl)("MCP: Lieferscheine lesen (Postgres)", () => {
   });
 
   beforeEach(async () => {
-    await leeren(sql)`truncate delivery_notes, delivery_note_drafts, order_confirmations, contact_versions, contacts, company cascade`;
+    await leeren(
+      sql,
+    )`truncate delivery_notes, delivery_note_drafts, order_confirmations, contact_versions, contacts, company, order_confirmation_number_counters, delivery_note_number_counters cascade`;
     await sql`insert into company (id, name, strasse, plz, ort, email, steuernummer, bundesland, iban)
       values (1, 'Testfirma', 'Musterstraße 1', '93047', 'Regensburg', 'rechnung@example.com', '198/113/10010', 'BY', 'DE89370400440532013000')`;
   });
@@ -77,6 +79,7 @@ describe.skipIf(!testDatabaseUrl)("MCP: Lieferscheine lesen (Postgres)", () => {
           lieferdatum: "2026-10-05",
           kunde: "Nordwerk Software GmbH",
           auftragsbestaetigung: "AB-2026-001",
+          rechnung: null,
           storniert: null,
           ersetztDurch: null,
           link: `https://haben.example/lieferscheine/${erster.id}`,
@@ -119,6 +122,7 @@ describe.skipIf(!testDatabaseUrl)("MCP: Lieferscheine lesen (Postgres)", () => {
       nummer: "LS-2026-001",
       kunde: "Messebau Nord GmbH",
       auftragsbestaetigung: null,
+      rechnung: null,
       positionen: [{ position: 1, bezeichnung: "Leihgerät", menge: "2 Stk." }],
     });
     expect((await werkzeuge.lieferscheine({ limit: 50, offset: 0 }, link)).lieferscheine).toMatchObject([

@@ -1,0 +1,31 @@
+<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">
+   <env:Header/>
+   <env:Body>
+      <ns6:AUSZUG_V2_RESPONSE ns6:ABFRAGEZEITPUNKT="2026-12-18T11:00:00.000+01:00" ns6:FNR="98765 z" ns6:PRUEFSUMME="00000000000000000000000000000000" ns6:STICHTAG="2026-12-18" ns6:UMFANG="Kurzinformation" xmlns:ns6="ns://firmenbuch.justiz.gv.at/Abfrage/v2/AuszugResponse">
+         <ns6:FIRMA>
+            <ns6:FI_DKZ02 ns6:AUFRECHT="true" ns6:VNR="001" ns6:MIT_FIRMA_GELOESCHT_DURCH_VNR="009">
+               <ns6:BEZEICHNUNG>Beispiel Holding AG</ns6:BEZEICHNUNG>
+            </ns6:FI_DKZ02>
+            <ns6:FI_DKZ03 ns6:AUFRECHT="true" ns6:VNR="001" ns6:MIT_FIRMA_GELOESCHT_DURCH_VNR="009">
+               <ns6:STELLE>Beispielplatz 3</ns6:STELLE>
+               <ns6:STELLE>Top 4</ns6:STELLE>
+               <ns6:STAAT>AUT</ns6:STAAT>
+               <ns6:PLZ>1010</ns6:PLZ>
+               <ns6:ORT>Wien</ns6:ORT>
+            </ns6:FI_DKZ03>
+            <ns6:FI_DKZ06 ns6:AUFRECHT="true" ns6:VNR="001" ns6:MIT_FIRMA_GELOESCHT_DURCH_VNR="009">
+               <ns6:SITZ>politische Gemeinde Wien</ns6:SITZ>
+            </ns6:FI_DKZ06>
+            <ns6:FI_DKZ07 ns6:AUFRECHT="true" ns6:VNR="001" ns6:MIT_FIRMA_GELOESCHT_DURCH_VNR="009">
+               <ns6:RECHTSFORM>
+                  <ns6:CODE>AG</ns6:CODE>
+                  <ns6:TEXT>Aktiengesellschaft</ns6:TEXT>
+               </ns6:RECHTSFORM>
+            </ns6:FI_DKZ07>
+         </ns6:FIRMA>
+         <ns6:VOLLZ ns6:VNR="009">
+            <ns6:VOLLZUGSDATUM>2025-03-14</ns6:VOLLZUGSDATUM>
+         </ns6:VOLLZ>
+      </ns6:AUSZUG_V2_RESPONSE>
+   </env:Body>
+</env:Envelope>

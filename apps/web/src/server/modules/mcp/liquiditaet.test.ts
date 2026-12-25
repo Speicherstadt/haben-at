@@ -58,15 +58,17 @@ describe.skipIf(!testDatabaseUrl)("MCP-Werkzeug liquiditaet (Postgres)", () => {
       await sql`insert into bank_imports (bank_account_id, filename, sha256, format, period_from, period_to, closing_balance, added, skipped)
         values (${konto!.id}, 'a.csv', ${name.padEnd(64, "0")}, 'camt', '2026-11-01', ${bis}, ${stand}, 1, 0)`;
     }
-    await sql`insert into recurring_documents (name, status, supplier_name, category, payment, amounts, tax_shown, kleinbetrag,
+    await sql`insert into recurring_documents (name, status, supplier_name, payment, amounts, tax_shown, kleinbetrag,
         recurrence, anchor_day, start_date, next_date, due_days, sha256, filename, mime_type, size)
-      values ('Miete', 'aktiv', 'Vermieter', 'miete', 'bank', ${JSON.stringify([{ taxRate: 0, net: 500_000, tax: 0 }])}::jsonb, false, false,
+      values ('Miete', 'aktiv', 'Vermieter', 'bank', ${JSON.stringify([{ taxRate: 0, net: 500_000, tax: 0, category: "miete" }])}::jsonb, false, false,
               'P1M', 1, '2026-01-01', '2026-12-01', 0, ${"b".repeat(64)}, 'vertrag.pdf', 'application/pdf', 1)`;
+    const [kunde] = await sql<{ id: string }[]>`insert into contacts (name) values ('Nordwerk Software GmbH') returning id`;
     const kaeufer = JSON.stringify({ name: "Nordwerk Software GmbH" });
-    await sql`insert into invoices (kind, status, number, locked_at, issue_date, due_date, net, tax, gross, buyer) values
-      ('rechnung', 'final', 'RE-0001', now(), '2026-10-18', '2026-11-01', 300000, 0, 300000, ${kaeufer}::jsonb),
-      ('rechnung', 'final', 'RE-0002', now(), '2026-11-15', '2026-12-01', 150000, 0, 150000, ${kaeufer}::jsonb),
-      ('rechnung', 'final', 'RE-0003', now(), '2026-11-15', '2027-02-10', 100000, 0, 100000, ${kaeufer}::jsonb)`;
+    await sql`insert into invoices (kind, status, number, locked_at, issue_date, due_date, net, tax, gross, buyer, contact_id) values
+      ('rechnung', 'final', 'RE-0001', now(), '2026-10-18', '2026-11-01', 300000, 0, 300000, ${kaeufer}::jsonb, ${kunde!.id}),
+      ('rechnung', 'final', 'RE-0002', now(), '2026-11-15', '2026-12-01', 150000, 0, 150000, ${kaeufer}::jsonb, ${kunde!.id}),
+      ('rechnung', 'final', 'RE-0003', now(), '2026-11-15', '2027-02-10', 100000, 0, 100000, ${kaeufer}::jsonb, ${kunde!.id})`;
+    return kunde!.id;
   }
 
   it.each([
@@ -127,12 +129,15 @@ describe.skipIf(!testDatabaseUrl)("MCP-Werkzeug liquiditaet (Postgres)", () => {
       ueberfaellig: true,
       faellig: "2026-11-01",
       privat: false,
+      // Jeder Posten verlinkt seine Quelle wie die Seite
+      link: expect.stringMatching(/\/rechnungen\/[0-9a-f-]{36}$/),
     });
     expect(ergebnis.posten[2]).toMatchObject({
       datum: "2026-12-01",
       betrag: 5000,
       richtung: "ausgang",
       quelle: { art: "Dauerbeleg" },
+      link: expect.stringMatching(/\/dauerbelege\/[0-9a-f-]{36}$/),
       sicherheit: "erwartet",
       ueberfaellig: false,
     });
@@ -153,12 +158,47 @@ describe.skipIf(!testDatabaseUrl)("MCP-Werkzeug liquiditaet (Postgres)", () => {
     expect(ohne.zusammenfassung).toMatchObject({ eingaenge: 1500, ende: 8500 });
     expect(ohne.link).toMatch(/\?horizont=4w&ueberfaellige=false$/);
 
+    // Skonto ab Werk aus; an steht es in Ergebnis und Link (ohne E-Rechnung mit Skonto ändert es hier nichts)
+    expect(kurz).toMatchObject({ skonto: false });
+    const skonto = await run({ horizont: "4w", skonto: true });
+    expect(skonto).toMatchObject({ skonto: true, total: 3 });
+    expect(skonto.link).toMatch(/\?horizont=4w&skonto=true$/);
+
     const monate = await run({ horizont: "12m" });
     expect(monate.zeitraeume[1]).toMatchObject({ von: "2026-12-01", bis: "2026-12-31" });
   });
 
-  it("vermerkt private Posten, etwa die Einkommensteuer im Einzelunternehmen, und nennt die Quelle lesbar", async () => {
-    const { postenAusgabe } = await import("./liquiditaet.ts");
+  it("rechnet ein Szenario daneben: Die übrigen Angaben bleiben, der Link öffnet dieselbe Ansicht", async () => {
+    const kunde = await bestand();
+    await stammdaten.setMindestbestand(ACTOR, 1_000_000);
+    const ohne = await run({ tage: 45 });
+    expect(ohne).not.toHaveProperty("szenario");
+    expect(ohne.link).not.toContain("tage");
+
+    // RE-0003 (1.000 €, 10.02.2027) rutscht mit 30 Tagen hinter das Ende am 18.02.2027
+    const { szenario, link, ...mit } = await run({ szenario: kunde });
+    const { link: _, ...basis } = await run();
+    expect(mit).toEqual(basis);
+    expect(link).toMatch(new RegExp(`\\?szenario=${kunde}&tage=30$`));
+    expect(szenario).toMatchObject({
+      kunde: "Nordwerk Software GmbH",
+      tage: 30,
+      ende: 1500,
+      eingaenge: 4500,
+      ausgaenge: 15000,
+      nachDemEnde: { anzahl: 1, betrag: 1000 },
+      unterMindestbestand: { datum: "2026-12-01", stand: 7000, fehlt: 3000 },
+    });
+    expect(szenario!.zeitraeume).toHaveLength(basis.zeitraeume.length);
+
+    expect((await run({ szenario: "alle", tage: 14 })).szenario).toMatchObject({ kunde: "Alle Kunden", tage: 14, nachDemEnde: { anzahl: 1, betrag: 1000 } });
+    await expect(async () => run({ szenario: "alle", tage: 366 })).rejects.toThrow();
+    await expect(async () => run({ szenario: "Nordwerk" })).rejects.toThrow();
+  });
+
+  it("vermerkt private Posten, etwa die Einkommensteuer im Einzelunternehmen, und nennt die Quelle lesbar mit Link", async () => {
+    const { postenAusgabe: ausgabe } = await import("./liquiditaet.ts");
+    const postenAusgabe = (p: Parameters<typeof ausgabe>[0]) => ausgabe(p, (pfad) => `https://haben.example${pfad}`);
     expect(
       postenAusgabe({
         datum: "2026-12-10",
@@ -178,6 +218,7 @@ describe.skipIf(!testDatabaseUrl)("MCP-Werkzeug liquiditaet (Postgres)", () => {
       sicherheit: "geschätzt",
       ueberfaellig: false,
       privat: true,
+      link: "https://haben.example/bank?umsatz=2026&konto=alle&filter=alle",
     });
     // Löhne aus früheren Zeiträumen haben keine Quelle: id null statt leerem Text
     expect(
@@ -190,6 +231,52 @@ describe.skipIf(!testDatabaseUrl)("MCP-Werkzeug liquiditaet (Postgres)", () => {
         sicherheit: "fest",
       }).quelle,
     ).toEqual({ art: "Lohn", id: null });
+    // Abschlag aus dem Zahlungsplan: Link auf das Angebot (#2538)
+    expect(
+      postenAusgabe({
+        datum: "2026-12-04",
+        betrag: 357_000,
+        richtung: "ein",
+        text: "1. Anzahlung 30 % · AN-2026-004 · Muster GmbH",
+        quelle: { art: "abschlag", id: "a1" },
+        sicherheit: "geschaetzt",
+      }),
+    ).toMatchObject({ quelle: { art: "Abschlag", id: "a1" }, link: "https://haben.example/angebote/a1" });
+    // Nachzahlung der Vorjahre: Umsatzsteuer in die Jahreserklärung, Körperschaftsteuer in den Abschluss
+    expect(
+      postenAusgabe({
+        datum: "2026-12-02",
+        betrag: 200_000,
+        richtung: "aus",
+        text: "Körperschaftsteuer und Soli 2025, Nachzahlung laut Steuerberechnung",
+        quelle: { art: "nachzahlung", id: "kst-2025" },
+        sicherheit: "erwartet",
+      }),
+    ).toMatchObject({ quelle: { art: "Nachzahlung", id: "kst-2025" }, link: "https://haben.example/abschluss/2025" });
+    // Zum Skonto-Termin: Betrag schon gekürzt, dazu Fälligkeit, Satz und Abzug in Euro
+    expect(
+      postenAusgabe({
+        datum: "2026-09-22",
+        betrag: 21_132,
+        richtung: "aus",
+        text: "RE-2026/0815 · Netzwerk Hosting GmbH",
+        quelle: { art: "beleg", id: "b1" },
+        sicherheit: "fest",
+        skonto: { faellig: "2026-09-29", prozent: 250, abzug: 431 },
+      }),
+    ).toMatchObject({ betrag: 211.32, skonto: { faelligkeit: "2026-09-29", prozent: 2.5, abzug: 4.31 }, link: "https://haben.example/belege/b1" });
+    // Zahlungsverhalten liefert den erwarteten Termin und die Fälligkeit getrennt (#2759)
+    expect(
+      postenAusgabe({
+        datum: "2026-03-11",
+        betrag: 119_000,
+        richtung: "ein",
+        text: "RE-0001 · Nordwerk Software GmbH",
+        quelle: { art: "rechnung", id: "r1" },
+        sicherheit: "erwartet",
+        zahlungsverhalten: { faellig: "2026-02-27", tage: 12 },
+      }),
+    ).toMatchObject({ datum: "2026-03-11", zahlungsverhalten: { faelligkeit: "2026-02-27", tageNachFaelligkeit: 12 } });
   });
 
   it("blättert die Posten mit limit und offset, ohne einen doppelt", async () => {
@@ -233,7 +320,7 @@ describe.skipIf(!testDatabaseUrl)("MCP-Werkzeug liquiditaet (Postgres)", () => {
         datum: "2027-01-01",
         stand: 6500,
         fehlt: 1500,
-        text: "Kontostand unterschreitet Mindestbestand am 01.01.2027. Erwartet 6.500,00 €, 1.500,00 € unter dem Mindestbestand von 8.000,00 €",
+        text: "Kontostand unterschreitet Mindestbestand am 01.01.2027. Erwartet 6.500,00 €, 1.500,00 € unter dem Mindestbestand von 8.000,00 €.",
       },
     });
     expect(await liquiditaet.mindestbestandWarnung(HEUTE)).toMatchObject({ datum: "2027-01-01", stand: 650_000 });
@@ -251,7 +338,12 @@ describe.skipIf(!testDatabaseUrl)("MCP-Werkzeug liquiditaet (Postgres)", () => {
       expect.stringContaining("kein Konto im Startwert"),
       (await import("../liquiditaet/vorauszahlungen.ts")).EST_VORAUSZAHLUNG_UNBEKANNT,
     ]);
-    expect(ergebnis.konten.map((k) => k.warnung)).toEqual(Array(3).fill(expect.stringContaining("Kein Kontostand bekannt")));
+    // Die Rücklage zählt nicht zum Startwert; ohne Stand fehlt sie in der Rücklage
+    expect(ergebnis.konten.map((k) => [k.name, k.warnung])).toEqual([
+      ["Giro", "Kein Kontostand bekannt; das Konto fehlt im Startwert."],
+      ["Rücklage", "Kein Kontostand bekannt; das Konto fehlt in der Rücklage."],
+      ["Steuerkonto", "Kein Kontostand bekannt; das Konto fehlt im Startwert."],
+    ]);
     expect(ergebnis.konten.map((k) => [k.stand, k.datum])).toEqual(Array(3).fill([null, null]));
   });
 
@@ -315,8 +407,8 @@ describe.skipIf(!testDatabaseUrl)("MCP-Werkzeug liquiditaet (Postgres)", () => {
         steuerId: "47291830467",
         steuerklasse: 1,
         konfession: null,
-        art: "beschaeftigt",
-        monatsgehalt: 4000_00,
+        art: "minijob",
+        monatsgehalt: 520_00,
         krankenversicherung: "gesetzlich",
         zusatzbeitrag: 310,
         krankenkasse: "Techniker Krankenkasse",
@@ -324,8 +416,8 @@ describe.skipIf(!testDatabaseUrl)("MCP-Werkzeug liquiditaet (Postgres)", () => {
         kinderlosenzuschlag: false,
         u1Satz: 160,
         u2Satz: 44,
-        personengruppe: "101",
-        beitragsgruppen: "1111",
+        personengruppe: "109",
+        beitragsgruppen: "6100",
         taetigkeitsschluessel: "431143111",
         svNummer: "12120480m123",
         statusfeststellung: "",
@@ -337,7 +429,7 @@ describe.skipIf(!testDatabaseUrl)("MCP-Werkzeug liquiditaet (Postgres)", () => {
       await stammdaten.setLiquiditaetLohn(ACTOR, true);
       await lohn.abrechnen(ACTOR, { year: 2026, month: 11, zahltag: "2026-11-30" });
       for (const p of await sql<{ id: string }[]>`select id from payslips where locked_at is null`) {
-        await lohn.festschreiben(ACTOR, { id: p.id, gegengeprueft: true }, HEUTE);
+        await lohn.festschreiben(ACTOR, { id: p.id }, HEUTE);
       }
       const [summe] = await sql<{ s: number }[]>`select sum(auszahlung)::int as s from payslips where month = 11`;
 

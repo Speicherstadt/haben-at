@@ -1,25 +1,28 @@
-import { discountInput, type InvoicePaymentMethod, type OutgoingTaxDetails, type PriceMode, type TaxTreatment } from "@haben/core";
+import { type Cents, discountInput, type InvoicePaymentMethod, type OutgoingTaxDetails, type PriceMode, type TaxTreatment } from "@haben/core";
 import { useRouter } from "@tanstack/react-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAction } from "../lib/use-action.ts";
 import { useFokusNachSperre } from "../lib/use-fokus-nach-sperre.ts";
 import type { UmsatzgrenzeBestaetigung } from "../lib/kleinunternehmer.ts";
-import { type LineState, linesInLanguage, toLineState } from "../lib/editor-lines.ts";
+import { type LineState, linesInLanguage, toLineState, updateEditorLine } from "../lib/editor-lines.ts";
 import { useArbeitskostenSchalter } from "./ArbeitskostenField.tsx";
 import type { ArticlePrefill } from "./ArticleForm.tsx";
 import { deliveryValues } from "./DeliveryAddressFields.tsx";
 import { orderReferenceValues } from "./OrderReferenceFields.tsx";
 import { toPlanRows } from "./PaymentPlanFields.tsx";
 import { toSkontoRows } from "./SkontoFields.tsx";
-import type { InvoiceEditorProps } from "./invoice-editor-types.ts";
+import type { ContactOption, InvoiceEditorProps } from "./invoice-editor-types.ts";
 import { useEditorAbschnitte } from "./use-invoice-editor-abschnitte.ts";
 
 // Eingabestand des Editors: Props mit Vorgaben, Felder, Dialoge und die Markierung „geändert“
 
 export function useInvoiceEditorState(props: InvoiceEditorProps) {
-  const { id: initialId, kind, initial, action: sharedAction } = props;
+  const { entwurf, kind, initial, kontext, action: sharedAction } = props;
+  const initialId = entwurf?.id ?? null;
   const [neuerEntwurf, setNeuerEntwurf] = useState<string | null>(null);
   const id = initialId ?? neuerEntwurf;
+  const { shownVersion, dirty, geaendert, setDirty } = useSpeicherstand(entwurf, id === null);
+  const anhangLaeuft = useRef<Promise<boolean> | null>(null);
   const router = useRouter();
   /**
    * Neu laden und warten, bis der neue Stand angezeigt wird. Ohne `sync` endet invalidate schon mit den alten Daten und
@@ -28,20 +31,11 @@ export function useInvoiceEditorState(props: InvoiceEditorProps) {
    */
   const reload = () => router.invalidate({ sync: true });
   const quote = kind === "angebot";
-  /** Rechnung oder Angebot, an dem Kunde und Steuer noch frei wählbar sind */
-  const editable = kind === "rechnung" || quote;
 
-  const kopf = useKopfFelder(initial, props.contacts);
-  const steuer = useSteuerFelder(initial);
+  const kopf = useKopfFelder(initial, kontext.contacts, initialId !== null);
+  const steuer = useSteuerFelder(initial, initialId !== null);
   const zahlung = useZahlungFelder(initial);
   const { setLines } = zahlung;
-  const [dirty, setDirtyState] = useState(id === null);
-  /** Seit dem Öffnen geändert (#2550): `dirty` ist bei einem neuen Entwurf schon beim Öffnen wahr, damit „Speichern“ aktiv ist */
-  const [geaendert, setGeaendert] = useState(false);
-  const setDirty = useCallback((value: boolean) => {
-    setDirtyState(value);
-    setGeaendert(value);
-  }, []);
   const [attempted, setAttempted] = useState(false);
   const ownAction = useAction();
   const { busy, notice, setNotice, run: runAction } = sharedAction ?? ownAction;
@@ -50,7 +44,7 @@ export function useInvoiceEditorState(props: InvoiceEditorProps) {
   // Die Felder sind gesperrt, solange `busy` gilt (InvoiceEditor); nach einem Fehler steht der Fokus wieder im Feld
   useFokusNachSperre(busy);
   const [confirming, setConfirming] = useState(false);
-  const [umsatzwarnung, setUmsatzwarnung] = useState<({ id: string } & UmsatzgrenzeBestaetigung) | null>(null);
+  const rueckfragen = useFestschreibRueckfragen();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   function touch<T>(setter: (value: T) => void) {
@@ -61,13 +55,13 @@ export function useInvoiceEditorState(props: InvoiceEditorProps) {
   }
 
   function updateLine(key: number, patch: Partial<LineState>) {
-    setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+    setLines((prev) => prev.map((line) => (line.key === key ? updateEditorLine(line, patch) : line)));
     setDirty(true);
   }
 
   /** Sprache wechseln, über das Feld oder mit dem Kunden; Positionen aus dem Katalog wechseln mit (#2150) */
   function setLanguage(next: "de" | "en") {
-    setLines((prev) => linesInLanguage(prev, props.articles ?? [], steuer.language, next));
+    setLines((prev) => linesInLanguage(prev, kontext.articles, steuer.language, next));
     steuer.setLanguage(next);
   }
 
@@ -93,9 +87,11 @@ export function useInvoiceEditorState(props: InvoiceEditorProps) {
     ...zahlung,
     id,
     initialId,
+    shownVersion,
+    anhangLaeuft,
     reload,
     quote,
-    editable,
+    editable: kind === "rechnung" || quote,
     dirty,
     geaendert,
     setDirty,
@@ -106,13 +102,13 @@ export function useInvoiceEditorState(props: InvoiceEditorProps) {
     setNotice,
     confirming,
     setConfirming,
-    umsatzwarnung,
-    setUmsatzwarnung,
+    ...rueckfragen,
     confirmingDelete,
     setConfirmingDelete,
     setNeuerEntwurf,
     touch,
     updateLine,
+    setKostenvorgabe: touch(zahlung.setKostenvorgabe),
     arbeitskostenAusweisen,
     setArbeitskostenAusweisen,
     groupedNumbering,
@@ -121,87 +117,88 @@ export function useInvoiceEditorState(props: InvoiceEditorProps) {
   };
 }
 
+/** Welchen Stand des Entwurfs das Formular zeigt, ob „Speichern“ aktiv ist und ob jemand etwas geändert hat */
+function useSpeicherstand(entwurf: InvoiceEditorProps["entwurf"], neu: boolean) {
+  /** Stand des Entwurfs, den das Formular zeigt: beim Öffnen geladen, danach von jedem Speichern hier (draft-version.ts) */
+  const shownVersion = useRef(entwurf?.version ?? null);
+  /** Stand, dessen gespeicherte Abzüge nicht mehr stimmen (#3861) */
+  const veraltet = entwurf?.abzugVeraltet ? entwurf.version : null;
+  const [dirty, setDirtyState] = useState(neu || veraltet !== null);
+  /**
+   * Seit dem Öffnen geändert (#2550): `dirty` ist bei einem neuen Entwurf schon beim Öffnen wahr, damit „Speichern“ aktiv
+   * ist, ebenso wenn die gespeicherten Abzüge nicht mehr stimmen
+   */
+  const [geaendert, setGeaendert] = useState(false);
+  const setDirty = useCallback((value: boolean) => {
+    setDirtyState(value);
+    setGeaendert(value);
+  }, []);
+  // Beim Öffnen zeigt der Router erst den zwischengespeicherten Stand und lädt nach. Eine Korrektur am Abschlag ändert den
+  // Entwurf selbst nicht, der Editor bleibt also stehen: Er zeigt dann den verbliebenen Betrag und führt dessen Stand
+  useEffect(() => {
+    if (veraltet === null) return;
+    shownVersion.current = veraltet;
+    setDirtyState(true);
+  }, [veraltet]);
+  return { shownVersion, dirty, geaendert, setDirty };
+}
+
 export type InvoiceEditorState = ReturnType<typeof useInvoiceEditorState>;
 
-/** Props des Editors mit ihren Vorgaben, ohne id und action */
-function editorProps({
-  kind,
-  initial,
-  contacts,
-  seller,
-  sellerIssues,
-  letterIssues = [],
-  issues,
-  numberCounters,
-  numberFormat,
-  numberRunning = false,
-  numberPerCustomer = false,
-  lastFinalized = {},
-  corrects,
-  bundesland,
-  kleinunternehmer,
-  kleinunternehmerStand,
-  replaces = null,
-  articles = [],
-  textBlocks = [],
-  units = [],
-  abschlaege = [],
-  quotes = [],
-  tageskurs = false,
-  rateInfo = null,
-  companySkonto = [],
-  attachments,
-  planTemplates = [],
-  mandates = [],
-  contactPersons = [],
-  bankverbindungen = [],
-  standardIban = "",
-  keptDeductions = [],
-  correctionBasis = null,
-}: InvoiceEditorProps) {
+/** Die Vorgaben für Zahlungsplan und Skonto unterscheiden sich bei Angebot und Rechnung. */
+function editorProps({ kind, initial, kontext, entwurf, rateInfo = null, attachments, keptDeductions = [] }: InvoiceEditorProps) {
+  const {
+    company,
+    lastFinalized = {},
+    abschlaege = [],
+    quotes = [],
+    tageskurs,
+    companySkonto,
+    planTemplates,
+    kostenstellen = [],
+    markenprofile = [],
+    ...gemeinsam
+  } = kontext;
   return {
+    ...gemeinsam,
+    kostenstellen,
+    markenprofile,
     kind,
     initial,
-    contacts,
-    seller,
-    sellerIssues,
-    letterIssues,
-    issues,
-    numberCounters,
-    numberFormat,
-    numberRunning,
-    numberPerCustomer,
+    seller: company,
     lastFinalized,
-    corrects,
-    bundesland,
-    kleinunternehmer,
-    kleinunternehmerStand,
-    replaces,
-    articles,
-    textBlocks,
-    units,
     abschlaege,
     quotes,
-    tageskurs,
+    planTemplates: kind === "angebot" ? planTemplates : [],
+    companySkonto: kind === "angebot" ? [] : companySkonto,
+    tageskurs: kind !== "angebot" && !!entwurf && tageskurs,
+    issues: entwurf?.issues ?? [],
+    corrects: entwurf?.corrects ?? null,
+    replaces: entwurf?.replaces ?? null,
+    correctionBasis: entwurf?.correctionBasis ?? null,
+    confirmationFrame: entwurf?.confirmationFrame ?? [],
     rateInfo,
-    companySkonto,
     attachments,
-    planTemplates,
-    mandates,
-    contactPersons,
-    bankverbindungen,
-    standardIban,
     keptDeductions,
-    correctionBasis,
   };
 }
 
-/** Kunde, Daten, Format, Texte und Bezüge; dazu die Dialoge „Neuer Kunde“ und „Neuer Artikel“ */
-function useKopfFelder(initial: InvoiceEditorProps["initial"], contacts: InvoiceEditorProps["contacts"]) {
+/** Offene Rückfragen vor dem Festschreiben, jeweils mit dem Stand, den die Bestätigung festschreibt; null = keine */
+function useFestschreibRueckfragen() {
+  const [umsatzwarnung, setUmsatzwarnung] = useState<({ id: string; version: string } & UmsatzgrenzeBestaetigung) | null>(null);
+  const [nullsatzfrage, setNullsatzfrage] = useState<{ id: string; version: string; netto: Cents } | null>(null);
+  return { umsatzwarnung, setUmsatzwarnung, nullsatzfrage, setNullsatzfrage };
+}
+
+/** Kunde, Daten, Format, Texte und Bezüge (gespeichert: ein schon gespeicherter Entwurf, dessen Zahlungsziel beim Kundenwechsel bleibt, #2585); dazu die Dialoge „Neuer Kunde“ und „Neuer Artikel“ */
+function useKopfFelder(initial: InvoiceEditorProps["initial"], contacts: ContactOption[], gespeichert: boolean) {
   const [contactId, setContactId] = useState(initial.contactId ?? "");
   const [contactPersonId, setContactPersonId] = useState(initial.contactPersonId ?? "");
   /** Zahlungskonto (#1887); leer = Standard aus den Firmendaten */
   const [bankverbindungId, setBankverbindungId] = useState(initial.bankverbindungId ?? "");
+  /** Markenprofil (#245); leer = Standardprofil */
+  const [letterheadProfileId, setLetterheadProfileId] = useState(initial.letterheadProfileId ?? "");
+  const [factoring, setFactoring] = useState(initial.factoring ?? null);
   /** Offener Dialog „Neuer Kunde“ mit dem vorgetragenen Namen; null = geschlossen */
   const [newContactName, setNewContactName] = useState<string | null>(null);
   /** Offener Dialog „Neuer Artikel“ und die Position, die ihn danach übernimmt */
@@ -211,6 +208,8 @@ function useKopfFelder(initial: InvoiceEditorProps["initial"], contacts: Invoice
   const [serviceFrom, setServiceFrom] = useState(initial.serviceFrom ?? "");
   const [serviceTo, setServiceTo] = useState(initial.serviceTo ?? "");
   const [paymentTermDays, setPaymentTermDays] = useState(String(initial.paymentTermDays));
+  /** Zahlungsziel selbst eingetragen oder schon gespeichert (#2585): Dann bleibt es beim Kundenwechsel; sonst folgt es dem Kunden */
+  const [zielFest, setZielFest] = useState(gespeichert);
   const [validUntil, setValidUntil] = useState(initial.validUntil ?? "");
   const [format, setFormat] = useState(initial.format);
   const [intro, setIntro] = useState(initial.intro ?? "");
@@ -227,6 +226,10 @@ function useKopfFelder(initial: InvoiceEditorProps["initial"], contacts: Invoice
     setContactPersonId,
     bankverbindungId,
     setBankverbindungId,
+    letterheadProfileId,
+    setLetterheadProfileId,
+    factoring,
+    setFactoring,
     newContactName,
     setNewContactName,
     newArticle,
@@ -241,6 +244,8 @@ function useKopfFelder(initial: InvoiceEditorProps["initial"], contacts: Invoice
     setServiceTo,
     paymentTermDays,
     setPaymentTermDays,
+    zielFest,
+    setZielFest,
     validUntil,
     setValidUntil,
     format,
@@ -261,8 +266,14 @@ function useKopfFelder(initial: InvoiceEditorProps["initial"], contacts: Invoice
 }
 
 /** Steuer, Preise, Sprache, Währung, Abschläge und Angebot */
-function useSteuerFelder(initial: InvoiceEditorProps["initial"]) {
+/** gespeichert: ein schon gespeicherter Entwurf, dessen Umsatzsteuer beim Kundenwechsel bleibt (#2512) */
+function useSteuerFelder(initial: InvoiceEditorProps["initial"], gespeichert: boolean) {
   const [taxTreatment, setTaxTreatment] = useState<TaxTreatment>(initial.taxTreatment ?? "regulaer");
+  /**
+   * Umsatzsteuer selbst gewählt oder vom Entwurf vorgegeben (#2512): Dann bleibt sie beim Kundenwechsel; sonst folgt sie der
+   * Vorgabe des Kunden. Eine Schlussrechnung übernimmt sie von ihrer Abschlagsrechnung.
+   */
+  const [steuerFest, setSteuerFest] = useState(gespeichert || initial.variant === "schluss");
   const [priceMode, setPriceMode] = useState<PriceMode>(initial.priceMode ?? "netto");
   const [exemptionReason, setExemptionReason] = useState(initial.exemptionReason ?? "");
   const [taxDetails, setTaxDetails] = useState<OutgoingTaxDetails | null>(initial.taxDetails ?? null);
@@ -277,6 +288,8 @@ function useSteuerFelder(initial: InvoiceEditorProps["initial"]) {
   return {
     taxTreatment,
     setTaxTreatment,
+    steuerFest,
+    setSteuerFest,
     priceMode,
     setPriceMode,
     exemptionReason,
@@ -305,6 +318,10 @@ function useSteuerFelder(initial: InvoiceEditorProps["initial"]) {
 /** Positionen, Skonto, Zahlungsweg, Rabatt und Zahlungsplan */
 function useZahlungFelder(initial: InvoiceEditorProps["initial"]) {
   const [lines, setLines] = useState<LineState[]>(() => initial.lines.map(toLineState));
+  const [kostenvorgabe, setKostenvorgabe] = useState({
+    defaultKost1Id: initial.defaultKost1Id ?? null,
+    defaultKost2Id: initial.defaultKost2Id ?? null,
+  });
   const [skontoRows, setSkontoRows] = useState(() => toSkontoRows(initial.skonto ?? []));
   const [paymentMethod, setPaymentMethod] = useState<InvoicePaymentMethod>(initial.paymentMethod ?? "ueberweisung");
   const [paidVia, setPaidVia] = useState(initial.paidVia ?? "");
@@ -316,6 +333,8 @@ function useZahlungFelder(initial: InvoiceEditorProps["initial"]) {
   return {
     lines,
     setLines,
+    kostenvorgabe,
+    setKostenvorgabe,
     skontoRows,
     setSkontoRows,
     paymentMethod,

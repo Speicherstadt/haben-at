@@ -2,6 +2,7 @@ import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
+  afaBuchenStand,
   assetInputSchema,
   assetUpdateSchema,
   bookDepreciation,
@@ -10,7 +11,10 @@ import {
   deleteAsset,
   getAsset,
   listAssets,
+  listLeasedVehicles,
   iabBestand,
+  iabBetriebAendern,
+  iabBetriebe,
   iabErfassen,
   iabErfassungSchema,
   iabRestZuruecknehmen,
@@ -20,6 +24,8 @@ import {
   iabZuordnungZuruecknehmen,
   updateAsset,
 } from "../modules/buchhaltung/index.ts";
+import { sammelpostenMischungImJahr } from "../modules/jahreserklaerung/index.ts";
+import { loadCompany } from "../modules/stammdaten/index.ts";
 import { authMiddleware } from "../middleware.ts";
 import { today } from "../today.ts";
 import { detailId, yearSchema } from "./schemas.ts";
@@ -28,9 +34,11 @@ export const getAssets = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(yearSchema)
   .handler(async ({ data: year }) => {
-    const assets = await listAssets(year);
-    const pending = assets.filter((a) => a.pending).length;
-    return { year, assets, pending, canBook: canBookYear(year, today()) };
+    const [assets, vehicles, sammelpostenMischung] = await Promise.all([listAssets(year), listLeasedVehicles(year), sammelpostenMischungImJahr(year)]);
+    // Zahl und Summe für die Rückfrage, dieselben wie am Fehler der Anlage EÜR (#2884); Fahrzeuge (#3085) im selben Lauf
+    const afa = await afaBuchenStand(year, today(), undefined, { anlagen: assets, fahrzeuge: vehicles });
+    const { wirtschaftsjahrBeginn } = await loadCompany();
+    return { year, assets, vehicles, sammelpostenMischung, canBook: canBookYear(year, today(), wirtschaftsjahrBeginn), afa };
   });
 
 export const getAssetDetail = createServerFn({ method: "GET" })
@@ -74,8 +82,8 @@ export const bookDepreciationFn = createServerFn({ method: "POST" })
 export const getIabFn = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async () => {
-    const [bestand, zuordnungen] = await Promise.all([iabBestand(), iabZuordnungen()]);
-    return { bestand, zuordnungen };
+    const [bestand, zuordnungen, betriebe] = await Promise.all([iabBestand(), iabZuordnungen(), iabBetriebe()]);
+    return { bestand, zuordnungen, betriebe };
   });
 
 export const saveIabFn = createServerFn({ method: "POST" })
@@ -87,6 +95,11 @@ export const assignIabFn = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ assetId: z.uuid(), zuordnung: iabZuordnungSchema }))
   .handler(async ({ data, context }) => iabZuordnen(context.user.id, data.assetId, data.zuordnung));
+
+export const changeIabBetriebFn = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ iabId: z.uuid(), betriebId: z.uuid() }))
+  .handler(async ({ data, context }) => iabBetriebAendern(context.user.id, data.iabId, data.betriebId));
 
 export const undoIabFn = createServerFn({ method: "POST" })
   .middleware([authMiddleware])

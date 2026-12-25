@@ -6,7 +6,9 @@ import type { ArchiveSearch } from "../../routes/_app/archiv/index.tsx";
 import type { getLegacyVatReports } from "../../server/functions/sevdesk-voranmeldungen.ts";
 import { FormDialog } from "../FormDialog.tsx";
 import { ScrollBox } from "../ScrollTable.tsx";
+import { IM_KALENDERJAHR } from "../../lib/jahre.ts";
 import { YearSwitch } from "./YearSwitch.tsx";
+import { NewTabLink } from "../NewTabLink.tsx";
 
 type Row = Awaited<ReturnType<typeof getLegacyVatReports>>["rows"][number];
 
@@ -18,7 +20,8 @@ export function LegacyVatReports({ rows, year, years, search }: { rows: Row[]; y
         In sevDesk übermittelte Umsatzsteuer-Voranmeldungen mit Kennzahlen und Übermittlungsprotokoll, unverändert archiviert. Haben rechnet sie nicht neu und
         sendet sie nicht; deine Voranmeldungen in Haben bleiben davon unberührt.
       </p>
-      <YearSwitch year={year} years={years} search={search} />
+      {/* Kalenderjahr: Voranmeldungen gelten im Kalenderjahr (§ 18 UStG) */}
+      <YearSwitch year={year} years={years} search={search} wj={IM_KALENDERJAHR} />
       {rows.length === 0 ? (
         <p className="muted">Keine Voranmeldungen für dieses Jahr.</p>
       ) : (
@@ -59,9 +62,9 @@ export function LegacyVatReports({ rows, year, years, search }: { rows: Row[]; y
                     {row.files.length === 0
                       ? "Fehlt"
                       : row.files.map((f) => (
-                          <a key={f.id} href={`/api/archiv/voranmeldungsdatei/${f.id}`} target="_blank" rel="noreferrer">
+                          <NewTabLink key={f.id} href={`/api/archiv/voranmeldungsdatei/${f.id}`}>
                             PDF
-                          </a>
+                          </NewTabLink>
                         ))}
                   </td>
                 </tr>

@@ -43,6 +43,26 @@ describe("Differenz zweier Anzahlungspläne", () => {
     ]);
   });
 
+  it("erhält getrennte Erlösanteile je Kostenstelle bei einer datierten Differenz (#2521)", () => {
+    const date = "2026-12-01";
+    const alt = [{ date, lines: [side("1400", 10_000, true, null), { ...side("8400", 10_000, false, null), kost1: "A" }] }];
+    const neu = [
+      {
+        date,
+        lines: [side("1400", 10_000, true, null), { ...side("8400", 6_000, false, null), kost1: "A" }, { ...side("8400", 4_000, false, null), kost2: "NORD" }],
+      },
+    ];
+    expect(advanceBalanceDifference(alt, neu)).toEqual([
+      {
+        date,
+        lines: [
+          { ...side("8400", 4_000, false, null), kost2: "NORD" },
+          { ...side("8400", 4_000, true, null), kost1: "A" },
+        ],
+      },
+    ]);
+  });
+
   it("fasst je Datum und Konto zusammen und lässt vollständig aufgehobene Zeilen weg", () => {
     const after: AdvanceBalanceChange[] = [
       { date: "2026-12-01", lines: [...lines, side("1710", 500, false, null), side("1400", 595, true, null)] },
@@ -65,7 +85,7 @@ describe("Anzahlungsanforderung ohne Zahlung", () => {
 describe.each([
   ["SKR03", 1900, 1_900, "regulaer", "8400"],
   ["SKR04", 700, 700, "regulaer", "4300"],
-  ["SKR03", 0, 0, "regulaer", "8200"],
+  ["SKR03", 0, 0, "regulaer", "8290"],
   ["SKR04", 0, 0, "kleinunternehmer", "4184"],
 ] as const)("Anzahlungsanteil %s, Satz %i, Steuer %i, %s", (frame, rate, tax, treatment, revenue) => {
   const shares: TaxShare[] = [{ rate, base: 10_000, tax }];
@@ -149,7 +169,7 @@ describe("Datierte Zielstandsdifferenzen", () => {
       "1400": 19_250,
       "8400": -10_000,
       "8300": -5_000,
-      "8200": -2_000,
+      "8290": -2_000,
       "1766": -1_900,
       "1761": -350,
     });
@@ -193,6 +213,28 @@ describe("Echte Korrektur und tatsächliche Erstattung", () => {
     ];
     expect(ledger(total, events, "SKR04")).toEqual({ "1800": 11_900, "1200": -11_900 });
     expect(ledger(total, [...events, { date: "2027-02-02", paid: negative(total) }], "SKR04")).toEqual({});
+  });
+
+  it("bucht einen Steuersatz, den erst die Korrektur nach der Leistung einführt, ab ihrem Tag auf der Kostenstelle (#3861)", () => {
+    // 100,00 € zu 19 % angefordert und bezahlt; die Schlussrechnung zieht sie nach der Korrektur zu 7 % ab
+    const events: AdvanceBalanceEvent[] = [
+      { date: "2026-12-01", paid: total },
+      {
+        date: "2027-01-05",
+        performance: 1,
+        erloesPositionen: [
+          { taxRate: 700, net: 10_000, kost1: "A" },
+          { taxRate: 700, net: -10_000 },
+          { taxRate: 1900, net: 10_000 },
+        ],
+      },
+      { date: "2027-01-07", correction: [...negative(total), { rate: 700, base: 10_000, tax: 700 }] },
+    ];
+    const [, leistung, korrektur] = advanceBalancePlan(total, events, "SKR03");
+    expect(balances(leistung!.lines)).toEqual({ "1710": 10_000, "8400": -10_000 });
+    expect(korrektur!.date).toBe("2027-01-07");
+    expect(balances(korrektur!.lines)).toEqual({ "1400": -1_200, "8400": 10_000, "8300": -10_000, "1766": 1_900, "1761": -700 });
+    expect(korrektur!.lines.filter((line) => line.account === "8300")).toEqual([expect.objectContaining({ credit: 10_000, kost1: "A" })]);
   });
 
   it("bildet eine echte Zahlungsgegenzeile vor Leistung spiegelbildlich ab", () => {

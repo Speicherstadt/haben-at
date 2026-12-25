@@ -21,10 +21,6 @@ function wiederOeffnen(positionen: PositionState[], basis: Basis = "brutto") {
   const amounts = saetzeDerPositionen(positionen, {}, basis)!.map((s) => ({ ...s, originalNet: null, originalTax: null, vorsteuerAnteil: null }));
   const eingabe = {
     currency: "EUR",
-    category: null,
-    ownAccountId: null,
-    privateShare: 0,
-    splits: [],
     amounts,
     positions: positionInputSchema.array().parse(positionenFuerSpeichern(positionen, basis)),
   };
@@ -72,12 +68,12 @@ describe("Steuer je Position beim Speichern und Öffnen", () => {
   });
 });
 
-it("lässt bei gemischten Vorzeichen mit Entnahme die Steuer bis zur Korrektur unverteilt", () => {
+it("behält bei gemischten Vorzeichen mit Entnahme die eingegebenen Beträge (#3608)", () => {
   const positionen = [
     ["buero", "11,90"],
     ["software", "-11,90"],
     ["privatentnahme", "1,19"],
   ] as const;
   const zeilen = positionen.map(([category, betrag]) => aenderePosition(neuePosition([], 1900), { category, betrag }, "brutto"));
-  expect(wiederOeffnen(zeilen)).toEqual(["10,00", "-10,00", "1,00"]);
+  expect(wiederOeffnen(zeilen)).toEqual(["11,90", "-11,90", "1,19"]);
 });

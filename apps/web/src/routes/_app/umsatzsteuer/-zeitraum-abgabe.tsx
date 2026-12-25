@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState, type FormEvent } from "react";
 import { EinklappAbschnitt, type Aufklappen } from "../../../components/firma/EinklappAbschnitt.tsx";
 import { ElsterSubmit } from "../../../components/ElsterSubmit.tsx";
+import { ERST_KLAEREN, UebermittlungKlaeren } from "../../../components/UebermittlungKlaeren.tsx";
 import { MeinElsterWerte } from "../../../components/MeinElsterWerte.tsx";
 import { AbgabeVermerken } from "../../../components/umsatzsteuer/AbgabeVermerken.tsx";
 import { UstvaZahlung } from "../../../components/umsatzsteuer/UstvaZahlung.tsx";
@@ -163,27 +164,34 @@ export function AbgabeSpalte({
   const current = data.current;
   // Ohne eigene Hersteller-ID ist Mein ELSTER der Weg, der geht: Werte und Vermerk stehen zuerst, Senden über ERiC darunter (#2114)
   const ohneSenden = !data.herstellerIdConfigured;
+  // Bis zur Klärung führt kein Weg zu einer zweiten Abgabe, auch nicht Mein ELSTER oder der Vermerk (#2941)
+  const { unklar } = data;
   const senden = !locked && (
     <ElsterSubmit
       setup={data}
       title="An ELSTER übermitteln"
       ready={anmeldbar(data) && data.companyIssues.length === 0}
       busy={busy}
-      confirmTitle="Voranmeldung verbindlich senden?"
-      confirmFacts={[
-        { label: "Steuerart", value: "Umsatzsteuer-Voranmeldung" },
-        { label: "Zeitraum", value: periodLabel(data.period) },
-        zahllastFakt(shown.kz83),
-      ]}
-      confirmText="Die Voranmeldung geht an das Finanzamt und wird danach festgeschrieben."
+      lockedHint={unklar ? ERST_KLAEREN : undefined}
+      bestaetigung={{
+        titel: "Voranmeldung verbindlich senden?",
+        text: "Die Voranmeldung geht an das Finanzamt und wird danach festgeschrieben.",
+        fakten: [{ label: "Steuerart", value: "Umsatzsteuer-Voranmeldung" }, { label: "Zeitraum", value: periodLabel(data.period) }, zahllastFakt(shown.kz83)],
+      }}
       footer="ERiC prüft die Daten vor dem Versand. Das Übertragungsprotokoll wird als PDF abgelegt. Die PIN wird nicht gespeichert."
       pruefen={check}
       onSubmit={onSubmit}
       aufgeklappt={ericSenden}
     />
   );
-  const anders = !locked && current && (
-    <EinklappAbschnitt id="ust-vermerk" titel="Schon anders abgegeben?" kurz="Abgabe in Mein ELSTER vermerken" offen={vermerk.offen} onOffen={vermerk.onOffen}>
+  const anders = !locked && !unklar && current && (
+    <EinklappAbschnitt
+      id="ust-vermerk"
+      titel="Schon anders abgegeben?"
+      kurz="Abgabe außerhalb von Haben vermerken"
+      offen={vermerk.offen}
+      onOffen={vermerk.onOffen}
+    >
       <AbgabeVermerken
         returnId={current.id}
         kz83={shown.kz83}
@@ -191,19 +199,18 @@ export function AbgabeSpalte({
         source={current.source}
         paidInPreviousBooks={data.filings.some((f) => f.vatReturnId === current.correctsId && f.paidInPreviousBooks)}
         blocked={dirty || stale}
-        today={data.today}
         onFiled={(altBezahlt) =>
           setNotice({
             tone: "ok",
             text: altBezahlt
-              ? "Abgabe vermerkt und Voranmeldung festgeschrieben. Bezahlt in der alten Buchhaltung, daher kein offener Posten."
+              ? "Abgabe vermerkt und Voranmeldung festgeschrieben. Schon außerhalb von Haben bezahlt, daher kein offener Posten."
               : "Abgabe vermerkt und Voranmeldung festgeschrieben. Die Zahllast steht jetzt im Bankabgleich.",
           })
         }
       />
     </EinklappAbschnitt>
   );
-  const meinElster = ohneSenden && !locked && current && (
+  const meinElster = ohneSenden && !locked && !unklar && current && (
     <MeinElsterWerte
       load={() => loadWerte({ data: { id: current.id } })}
       label={`Umsatzsteuer-Voranmeldung ${periodLabel(data.period)}`}
@@ -219,6 +226,7 @@ export function AbgabeSpalte({
   const zahlung = <UstvaZahlung posten={data.posten} />;
   return (
     <div className="stack">
+      <UebermittlungKlaeren unklar={unklar} melden={setNotice} />
       {ohneSenden ? (
         <>
           {meinElster}

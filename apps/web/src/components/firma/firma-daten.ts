@@ -1,4 +1,5 @@
 import { type Bundesland, isKapitalgesellschaft, parseBaseRate, parseEuro, type Rechtsform } from "@haben/core";
+import { land } from "../../lib/land.ts";
 import type { saveCompany } from "../../server/functions/company.ts";
 import type { loadCompany } from "../../server/modules/stammdaten/index.ts";
 import { type PrivatanteilTexte, privatanteilWerte } from "../PrivatanteilVorgaben.tsx";
@@ -31,6 +32,7 @@ export function firmaDaten({
   const register = gesellschaft || rechtsform === "ek";
   return {
     name: text("name"),
+    namenszusatz: text("namenszusatz"),
     rechtsform,
     // Ohne Kapitalgesellschaft stehen die Felder nicht im Formular; gespeicherte Angaben bleiben
     sitz: register ? text("sitz") : company.sitz,
@@ -47,7 +49,8 @@ export function firmaDaten({
     postanschriftOrt: text("postanschriftOrt"),
     email: text("email"),
     steuernummer: text("steuernummer"),
-    ustId: text("ustId").toUpperCase().replace(/\s/g, ""),
+    // Auch beim Abschicken mit Enter formatieren, bevor das Feld verlassen wurde.
+    ustId: land.eigeneUstId.formatieren(text("ustId")),
     weeeNummer: text("weeeNummer"),
     finanzamt: text("finanzamt"),
     bundesland: (text("bundesland") || null) as Bundesland | null,
@@ -69,6 +72,10 @@ export function firmaDaten({
     // Nur, wo das Feld steht (useRegelbesteuerung); fehlt es, bleibt der gespeicherte Tag
     regelbesteuerungAb: form.has("regelbesteuerungAb") ? text("regelbesteuerungAb") || null : undefined,
     foundedOn: text("foundedOn") || null,
+    // Nur GmbH und UG wählen ihn; jede andere Rechtsform rechnet im Kalenderjahr
+    wirtschaftsjahrBeginn: gesellschaft ? Number(text("wirtschaftsjahrBeginn") || company.wirtschaftsjahrBeginn) : 1,
+    ersteVoranmeldung: text("ersteVoranmeldung") || null,
+    ersteJahreserklaerung: Number(text("ersteJahreserklaerung")) || null,
     ohneVorsteuerabzug: form.get("ohneVorsteuerabzug") === "on",
     einkunftsart: text("einkunftsart") === "gewerbe" ? "gewerbe" : text("einkunftsart") === "selbstaendig" ? "selbstaendig" : null,
     taetigkeit: text("taetigkeit"),

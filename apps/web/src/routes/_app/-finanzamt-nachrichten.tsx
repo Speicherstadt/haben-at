@@ -1,9 +1,10 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Fragment, useState, type ReactNode } from "react";
-import { ElsterSubmit } from "../../components/ElsterSubmit.tsx";
-import { elsterNotice, finanzamtFakten, type ElsterKind } from "../../lib/elster.ts";
 import type { ConfirmFact } from "../../components/ConfirmDialog.tsx";
+import { ElsterSubmit, type SendeBestaetigung } from "../../components/ElsterSubmit.tsx";
+import { ERST_KLAEREN, UebermittlungKlaeren } from "../../components/UebermittlungKlaeren.tsx";
+import { elsterNotice, finanzamtFakten, type ElsterKind } from "../../lib/elster.ts";
 import { PURPOSE_SHORT } from "../../lib/kontozweck.ts";
 import { useAction } from "../../lib/use-action.ts";
 import { sendFinanzamtBankChange, sendFinanzamtMessage } from "../../server/functions/finanzamt.ts";
@@ -23,10 +24,13 @@ export function MessageForm({ data }: { data: Data }) {
   return (
     <SendPanel
       data={data}
+      thema="nachricht"
       ready={ready}
-      confirmTitle="Nachricht an das Finanzamt senden?"
-      confirmText="Die Nachricht geht an das Finanzamt."
-      confirmFacts={[...finanzamtFakten(data.company.finanzamt, data.company.steuernummer), { label: "Betreff", value: betreff }]}
+      bestaetigung={{
+        titel: "Nachricht an das Finanzamt senden?",
+        text: "Die Nachricht geht an das Finanzamt.",
+        fakten: [...finanzamtFakten(data.company.finanzamt, data.company.steuernummer), { label: "Betreff", value: betreff }],
+      }}
       footer="Die Antwort des Finanzamts kommt als Brief oder in dein ELSTER-Postfach. Die PIN wird nicht gespeichert."
       send={(kind, pin) => abwarten(send({ data: { topic: "nachricht", betreff, text, figures: null, kind, pin } }))}
     >
@@ -76,22 +80,25 @@ export function BankChangeForm({ data }: { data: Data }) {
   return (
     <SendPanel
       data={data}
+      thema="bankverbindung"
       ready={ready}
-      confirmTitle="Bankverbindung an das Finanzamt senden?"
-      confirmText="Das Finanzamt nutzt danach dieses Konto für alle Steuerarten."
-      confirmFacts={[
-        ...finanzamtFakten(data.company.finanzamt, data.company.steuernummer),
-        ...(data.person ? [{ label: "Kontoinhaber", value: `${data.person.vorname} ${data.person.name}` }] : []),
-        ...(gewaehltesKonto
-          ? [
-              {
-                label: "Konto",
-                value: `${gewaehltesKonto.name} (${PURPOSE_SHORT[gewaehltesKonto.zweck]})`,
-              },
-            ]
-          : []),
-        { label: "IBAN", value: compact, strong: true },
-      ]}
+      bestaetigung={{
+        titel: "Bankverbindung an das Finanzamt senden?",
+        text: "Das Finanzamt nutzt danach dieses Konto für alle Steuerarten.",
+        fakten: [
+          ...finanzamtFakten(data.company.finanzamt, data.company.steuernummer),
+          ...(data.person ? [{ label: "Kontoinhaber", value: `${data.person.vorname} ${data.person.name}` }] : []),
+          ...(gewaehltesKonto
+            ? [
+                {
+                  label: "Konto",
+                  value: `${gewaehltesKonto.name} (${PURPOSE_SHORT[gewaehltesKonto.zweck]})`,
+                },
+              ]
+            : []),
+          { label: "IBAN", value: compact, strong: true },
+        ],
+      }}
       footer="Gilt für Erstattungen und, falls du eine Lastschrift erteilt hast, für den Einzug. Die PIN wird nicht gespeichert."
       send={(kind, pin) => abwarten(send({ data: { iban: compact, kind, pin } }))}
     >
@@ -185,45 +192,47 @@ export function BankChangeForm({ data }: { data: Data }) {
 /** Links der Inhalt, rechts Prüfen, Testen und Senden */
 export function SendPanel({
   data,
+  thema,
   ready,
-  confirmTitle,
-  confirmText,
-  confirmFacts,
+  bestaetigung,
   footer,
   send,
   children,
 }: {
   data: Data;
+  /** Unklar ist eine Übermittlung je Thema; eine Nachricht hält den Antrag nicht auf */
+  thema: keyof Data["unklar"];
   ready: boolean;
-  confirmTitle: string;
-  confirmText: string;
-  confirmFacts: readonly ConfirmFact[];
+  bestaetigung: SendeBestaetigung & { fakten: readonly ConfirmFact[] };
   footer: string;
   send: (kind: ElsterKind, pin?: string) => Promise<SendResult>;
   children: ReactNode;
 }) {
   const router = useRouter();
   const { busy, notice, setNotice, run } = useAction();
+  const unklar = data.unklar[thema];
   return (
     <div className="grid-main">
       {children}
-      <ElsterSubmit
-        setup={data}
-        title="Über ELSTER senden"
-        ready={ready}
-        busy={busy}
-        notice={notice}
-        confirmTitle={confirmTitle}
-        confirmText={confirmText}
-        confirmFacts={confirmFacts}
-        footer={footer}
-        onSubmit={(kind, pin) =>
-          run(async () => {
-            setNotice(elsterNotice(kind, await send(kind, pin), "An das Finanzamt gesendet."));
-            await router.invalidate();
-          })
-        }
-      />
+      <div className="stack">
+        <UebermittlungKlaeren unklar={unklar} />
+        <ElsterSubmit
+          setup={data}
+          title="Über ELSTER senden"
+          ready={ready}
+          busy={busy}
+          notice={notice}
+          lockedHint={unklar ? ERST_KLAEREN : undefined}
+          bestaetigung={bestaetigung}
+          footer={footer}
+          onSubmit={(kind, pin) =>
+            run(async () => {
+              setNotice(elsterNotice(kind, await send(kind, pin), "An das Finanzamt gesendet."));
+              await router.invalidate();
+            })
+          }
+        />
+      </div>
     </div>
   );
 }

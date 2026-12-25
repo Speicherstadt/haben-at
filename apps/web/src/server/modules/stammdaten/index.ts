@@ -18,6 +18,9 @@ export { applyDatevContactImport, planDatevContactImport, type DatevContactImpor
 export { assertKnownUnit, createUnit, listUnits, loadUnitCodes, setUnitArchived, UnitError, type Unit } from "./units.ts";
 export {
   articleInputSchema,
+  customerDiscountsSchema,
+  discountsForContact,
+  listCatalogArticles,
   articlePatchSchema,
   createArticle,
   getArticle,
@@ -28,6 +31,7 @@ export {
   updateImportedArticle,
   updateArticle,
   type Article,
+  type ArticleInput,
 } from "./articles.ts";
 export { searchStammdaten, type ArticleHit, type TextBlockHit } from "./search-catalog.ts";
 export {
@@ -50,9 +54,14 @@ export {
   sellerIssues,
   setArchiveSearch,
   setLiquiditaetLohn,
+  setLiquiditaetZahlungsverhalten,
   setMindestbestand,
+  setSphaeren,
   setTageskurs,
   versteuerungForYear,
+  jahrDesTages,
+  wirtschaftsjahrDerFirma,
+  wirtschaftsjahrEinstellung,
   type Company,
   type CompanyInput,
 } from "./company.ts";
@@ -64,8 +73,9 @@ export {
   regelbesteuerungAngaben,
 } from "./kleinunternehmer-verlauf.ts";
 export { setContactIbanIfEmpty } from "./contact-iban.ts";
+export { kommunikationSchema } from "./kommunikation.ts";
 export { extractionLimitsSchema, saveExtractionLimits, setExtractionPaused, type ExtractionLimitsInput } from "./ki-grenzen.ts";
-export { activeUnitLabels, articleOptions, editorContext } from "./editor-context.ts";
+export { activeUnitLabels, articleOptions, editorArticles, editorContext, kontaktFuerRolle } from "./editor-context.ts";
 export {
   bankverbindungAuswahl,
   bankverbindungNachIban,
@@ -96,8 +106,9 @@ export {
   type ContactRole,
   type UstIdMatch,
 } from "./contacts.ts";
-export { contactsLastUsed, listContactChoices, type ContactChoice } from "./contact-choices.ts";
-export { searchContacts, type ContactHit } from "./contact-search.ts";
+export { contactReferenceSchema, createContactForReference, findContactByReference, type ContactReference } from "./contact-reference.ts";
+export { contactsLastUsed, listContactChoices, listCustomerChoicesWithDelivery, type ContactChoice } from "./contact-choices.ts";
+export { searchContactAddresses, searchContacts, type ContactHit } from "./contact-search.ts";
 export {
   deleteExchangeRate,
   ExchangeRateFetchError,
@@ -115,6 +126,33 @@ export {
 } from "./exchange-rates.ts";
 export { AccentColorError, loadDesign, loadLetterhead, lockFooter, saveAccentColor, saveDesign } from "./letterhead.ts";
 export { loadLogo, logoInfo, MAX_LOGO_BYTES, removeLogo, saveLogo } from "./logo.ts";
+export {
+  kontaktMarkenprofil,
+  listMarkenprofile,
+  markenprofilAendern,
+  markenprofilAlsStandard,
+  markenprofilAnlegen,
+  markenprofilAusAdresse,
+  MarkenprofilError,
+  markenprofilFuerBeleg,
+  markenprofileFuerEditor,
+  markenprofilLoeschen,
+  markenprofilProblem,
+  markenprofilSchema,
+  MAX_MARKENPROFILE,
+  type Markenprofil,
+  type MarkenprofilInput,
+  type ProfilFuerBeleg,
+} from "./markenprofile.ts";
+export {
+  markenAbsenderSchema,
+  markenAbsenderSpeichern,
+  markenversand,
+  markenversandFuerBeleg,
+  markenVorlagenSetzen,
+  type MarkenAbsender,
+  type MarkenVersand,
+} from "./markenprofil-versand.ts";
 export {
   type CustomFont,
   fontsForRender,
@@ -138,7 +176,16 @@ export {
   type NavMarkSetting,
   type NavMarkStand,
 } from "./nav-mark.ts";
-export { backgroundInfo, loadBackground, MAX_BACKGROUND_BYTES, removeBackground, saveBackground } from "./background.ts";
+export {
+  backgroundInfo,
+  backgroundPreview,
+  inspectBackgroundUpload,
+  loadBackground,
+  MAX_BACKGROUND_BYTES,
+  removeBackground,
+  saveBackground,
+} from "./background.ts";
+export { mitBriefpapier } from "./briefpapier.ts";
 export { customLayoutJob, dataForVersion, layoutRenderer } from "./layout-renderer.ts";
 export { rendererFor } from "./layout-pakete.ts";
 export { typstMeldung } from "./layout-pruefung.ts";
@@ -160,8 +207,17 @@ export {
   withCustomLayout,
 } from "./layouts.ts";
 export { layoutOverview, layoutSource, listLayouts } from "./layout-liste.ts";
-export { CustomerNumberError, customerNumbering, saveCustomerNumbering } from "./customer-numbers.ts";
-export { personenkontoBelegtVon, personenkontoKey, personenkontoKontakt, vergibPersonenkonten } from "./personenkonten-vergabe.ts";
+export { CustomerNumberError, customerNumbering, highestCustomerNumber, saveCustomerNumbering } from "./customer-numbers.ts";
+export {
+  naechstePersonenkonten,
+  personenkontoBelegtVon,
+  personenkontoInhaber,
+  personenkontoKey,
+  personenkontoKontakt,
+  sammelkreditorFreihalten,
+  sammelkreditorVergeben,
+  vergibPersonenkonten,
+} from "./personenkonten-vergabe.ts";
 export { lockLedgerAccounts, reservedLedgerAccount, reserveLedgerAccounts } from "./reserved-ledger-accounts.ts";
 export { PlanTemplateError, planTemplatesProblem, savePlanTemplates } from "./plan-templates.ts";
 export {
@@ -174,10 +230,14 @@ export {
   mandateFile,
   mandateInputSchema,
   mandateOptions,
+  MandateReferenceError,
+  MandateRevokedError,
   revocationInputSchema,
   revokeMandate,
+  sameMandate,
   validMandateOn,
   type Mandate,
+  type MandateInput,
   type MandateOption,
 } from "./sepa-mandate.ts";
 export {
@@ -196,14 +256,18 @@ export {
   type UstIdBestaetigungsZustand,
 } from "./ustid-bestaetigung.ts";
 export { ustIdBestaetigungPdf } from "./ustid-bestaetigung-pdf.ts";
+export { contactNameOf, contactUsage, deleteContact, listDeletedContactIds, listDeletedSevdeskContacts } from "./contact-loeschen.ts";
 export {
   ansprechpartnerSnapshot,
   ContactPersonError,
   contactPersonInputSchema,
   contactPersonOptions,
   contactPersonProblem,
+  contactPersonsInUse,
   createContactPerson,
+  deleteContactPerson,
   insertContactPerson,
+  listAllContactPersons,
   listContactPersons,
   setContactPersonActive,
   updateContactPerson,
@@ -217,6 +281,15 @@ export {
   type Lieferanschrift,
 } from "./lieferanschriften.ts";
 export { saveTaxpayer, taxpayerSchema } from "./taxpayer.ts";
+export {
+  belegtextSchema,
+  belegtexteSchema,
+  loadBelegtexte,
+  mitMarkenBelegtexten,
+  resetBelegtext,
+  saveBelegtext,
+  type Belegtexte,
+} from "./belegtexte.ts";
 export {
   createTextBlock,
   deleteTextBlock,
@@ -239,7 +312,7 @@ export {
   textbausteineUebernehmen,
   alteStandardEinleitungen,
 } from "./uebernahme.ts";
-export { gestaltungUebernehmen } from "./uebernahme-gestaltung.ts";
+export { gestaltungUebernehmen, type ProfilIds } from "./uebernahme-gestaltung.ts";
 export {
   gbrPartnerDerBuchung,
   gbrPartnerForPosting,

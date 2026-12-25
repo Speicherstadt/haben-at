@@ -6,6 +6,7 @@ import { BankError } from "./bank-error.ts";
 import {
   type Kontenrahmen,
   advanceReportingPosting,
+  kost1Negiert,
   documentOpen,
   formatEuro,
   type InvoiceTotals,
@@ -29,17 +30,26 @@ import {
   invoiceTotalsById,
   invoicePostingMode,
   lockInvoice,
+  rechnungKost1,
   unbilledAdvanceRequest,
+  zeilenZurRechnung,
 } from "../rechnungen/index.ts";
 import { belegTotals, freigabeNachziehen } from "../umsatzsteuer/index.ts";
 import { belegSkontoPosting } from "./skonto-vorsteuer.ts";
 import { hatEntnahmezeile, skontoMoeglich } from "./skonto-moeglich.ts";
 import { vorsteuerAusgleich } from "./vorsteuer-ausgleich.ts";
 import { assertNotCancelled } from "./payment-booking.ts";
-import { invoiceTaxShares, negatedShares, settledOn } from "./settled-amounts.ts";
+import { invoiceTaxSharesWithKost1, invoiceTaxSharesWithRecorded, negatedShares, settledOn } from "./settled-amounts.ts";
 
 export const writeOffSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.enum(["skonto", "forderungsausfall"]), invoiceId: z.uuid(), date: z.iso.date(), amount: inCents(z.number().int()).optional() }),
+  z.object({
+    kind: z.enum(["skonto", "forderungsausfall"]),
+    invoiceId: z.uuid(),
+    date: z.iso.date(),
+    amount: inCents(z.number().int()).optional(),
+    /** Ausbuchbarer Rest, den die Person vor sich hatte; ohne Angabe wird er nicht verglichen */
+    ausbuchbar: inCents(z.number().int()).optional(),
+  }),
   z.object({ kind: z.literal("skontoErhalten"), documentId: z.uuid(), date: z.iso.date(), amount: inCents(z.number().int()).optional() }),
 ]);
 
@@ -64,17 +74,22 @@ async function kursdifferenzRechnung(tx: Tx, company: Awaited<ReturnType<typeof 
   if (invoice.currency === "EUR") throw new BankError("Eine Kursdifferenz gibt es nur bei Rechnungen in Fremdwährung.");
   const amount = invoiceOpen({ ...invoice, paid: await settledOn(tx, "invoice_id", invoice.id), cancelled: false });
   const totals = (await invoiceTotalsById([invoice.id], tx)).get(invoice.id)!;
-  const taxShares = await invoiceTaxShares(tx, invoice.id, totals, amount);
-  const lines = exchangeDifferencePosting(
-    {
-      kind: "invoice",
-      totals,
-      versteuerung: await invoicePaymentPostingMode(invoice, tx),
-      shares: taxShares,
-      treatment: invoice.taxTreatment,
-    },
-    amount,
-    company.kontenrahmen,
+  const { shares: taxShares, kost1 } = await invoiceTaxSharesWithKost1(tx, invoice.id, totals, amount);
+  const lines = await zeilenZurRechnung(
+    tx,
+    invoice,
+    exchangeDifferencePosting(
+      {
+        kind: "invoice",
+        totals,
+        versteuerung: await invoicePaymentPostingMode(invoice, tx),
+        shares: taxShares,
+        treatment: invoice.taxTreatment,
+        kost1,
+      },
+      amount,
+      company.kontenrahmen,
+    ),
   );
   return {
     amount,
@@ -135,7 +150,7 @@ async function skontoErhalten(
   const open = documentOpen(doc.gross, await settledOn(tx, "document_id", doc.id));
   const amount = input.amount ?? open;
   if (open === 0 || Math.sign(open) !== Math.sign(amount) || Math.abs(amount) > Math.abs(open)) {
-    throw new BankError(`Der Beleg ist nur noch über ${Math.abs(open) / 100} € offen.`);
+    throw new BankError(`Der Beleg ist nur noch über ${formatEuro(Math.abs(open))} offen.`);
   }
   // Gutschrift „erstattet bereits Bezahltes“ (#786) und Skonto vor der Ausführung (#693): Die Steuerzeile schreibt den
   // Anteil vom Zwischenkonto ab; aus dem Betrag dieses Skontos allein gerechnet bliebe ein Cent darauf stehen
@@ -152,7 +167,7 @@ async function skontoErhalten(
 async function rechnungAusbuchen(
   tx: Tx,
   company: Awaited<ReturnType<typeof openBooks>>,
-  input: { kind: "skonto" | "forderungsausfall"; invoiceId: string; date: string; amount?: number },
+  input: { kind: "skonto" | "forderungsausfall"; invoiceId: string; date: string; amount?: number; ausbuchbar?: number },
   vorgegebeneAnteile?: TaxShare[],
 ): Promise<Ausbuchung> {
   const invoice = await lockInvoice(tx, input.invoiceId);
@@ -171,6 +186,12 @@ async function rechnungAusbuchen(
   }
   // Höchstens bis auf den Stand nach den offenen Korrekturen (#2136), gelesen unter der Sperre der Rechnung
   const { offen: open, korrekturen, rest } = await ausbuchbarerRest(invoice.id, tx);
+  // Ein zweiter Klick oder ein zweiter Tab buchte denselben Teil sonst noch einmal aus, solange er in den neuen Rest passt
+  if (input.ausbuchbar !== undefined && input.ausbuchbar !== rest) {
+    throw new BankError(
+      `Der ausbuchbare Betrag hat sich inzwischen geändert: Es sind jetzt höchstens ${formatEuro(rest)}, nicht ${formatEuro(input.ausbuchbar)}. Gebucht wurde nichts. Lade die Seite neu und prüfe den Betrag.`,
+    );
+  }
   const amount = input.amount ?? rest;
   if (rest === 0 || Math.sign(rest) !== Math.sign(amount) || Math.abs(amount) > Math.abs(rest)) {
     throw new BankError(
@@ -183,21 +204,26 @@ async function rechnungAusbuchen(
   if (vorgegebeneAnteile && vorgegebeneAnteile.reduce((sum, s) => sum + s.base + s.tax, 0) !== amount) {
     throw new Error(`Vorgegebene Steueranteile ergeben nicht den ausgebuchten Betrag von Rechnung ${invoice.number}.`);
   }
-  const taxShares = vorgegebeneAnteile ?? (await invoiceTaxShares(tx, invoice.id, await restNachKorrekturen(tx, invoice.id, totals, korrekturen), amount));
-  const lines = invoiceWriteOffPosting(
-    input.kind,
-    totals,
+  const { shares: berechnet, recorded } = await invoiceTaxSharesWithRecorded(
+    tx,
+    invoice.id,
+    vorgegebeneAnteile ? totals : await restNachKorrekturen(tx, invoice.id, totals, korrekturen),
     amount,
-    company.kontenrahmen,
-    await invoicePostingMode(invoice, tx),
-    invoice.taxTreatment,
-    taxShares,
+  );
+  const taxShares = vorgegebeneAnteile ?? berechnet;
+  const kost1 = await rechnungKost1(tx, invoice.id, recorded, taxShares);
+  const lines = await zeilenZurRechnung(
+    tx,
+    invoice,
+    invoiceWriteOffPosting(input.kind, totals, amount, company.kontenrahmen, await invoicePostingMode(invoice, tx), invoice.taxTreatment, taxShares, kost1),
   );
   const meldetag = igMinderungVorLieferung(invoice, input.date);
   return {
     amount,
     lines,
-    meldung: meldetag ? { date: meldetag, lines: advanceReportingPosting(negatedShares(taxShares)!, company.kontenrahmen, "ig_lieferung") } : undefined,
+    meldung: meldetag
+      ? { date: meldetag, lines: advanceReportingPosting(negatedShares(taxShares)!, company.kontenrahmen, "ig_lieferung", kost1Negiert(kost1)) }
+      : undefined,
     description: `${WRITE_OFF_KINDS[input.kind]} · Rechnung ${invoice.number}`,
     target: { invoiceId: invoice.id, documentId: null, taxShares, taxSharesInvoiceId: invoice.id },
   };
@@ -330,7 +356,16 @@ export async function reverseWriteOffRow(tx: Tx, row: typeof schema.writeOffs.$i
       lines: reverseLinesIn(
         entry.kontenrahmen as Kontenrahmen,
         books.kontenrahmen,
-        lines.map((l) => ({ account: l.account, debit: l.debit, credit: l.credit, taxCode: l.taxCode as PostingLine["taxCode"], basis: l.basis })),
+        lines.map((l) => ({
+          account: l.account,
+          debit: l.debit,
+          credit: l.credit,
+          taxCode: l.taxCode as PostingLine["taxCode"],
+          basis: l.basis,
+          kost1: l.kost1,
+          kost2: l.kost2,
+          euerGruppierung: l.euerGruppierung,
+        })),
       ),
       reversesId: entry.id,
     });

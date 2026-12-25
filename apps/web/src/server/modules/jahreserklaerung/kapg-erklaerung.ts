@@ -1,5 +1,5 @@
 import { abgabeNichtErsetzt } from "./abgabe-stand.ts";
-import { isKapitalgesellschaft, toElsterSteuernummer, type KapgSteuerAngaben, type KapgSteuern } from "@haben/core";
+import { isKapitalgesellschaft, type KapgSteuerAngaben, type KapgSteuern } from "@haben/core";
 import {
   buildGewStXml,
   buildKstXml,
@@ -12,14 +12,16 @@ import {
   type KstXmlInput,
 } from "@haben/elster";
 import { desc, eq, sql } from "drizzle-orm";
-import { withActor } from "../../db/actor.ts";
+import { gewstAufwand, jahresangaben } from "./erklaerung-xml.ts";
+import { FORM_LABEL, jahreserklaerungAbgabe } from "./abgaben.ts";
 import { db, schema } from "../../db/index.ts";
 import { einlagekontoJahr } from "../ausschuettung/index.ts";
 import { iabAnlagenGewinn, iabEuerWerte } from "../buchhaltung/index.ts";
 import { jahresabschluss } from "../jahresabschluss/index.ts";
-import { PRODUKT_VERSION, uebermitteln } from "../elster/index.ts";
+import { SPERRE, uebermitteln } from "../elster/index.ts";
 import { companyIssuesWithField, loadCompany, missingAnnualFields, type Company, type CompanyField } from "../stammdaten/index.ts";
 import { kapgErklaerungAngaben, kapgSteuernJahr, KoerperschaftError, type KapgErklaerungAngaben } from "../koerperschaft/index.ts";
+import { sammelpostenHinweise, sammelpostenMischungImJahr } from "./sammelposten-mischung.ts";
 import { jahresvermerke } from "./vermerk.ts";
 
 /*
@@ -34,14 +36,17 @@ export type KapgForm = "kst" | "gewst";
 export interface KapgHinweis {
   tone: "fehler" | "hinweis";
   text: string;
-  link?: "/einstellungen" | "/abschluss";
+  link?: "/einstellungen" | "/anlagen" | "/abschluss" | "#kapg-angaben";
   /** Bereich der Einstellungen für den Link; am Handy zeigt /einstellungen ohne Bereich nur die Liste */
   bereich?: "firma";
   /** Feld der Firmendaten, in das der Link springt */
   feld?: CompanyField;
+  /** Jahr für den Link zu den Anlagen (`Issue.jahr`) */
+  jahr?: number;
+  /** Sperrt nur, weil das Jahr noch läuft (`Issue.laufend`) */
+  laufend?: true;
 }
 
-const FORM_NAME: Record<KapgForm, string> = { kst: "Körperschaftsteuererklärung", gewst: "Gewerbesteuererklärung" };
 const JAHRE: Record<KapgForm, readonly number[]> = { kst: KST_JAHRE, gewst: GEWST_JAHRE };
 
 interface Grundlagen {
@@ -52,6 +57,8 @@ interface Grundlagen {
   erklaerung: KapgErklaerungAngaben;
   closed: boolean;
   iabOffen: boolean;
+  /** Sammelposten und andere Abschreibung im selben Wirtschaftsjahr (#3923) */
+  sammelpostenMischung: Awaited<ReturnType<typeof sammelpostenMischungImJahr>>;
   iab: Awaited<ReturnType<typeof iabEuerWerte>>["figures"];
   anlagenkorrektur: number;
   /**
@@ -59,7 +66,7 @@ interface Grundlagen {
    * offenes Jahr; in einem abgeschlossenen bleiben nur die Kontrollen der Bilanz, und die lassen sich dort nicht mehr
    * korrigieren. Dann sind sie ein Hinweis (Entscheidung des Maintainers zu #2100).
    */
-  abschlussFehler: string[];
+  abschlussFehler: Pick<KapgHinweis, "text" | "laufend">[];
   /** Ausschüttungen des Jahres, Eigen- und Nennkapital für die Anlage KSt 1 F */
   einlagekonto: Awaited<ReturnType<typeof einlagekontoJahr>>;
 }
@@ -67,13 +74,14 @@ interface Grundlagen {
 async function grundlagen(year: number, today: string): Promise<Grundlagen | null> {
   const company = await loadCompany();
   if (!isKapitalgesellschaft(company.rechtsform)) return null;
-  const [jahr, { angaben }, abschluss, einlagekonto, iab, anlagenkorrektur] = await Promise.all([
+  const [jahr, { angaben }, abschluss, einlagekonto, iab, anlagenkorrektur, sammelpostenMischung] = await Promise.all([
     kapgSteuernJahr(year),
     kapgErklaerungAngaben(year),
     jahresabschluss(year, today),
     einlagekontoJahr(company, year),
     iabEuerWerte(year),
     iabAnlagenGewinn(year),
+    sammelpostenMischungImJahr(year),
   ]);
   return {
     company,
@@ -81,10 +89,13 @@ async function grundlagen(year: number, today: string): Promise<Grundlagen | nul
     steuerAngaben: jahr?.gespeichert ? jahr.angaben : null,
     erklaerung: angaben,
     closed: abschluss.kapitalgesellschaft ? Boolean(abschluss.status) : false,
-    abschlussFehler: abschluss.kapitalgesellschaft ? abschluss.issues.filter((i) => i.tone === "fehler").map((i) => i.text) : [],
+    abschlussFehler: abschluss.kapitalgesellschaft
+      ? abschluss.issues.filter((i) => i.tone === "fehler").map(({ text, laufend }) => ({ text, ...(laufend && { laufend }) }))
+      : [],
     einlagekonto,
     iab: iab.figures,
     anlagenkorrektur,
+    sammelpostenMischung,
     iabOffen: iab.offeneIabPruefungen > 0 || iab.offeneIabReste > 0,
   };
 }
@@ -93,7 +104,7 @@ function issuesFor(form: KapgForm, year: number, g: Grundlagen): KapgHinweis[] {
   const issues: KapgHinweis[] = [
     ...(JAHRE[form].includes(year)
       ? []
-      : [{ tone: "fehler" as const, text: `Die ${FORM_NAME[form]} kennt Haben für ${JAHRE[form].join(" und ")}, nicht für ${year}.` }]),
+      : [{ tone: "fehler" as const, text: `Die ${FORM_LABEL[form]} kennt Haben für ${JAHRE[form].join(" und ")}, nicht für ${year}.` }]),
     // Die Gewerbesteuererklärung nennt den Gegenstand des Unternehmens (Art des Betriebs) im selben Satz
     ...companyIssuesWithField(g.company, form === "gewst" ? missingAnnualFields(g.company) : []).map(({ text, feld }) => ({
       tone: "fehler" as const,
@@ -102,25 +113,14 @@ function issuesFor(form: KapgForm, year: number, g: Grundlagen): KapgHinweis[] {
       bereich: "firma" as const,
       feld,
     })),
-    ...g.abschlussFehler.map((text) => ({ tone: g.closed ? ("hinweis" as const) : ("fehler" as const), text, link: "/abschluss" as const })),
+    ...g.abschlussFehler.map((fehler) => ({ ...fehler, tone: g.closed ? ("hinweis" as const) : ("fehler" as const), link: "/abschluss" as const })),
   ];
-  if (g.iabOffen) issues.push({ tone: "fehler", text: "Offene IAB-Pr\u00fcfungen oder abgelaufene Restbetr\u00e4ge sind zu kl\u00e4ren." });
+  if (g.iabOffen) issues.push({ tone: "fehler", text: "Offene IAB-Prüfungen oder abgelaufene Restbeträge sind zu klären." });
   if (!g.steuern) issues.push({ tone: "fehler", text: "Hebesatz und Verlustvorträge fehlen; sie stehen beim Jahresabschluss.", link: "/abschluss" });
-  if (form === "kst" && g.erklaerung.anteilseigner.length === 0) issues.push({ tone: "fehler", text: "Die Anteilseigner fehlen." });
+  if (form === "kst" && g.erklaerung.anteilseigner.length === 0) issues.push({ tone: "fehler", text: "Die Anteilseigner fehlen.", link: "#kapg-angaben" });
+  if (form === "kst") issues.push(...sammelpostenHinweise(g.sammelpostenMischung, year));
   if (!g.closed) issues.push({ tone: "hinweis", text: `Echt senden lässt sich die Erklärung erst, wenn ${year} abgeschlossen ist.`, link: "/abschluss" });
   return issues;
-}
-
-function common(year: number, company: Company, test: boolean, herstellerId: string) {
-  return {
-    year,
-    steuernummer13: toElsterSteuernummer(company.steuernummer, company.bundesland!),
-    bundesland: company.bundesland!,
-    absender: { name: company.name, strasse: company.strasse, plz: company.plz, ort: company.ort },
-    herstellerId,
-    produktVersion: PRODUKT_VERSION,
-    test,
-  };
 }
 
 const rechtsform = (company: Company) => (company.rechtsform === "ug" ? "ug" : "gmbh");
@@ -133,9 +133,10 @@ export function kstInput(year: number, g: Bereit, test: boolean, herstellerId: s
   for (const z of g.steuern.hinzurechnungen) h[z.gk] += z.betrag;
   const e = g.erklaerung;
   return {
-    ...common(year, g.company, test, herstellerId),
+    ...jahresangaben(year, g.company, test, herstellerId),
     rechtsform: rechtsform(g.company),
     sitz: g.company.ort,
+    beginnMonat: g.company.wirtschaftsjahrBeginn,
     ...(e.gruendung ? { gruendung: e.gruendung } : {}),
     anteilseigner: e.anteilseigner,
     jahresergebnis: g.steuern.jahresergebnis + g.anlagenkorrektur,
@@ -150,15 +151,13 @@ export function kstInput(year: number, g: Bereit, test: boolean, herstellerId: s
 }
 
 export function gewstInput(year: number, g: Bereit, test: boolean, herstellerId: string): GewStXmlInput {
-  const h = { zinsen: 0, renten: 0, stilleGesellschafter: 0, beweglich: 0, elektro: 0, unbeweglich: 0, rechte: 0 };
-  for (const z of g.steuern.gewstHinzurechnungen) h[z.art] += z.brutto;
   return {
-    ...common(year, g.company, test, herstellerId),
+    ...jahresangaben(year, g.company, test, herstellerId),
     rechtsform: rechtsform(g.company),
     gegenstand: g.company.taetigkeit,
     betriebsstaette: { plz: g.company.plz, ort: g.company.ort },
     gewinn: g.steuern.einkommen,
-    hinzurechnungen: h,
+    hinzurechnungen: gewstAufwand(g.steuern.gewstHinzurechnungen),
     rechteBeschraenktStpfl: g.erklaerung.rechteBeschraenktStpfl,
     verlustvortrag: g.steuerAngaben.verlustvortragGewst,
   };
@@ -243,14 +242,15 @@ export interface KapgSubmitOptions {
 
 /** Prüft oder übermittelt die Körperschaft- bzw. Gewerbesteuererklärung; jeder Versuch steht mit XML und Werten im Protokoll */
 export function submitKapg(actor: string, form: KapgForm, year: number, client: ElsterClient, options: KapgSubmitOptions): Promise<ElsterResult> {
-  return uebermitteln<{ correctsId: string | null; figures: Record<string, unknown> }>(client, {
-    sperre: `haben.jahreserklaerung.${form}.${year}`,
+  return uebermitteln(client, {
+    actor,
+    sperre: SPERRE.jahreserklaerung(form, year),
     vorgang: options.kind,
     herstellerId: options.herstellerId,
     pin: options.pin,
     vorbereiten: async ({ test, herstellerId }) => {
       const g = await grundlagen(year, options.today);
-      if (!g) throw new KoerperschaftError(`Die ${FORM_NAME[form]} gibt es nur für GmbH und UG.`);
+      if (!g) throw new KoerperschaftError(`Die ${FORM_LABEL[form]} gibt es nur für GmbH und UG.`);
       const blocking = issuesFor(form, year, g).filter((i) => i.tone === "fehler");
       if (blocking.length > 0) throw new KoerperschaftError(blocking.map((i) => i.text).join(" "));
       let correctsId: string | null = null;
@@ -264,11 +264,11 @@ export function submitKapg(actor: string, form: KapgForm, year: number, client: 
             throw new KoerperschaftError("Seit der letzten Abgabe ist keine Änderung durch IAB oder Sonder-AfA nachweisbar.");
           correctsId = letzteAbgabe.id;
         } else if (letzteAbgabe) {
-          throw new KoerperschaftError(`Diese ${FORM_NAME[form]} ist schon übermittelt. Eine Berichtigung geht über das ELSTER-Portal.`);
+          throw new KoerperschaftError(`Diese ${FORM_LABEL[form]} ist schon übermittelt. Eine Berichtigung geht über das ELSTER-Portal.`);
         }
         // Eine außerhalb von Haben abgegebene Erklärung ersetzt die Übermittlung; beides wäre eine doppelte Abgabe (#2174)
         if (bisher.some((h) => h.form === form && h.kind === "vermerk")) {
-          throw new KoerperschaftError(`Die ${FORM_NAME[form]} ist außerhalb von Haben abgegeben; eine Übermittlung aus Haben ist nicht mehr vorgesehen.`);
+          throw new KoerperschaftError(`Die ${FORM_LABEL[form]} ist außerhalb von Haben abgegeben; eine Übermittlung aus Haben ist nicht mehr vorgesehen.`);
         }
       }
       const withSteuern: Bereit = { ...g, steuern: g.steuern!, steuerAngaben: g.steuerAngaben! };
@@ -276,35 +276,20 @@ export function submitKapg(actor: string, form: KapgForm, year: number, client: 
         const input = kstInput(year, withSteuern, test, herstellerId);
         return {
           xml: buildKstXml(input),
-          daten: { correctsId, figures: { ...kstBerechnung(input), anteilseigner: input.anteilseigner.length, iabStand: iabStand(g) } },
+          daten: { form, year, correctsId, figures: { ...kstBerechnung(input), anteilseigner: input.anteilseigner.length, iabStand: iabStand(g) } },
         };
       }
       const input = gewstInput(year, withSteuern, test, herstellerId);
       return {
         xml: buildGewStXml(input),
         daten: {
+          form,
+          year,
           correctsId,
           figures: { gewinn: input.gewinn, hinzurechnungen: input.hinzurechnungen, verlustvortrag: input.verlustvortrag, iabStand: iabStand(g) },
         },
       };
     },
-    protokollieren: (result, xml, { figures, correctsId }) =>
-      withActor(actor, (tx) =>
-        tx.insert(schema.annualSubmissions).values({
-          form,
-          year,
-          kind: options.kind,
-          ok: result.ok,
-          code: result.code,
-          message: result.message,
-          transferTicket: result.transferTicket ?? null,
-          figures,
-          correctsId,
-          requestXml: xml,
-          responseXml: result.responseXml,
-          serverResponseXml: result.serverResponseXml,
-          protocolPdf: result.pdf ? Buffer.from(result.pdf) : null,
-        }),
-      ),
+    abgabe: jahreserklaerungAbgabe,
   });
 }

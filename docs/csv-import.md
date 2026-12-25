@@ -7,7 +7,9 @@ description: >-
 
 # CSV-Import
 
-Kontakte, Artikel und Anlagen übernimmst du aus einer CSV-Datei, etwa aus einem Export von Lexware Office, einer anderen Buchhaltung oder einer Excel-Liste. Den Import öffnest du unter **Kontakte**, **Artikel** oder **Anlagen** mit **CSV importieren**; die Reiter oben auf der Seite wechseln zwischen den drei Arten.
+Kontakte, Artikel und Anlagen übernimmst du aus einer CSV-Datei, etwa aus einem Export von Lexware Office, einer anderen Buchhaltung oder einer Excel-Liste. Den Import öffnest du unter **Einstellungen › Import**: Wähle unter **Was importieren?** Kontakte, Artikel oder Anlagen und klicke **CSV importieren**; die Reiter oben auf der Seite wechseln zwischen den drei Arten.
+
+In den Listen **Kontakte**, **Artikel** und **Anlagen** öffnet **⋯ › CSV importieren** im Seitenkopf direkt den Import der jeweiligen Art.
 
 Rechnungen, Belege und Buchungen gehen nicht per CSV, sondern über den [Umzug nach Haben](umzug.md); Kontoauszüge kommen über den [Bankimport](bank.md).
 
@@ -46,7 +48,7 @@ Haben legt nichts doppelt an. Bei Artikeln kannst du zusätzlich wählen, ob vor
 - **Dublette:** Gibt es den Datensatz schon in Haben (auch archiviert) oder steht er weiter oben in derselben Datei, überspringt Haben die Zeile. Die Vorschau nennt das Merkmal, etwa „Gibt es schon (Kundennummer 10001)“ oder „Wie Zeile 3 (E-Mail …)“.
 - **Fehler:** Zeilen mit Fehlern übernimmt Haben nicht; die Vorschau nennt jeden Fehler mit dem Feld. Korrigiere die Datei und lade sie noch einmal: Was schon übernommen ist, zählt dann als Dublette.
 - **Alles oder nichts:** Alle neuen Zeilen entstehen in einer Transaktion. Scheitert eine beim Speichern, wird keine angelegt.
-- Die Vorschau zeigt bis zu 200 Zeilen, Fehler und Dubletten zuerst; Vorschläge aus [DATEV-Stammdaten](#kontakte-aus-datev) stehen immer alle darin, damit du jeden bestätigen kannst.
+- Die Vorschau zeigt bis zu 200 Zeilen, Fehler und Dubletten zuerst, dann neue Zeilen mit einem Hinweis; Vorschläge aus [DATEV-Stammdaten](#kontakte-aus-datev) stehen immer alle darin, damit du jeden bestätigen kannst.
 - Jede angelegte Zeile steht wie beim Anlegen von Hand im Änderungsprotokoll.
 
 | Art | Wiedererkannt an |
@@ -77,6 +79,7 @@ Bei Kontakten zählt auch der Name, wie beim [Abruf im Umzug](umzug.md#schritt-2
 | IBAN | IBAN | Prüfziffer nach ISO 13616; Leerzeichen fallen weg |
 | Leitweg-ID | Leitweg-ID | |
 | Rolle | Rolle, Typ, Kontaktart | „Kunde“, „Lieferant“ oder beides. Ohne Spalte: Lieferant, wenn nur eine Lieferantennummer oder ein Kreditor dasteht, beides bei Nummern für beide Rollen, sonst Kunde. Hat die Datei eine Spalte Lieferantennummer, aber keine Kundennummer (Lieferanten-Vorlage von Lexware Office), ist auch eine Zeile ohne Nummer ein Lieferant |
+| Tags | Tags, Tag, Schlagwörter | Mehrere mit Komma getrennt, wie in `stammdaten/kontakte.csv` im [Jahresexport](exporte.md#jahresexport). Fehlende [Tags](kontakte.md#tags) legt Haben an. Einen Namen über 40 Zeichen kürzt Haben, mit Hinweis in der Vorschau |
 
 Rechnungsformat, Sprache und Skonto übernimmt Haben nicht; sie stehen wie bei einem neuen Kontakt auf „wie in den Einstellungen“, Deutsch und der Vorgabe aus den Firmendaten.
 
@@ -117,7 +120,7 @@ Wiedererkannt wird ein Kontakt am Personenkonto, nicht am Namen:
 
 Unter **Vorhandene Artikel** ist **Vorhandene überspringen** voreingestellt: Wie bei den anderen Importarten bleiben gefundene Artikel unverändert. Mit **Vorhandene aktualisieren** ordnet Haben eine Zeile mit Artikelnummer dem bestehenden Artikel mit derselben Nummer zu, auch wenn dieser archiviert ist. Der Archivierungsstatus bleibt dabei unverändert. Die Vorschau zeigt dann **Neu**, **Geändert**, **Unverändert**, **Dublette** oder **Fehler** und nennt bei Änderungen die abweichenden Importfelder.
 
-Ohne Artikelnummer bleibt die bisherige Dublettenregel über die Bezeichnung bestehen; Haben aktualisiert einen solchen Artikel nicht automatisch. Doppelte Artikelnummern in einer Datei und Nummern, die im Katalog nicht eindeutig sind, sind Fehler. Beim Aktualisieren schreibt Haben nur die Felder aus der Datei; Angaben wie **Kosten für § 35a EStG** bleiben erhalten. Bereits in Rechnungen übernommene Positionen ändert ein Artikelimport nicht.
+Ohne Artikelnummer bleibt die bisherige Dublettenregel über die Bezeichnung bestehen; Haben aktualisiert einen solchen Artikel nicht automatisch. Doppelte Artikelnummern in einer Datei und Nummern, die im Katalog nicht eindeutig sind, sind Fehler. Beim Aktualisieren schreibt Haben nur die Felder aus der Datei; Angaben wie **Kosten für § 35a EStG** bleiben erhalten. Bereits in Rechnungen übernommene Positionen ändert ein Artikelimport nicht. Liegt der neue Einzelpreis unter einem festen [Kundenrabatt](rechnungen-texte.md#rabatte-je-kunde), passe vor dem Import den Rabatt am Artikel an oder entferne ihn.
 
 | Feld | Spaltennamen, die Haben vorschlägt | Prüfung |
 | --- | --- | --- |
@@ -138,7 +141,7 @@ Die Namen folgen der [Mustervorlage für Produkte und Services](https://help.lex
 
 Stehen Netto- und Bruttopreis da, wie im Export von Lexware Office, gilt der Nettopreis, und der Bruttopreis muss auf einen Cent genau dazu passen. Sonst wäre unklar, welcher stimmt, und Haben übernimmt die Zeile nicht.
 
-Artikel aus FastBill und sevDesk holt Haben ohne Datei über die API, siehe [Umzug aus FastBill](fastbill.md#artikel) und [Umzug aus sevDesk](sevdesk.md#artikel); aus Papierkram über den Jahres-ZIP ([Papierkram](papierkram.md#artikel)).
+Artikel aus FastBill und sevDesk holt Haben ohne Datei über die API, siehe [Umzug aus FastBill](fastbill.md#artikel) und [Umzug aus sevDesk](sevdesk.md#artikel); aus Lexware Office über die API oder die Sicherung aus der Web-Oberfläche ([Umzug aus Lexware Office](lexoffice.md#drei-wege)); aus Papierkram über den Jahres-ZIP ([Papierkram](papierkram.md#artikel)).
 
 ## Anlagen
 
@@ -167,11 +170,12 @@ Die Übernahme erzeugt keine Buchung. Wie bei einer von Hand übernommenen Anlag
 
 ### Was der Import ablehnt
 
-Diese Fälle lehnt der Import ab, weil Haben sonst im Jahr des ersten Tages in Haben abschriebe, was in frühere Jahre gehört, ein schon gebuchtes Jahr änderte oder der Tag den Monat doppelt zählte:
+Diese Fälle lehnt der Import ab, weil Haben sonst im Jahr des ersten Tages in Haben abschriebe, was in frühere Jahre gehört, ein schon gebuchtes Jahr änderte, der Tag den Monat doppelt zählte oder das Jahr vertippt ist:
 
 | Fall | Warum |
 | --- | --- |
 | Erster Tag in Haben kein Monatserster | Der Import sperrt die ganze Datei: Haben schreibt ab dem Monat des ersten Tages ab, nimm den Monatsersten. |
+| Erster Tag in Haben nach dem 31.12.2100 | Ein vertipptes Jahr; der Import sperrt die ganze Datei. |
 | Anschaffung am oder nach dem ersten Tag in Haben | Das ist ein Zugang, keine Übernahme. Buche den Beleg mit der Kategorie **Anlagegut**; dann stimmen Vorsteuer und Anlagekonto ([Anschaffung per Beleg](anlagen.md#anschaffung-per-beleg)). |
 | GWG oder Computer mit einem Jahr aus einem Vorjahr mit Restbuchwert über 0 | Beide sind im Anschaffungsjahr voll abgeschrieben. |
 | Linear mit abgelaufener Nutzungsdauer und Restbuchwert über 0, Sammelposten nach fünf Jahren mit Restbuchwert | Der Rest müsste schon abgeschrieben sein. |
@@ -179,7 +183,7 @@ Diese Fälle lehnt der Import ab, weil Haben sonst im Jahr des ersten Tages in H
 | Degressive oder Elektro-AfA mit einem Restbuchwert, der nicht zum Plan passt, mit einem ersten Tag in Haben nicht am 01.01. oder außerhalb der Zeiträume | Haben kann nicht nachrechnen, wie die bisherige Buchhaltung abgeschrieben hat, und nennt den rechnerischen Wert. Übernimm die Anlage dann linear mit Restbuchwert; das ist der Wechsel zur linearen AfA nach § 7 Abs. 3 EStG ([Übernahme](anlagen.md#übernahme-aus-lexoffice)). |
 | Erster Tag in Haben in einem Jahr, für das schon AfA gebucht ist, oder in einem abgeschlossenen Jahr | Der Import sperrt dann die ganze Datei: Er änderte die AfA eines Jahres, dessen EÜR, Bilanz oder Voranmeldungen womöglich schon abgegeben sind. Nachträge für frühere Jahre klärst du mit der Steuerberatung. |
 
-Private Kfz-Nutzung und Abgang übernimmt der Import nicht. Beides trägst du danach auf der Seite der Anlage ein ([Private Nutzung](anlagen.md#private-nutzung-von-firmenwagen), [Abgang](anlagen.md#abgang)).
+Privatnutzung und Abgang übernimmt der Import nicht. Beides trägst du danach auf der Seite der Anlage ein ([Firmenwagen](anlagen.md#private-nutzung-von-firmenwagen), [Fahrrad](anlagen.md#private-nutzung-von-fahrrädern-und-e-bikes), [Abgang](anlagen.md#abgang)).
 
 ## Beispiele
 

@@ -3,6 +3,8 @@ import { flushSync } from "react-dom";
 import { AddButton } from "../../../components/AddButton.tsx";
 import { Icon } from "../../../components/Icon.tsx";
 import { Select } from "../../../components/Select.tsx";
+import { saetzeVomBeleg } from "../../../lib/steuersaetze.ts";
+import { taxRateDate } from "../../../lib/tax-rate-field.ts";
 import { saetzeOhnePosition } from "./-beleg-pruefung.ts";
 import {
   istAusgelesen,
@@ -10,7 +12,6 @@ import {
   ohnePositionFehler,
   ohnePositionSchluessel,
   ohnePositionWege,
-  SAETZE_VOM_BELEG,
   satzAendern,
   satzEntfernen,
   type SaetzeVomBeleg,
@@ -41,7 +42,7 @@ const betrag = summenBetrag;
 export function OhnePositionZeilen({ f, data }: { f: DocumentFormState; data: Detail }) {
   const zeilen = saetzeOhnePosition(f, Boolean(f.reverseCharge));
   const gezeigt = [...(f.saetze ?? []).map((s) => s.taxRate), ...zeilen];
-  const neu = naechsterSatz(gezeigt);
+  const neu = naechsterSatz(gezeigt, saetzeVomBeleg(taxRateDate(f)));
   return (
     <>
       {zeilen.map((satz) => (
@@ -71,7 +72,7 @@ function OhnePositionZeile({ f, data, satz, andere }: { f: DocumentFormState; da
   const fehler = f.error(ohnePositionSchluessel(satz));
   const hinweis = ohnePositionFehler(satz, f.steuerLautBeleg[satz]) ? `ohne-position-${satz}` : undefined;
   const ausgelesen = istAusgelesen(data.lautBeleg, f, satz);
-  const optionen = [...new Set([...SAETZE_VOM_BELEG, satz])].map((s) => {
+  const optionen = [...new Set([...saetzeVomBeleg(taxRateDate(f)), satz])].map((s) => {
     const frei = s === satz || (!andere.includes(s) && zielFrei(f.steuerLautBeleg, s));
     return { value: String(s), label: formatTaxRate(s), ...(frei ? {} : { disabledReason: "Steht schon mit Betrag in den Summen" }) };
   });

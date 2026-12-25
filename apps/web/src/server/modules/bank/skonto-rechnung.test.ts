@@ -1,6 +1,8 @@
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { zahlungsVorgabe } from "@haben/core";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+import { pdfOf } from "../../test-erzeugtes-pdf.ts";
 import { kleinunternehmerStand } from "../auswertungen/test-umsatz-stand.ts";
 
 const COMPANY_IBAN = "DE89370400440532013000";
@@ -199,11 +201,10 @@ describe.skipIf(!testDatabaseUrl)("Skonto auf Ausgangsrechnungen (Postgres)", ()
       { days: 7, percent: 300 },
       { days: 20, percent: 100 },
     ]);
-    const { defaultSkonto } = await import("../rechnungen/index.ts");
-    const company_ = await sql`select skonto from company`;
-    expect(defaultSkonto({ skonto: company_[0]!.skonto }, own, 14)).toEqual([{ days: 7, percent: 300 }]);
-    expect(defaultSkonto({ skonto: company_[0]!.skonto }, { skonto: [] }, 14)).toEqual([]);
-    expect(defaultSkonto({ skonto: company_[0]!.skonto }, { skonto: null }, 14)).toEqual([{ days: 10, percent: 200 }]);
+    const firma = { paymentTermDays: 14, skonto: (await sql`select skonto from company`)[0]!.skonto };
+    expect(zahlungsVorgabe(firma, own).skonto).toEqual([{ days: 7, percent: 300 }]);
+    expect(zahlungsVorgabe(firma, { skonto: [] }).skonto).toEqual([]);
+    expect(zahlungsVorgabe(firma, { skonto: null }).skonto).toEqual([{ days: 10, percent: 200 }]);
 
     const base = {
       ...(await invoices.newDraftDefaults("2026-09-25")),
@@ -223,7 +224,7 @@ describe.skipIf(!testDatabaseUrl)("Skonto auf Ausgangsrechnungen (Postgres)", ()
     const updated = await invoices.updateDraft(actor, draft.id, { ...base, skonto: [{ days: 5, percent: 300 }] });
     expect(updated.skonto).toEqual([{ days: 5, percent: 300 }]);
     const final = await invoices.finalizeInvoice(actor, draft.id, kleinunternehmerStand);
-    expect(final.pdf).not.toBeNull();
+    expect((await pdfOf(final)).subarray(0, 5).toString()).toBe("%PDF-");
     await expect(sql`update invoices set skonto = '[]'::jsonb where id = ${draft.id}`).rejects.toThrow();
 
     // Storno und Korrektur bieten kein Skonto an

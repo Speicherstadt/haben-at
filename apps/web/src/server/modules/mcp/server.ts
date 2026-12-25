@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpEndpoint, type McpEndpoint, runTool, toolError } from "@speicherstadt/mcp";
 import { z } from "zod";
+import { runReadOnly } from "../../db/actor.ts";
 import { env } from "../../env.ts";
 import { reportInternalError, userMessage } from "../../errors.ts";
 import { withLogComponent } from "../../log-kontext.ts";
@@ -22,11 +23,12 @@ const WINDOW_MS = 60_000;
 const hits = new Map<string, number[]>();
 
 /** Gleitendes Fenster je Zugang, im Speicher (ein Prozess) */
-export function rateLimited(tokenId: string, now = Date.now(), messages = 1): boolean {
-  const recent = (hits.get(tokenId) ?? []).filter((t) => t > now - WINDOW_MS);
-  const limited = recent.length + messages > RATE_LIMIT;
+/** `key` ist die Token-ID; wer ein eigenes Fenster mit eigener Grenze braucht (Adressbuch), nimmt einen eigenen Schlüssel */
+export function rateLimited(key: string, now = Date.now(), messages = 1, limit = RATE_LIMIT): boolean {
+  const recent = (hits.get(key) ?? []).filter((t) => t > now - WINDOW_MS);
+  const limited = recent.length + messages > limit;
   if (!limited) for (let i = 0; i < messages; i++) recent.push(now);
-  hits.set(tokenId, recent);
+  hits.set(key, recent);
   return limited;
 }
 
@@ -68,7 +70,8 @@ function createServer(access: McpAccess): McpServer {
           const started = performance.now();
           let ok = false;
           try {
-            const result = await tool.run(args as never, todayContext());
+            // Die Werkzeuge lesen nur; auch Aufräumarbeit beim Lesen (etwa getDocument) bleibt aus
+            const result = await runReadOnly(() => tool.run(args as never, todayContext()));
             ok = true;
             return result;
           } catch (error) {

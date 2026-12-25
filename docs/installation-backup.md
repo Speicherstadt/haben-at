@@ -30,9 +30,44 @@ Ergebnis und Ziel stehen unter **Einstellungen › Prüfung und Betrieb** und in
 > [!IMPORTANT]
 > Sichere diese Werte getrennt vom Server, zum Beispiel im Passwortmanager, und verwende sie beim Wiederherstellen unverändert:
 >
-> - `HABEN_ENCRYPTION_KEY` (Compose: `ENCRYPTION_KEY`, Quadlet-Secret: `haben-encryption-key`): Ohne ihn sind ELSTER-Zertifikat, PIN, Mail-Zugänge, Bankabruf, die Schlüssel für Lexoffice und sevDesk und der in den Einstellungen eingetragene Anthropic-Schlüssel im Backup nicht lesbar; den Anthropic-Schlüssel trägst du dann neu ein.
+> - `HABEN_ENCRYPTION_KEY` (Compose: `ENCRYPTION_KEY`, Quadlet-Secret: `haben-encryption-key`): Ohne ihn sind ELSTER-Zertifikat, PIN, Mail-Zugänge, Bankabruf, die Schlüssel für Lexoffice und sevDesk und der in den Einstellungen hinterlegte Schlüssel der KI-Auslesung im Backup nicht lesbar; den Schlüssel trägst du dann neu ein.
+> - `STORAGE_ENCRYPTION_KEY` (Quadlet-Secret: `haben-storage-key`), falls gesetzt ([Belegdateien verschlüsseln](installation-konfiguration.md#belegdateien-verschlüsseln)): Ohne ihn sind alle Belege verloren, auch im Backup. Nach einem Wechsel oder dem Ausschalten auch den bisherigen, solange es Backups von vorher gibt.
 > - `BETTER_AUTH_SECRET` (Compose: `AUTH_SECRET`, Quadlet-Secret: `haben-auth-secret`): Ohne ihn sind Authenticator-Schlüssel und Wiederherstellungscodes nicht lesbar; die Passwort-Anmeldung mit aktiviertem Authenticator scheitert. Ein vorhandener Passkey bleibt nutzbar.
 > - `RESTIC_PASSWORD` (Quadlet-Secret: `haben-restic-password`): Ohne dieses Passwort lässt sich das Backup nicht öffnen.
+
+### Jahresarchive ohne Haben lesen
+
+Mit der aktuellen Vorlage sichert der Backup-Dienst zusätzlich zwei [Jahresarchive](exporte.md#jahresexport) als `Haben-<Jahr>.zip`, für das laufende und das vorige Kalenderjahr. Ältere Jahre bleiben im Dump und in den Belegdateien. Die App muss während des Exports laufen. Der Export folgt auf den Dump. Eine Änderung nach dem Dump kann schon im ZIP stehen. Kommt während der Erstellung eines ZIPs eine Buchung hinzu, verwirft der Dienst dieses ZIP. So haben Journal und DATEV-Stapel denselben Buchungsstand.
+
+App und Backup brauchen dafür ein gemeinsames Volume unter `/run/haben-export`. Fehlt es, sichert das Backup weiter Datenbank und Belege, meldet aber jedes Mal fehlende Jahresarchive. In einer älteren Installation ergänzt du es einmal:
+
+- **Compose:** nur `compose.yml` neu laden ([Docker Compose](installation.md#docker-compose)), nicht `.env`, dann `docker compose up -d`.
+- **Quadlets:** `Volume=haben-backup-export:/run/haben-export` in `haben-app.container` und `Volume=haben-backup-export:/run/haben-export:ro` in `haben-backup.container` eintragen, dann `systemctl --user daemon-reload` und `systemctl --user restart haben-app`.
+- **Synology, TrueNAS, Coolify:** die aktuelle YAML einfügen und deine Werte aus der bisherigen übernehmen.
+- **Unraid:** in der **Advanced View** bei **Extra Parameters** ergänzen, in `haben` `-v haben-backup-export:/run/haben-export`, in `haben-backup` `-v haben-backup-export:/run/haben-export:ro`. Lade die Vorlagen nicht neu, das überschreibt deine Schlüssel.
+
+Für die Archive gilt:
+
+- Im ZIP liegen die Originale, `buchungen/journal.csv` und der [DATEV-Stapel](exporte.md#datev-export-für-die-steuerberatung) unter `datev/EXTF_Buchungsstapel.csv`. Der Stapel gehört zum laufenden bzw. vorigen **Wirtschaftsjahr**. Die genauen Daten stehen in `LIESMICH.txt`.
+- Fehlt die Berater- oder Mandantennummer, nennt `LIESMICH.txt` den Platzhalter, den die Kanzlei vor dem Import ersetzen muss. Das Backup vergibt keine Personenkonten. Fehlt bei eingeschalteten Personenkonten auch nur eine festgeschriebene Nummer, verwendet der ganze Stapel die Sammelkonten.
+- Das Erstellen kostet Zeit und vorübergehend Platz für beide ZIPs neben dem Dump. Mit `BACKUP_EXPORT=false` beim Dienst `backup` schaltest du es ab. Mit `STORAGE_ENCRYPTION_KEY` entfällt der Export immer, damit Belege im Backup nur mit diesem Schlüssel lesbar bleiben.
+- Bei einem Exportfehler sichert restic weiterhin Dump, Belegdateien und jedes vollständige ZIP. Den Hinweis zeigen **Einstellungen › Prüfung und Betrieb** und `haben status`. Prüfe, ob die App läuft und nur App und Backup dasselbe Volume unter `/run/haben-export` haben. Wer auf den Socket darin zugreifen kann, kann die Archive lesen.
+
+Auf dem zweiten Rechner brauchst du restic, die Adresse und Zugangsdaten des Repositorys und das Backup-Passwort. Für ein Ziel über rclone brauchst du auch dort rclone mit der passenden Konfiguration. Zum Entpacken und Prüfen nutzt die Anleitung `unzip` und `sha256sum`. Setze `RESTIC_REPOSITORY` auf dein Ziel und ersetze `SNAPSHOT` durch die Kennung aus der Liste und `2026` durch das gewünschte Jahr.
+
+```bash
+umask 077
+export RESTIC_REPOSITORY=/pfad/zum/repository
+restic snapshots --tag haben
+ziel=$(mktemp -d)
+restic restore SNAPSHOT --target "$ziel" --include '/var/lib/haben-backup/stand/Haben-*.zip'
+cd "$ziel/var/lib/haben-backup/stand"
+unzip Haben-2026.zip -d 2026
+cd 2026
+sha256sum -c pruefsummen.sha256
+```
+
+Die ZIPs und die entpackten Dateien sind unverschlüsselt. Bewahre sie geschützt auf und lösche sie nach Gebrauch.
 
 ### Uhrzeit des Backups ändern
 
@@ -69,6 +104,30 @@ systemctl --user list-timers haben-backup.timer
 ```
 
 `list-timers` zeigt in der Spalte `NEXT`, wann der nächste Lauf ansteht.
+
+### Dokumentenspeicher prüfen und aufräumen
+
+Bricht ein Upload nach dem Speichern der Datei ab, kann eine Datei ohne Verweis zurückbleiben. Die tägliche Vollprüfung zählt solche Dateien und Reste abgebrochener Schreibvorgänge (`.tmp`), sobald sie älter als 24 Stunden sind. Sie löscht nichts. Unter **Kette prüfen**, in der Wochenmail und in `haben status` siehst du die Anzahl und den belegten Platz.
+
+In `haben status --json` steht unter `speicher.verwaist` der letzte Stand mit `dateien`, `bytes` und `stand`. Bis zur ersten Zählung ist der Wert `null`. Bricht das Auflisten ab, bleibt der Wert für diesen Lauf ebenfalls `null` und das Log nennt die Ursache. Die Befunde zu fehlenden oder veränderten Dateien bleiben erhalten.
+
+Mit [`FILE_CHECK_TIME`](installation-konfiguration.md#umgebungsvariablen) kannst du die Prüfung zeitlich vom Backup trennen. Trage etwa `FILE_CHECK_TIME=02:00` in die `.env` ein und erstelle den Dienst mit `docker compose up -d --no-deps app` neu. Wenn du eine ältere Compose-Vorlage verwendest, ergänze unter `app.environment` die Zeile `FILE_CHECK_TIME: ${FILE_CHECK_TIME:-}`.
+
+Haben prüft beim ersten stündlichen Lauf ab 02:00 Uhr Berliner Zeit. Termine zwischen 23:00 Uhr und Mitternacht holt Haben nötigenfalls in der ersten Stunde des Folgetags nach. Ohne Angabe ist die Prüfung 24 Stunden nach dem letzten Lauf wieder fällig.
+
+Mit diesem Befehl siehst du den aktuellen Bestand, ohne etwas zu löschen.
+
+```bash
+docker compose exec app haben dateien-aufraeumen
+```
+
+Prüfe die Liste und deine letzte Sicherung. Wenn du die verwaisten Dateien löschen willst, führe den Befehl mit `--loeschen` aus.
+
+```bash
+docker compose exec app haben dateien-aufraeumen --loeschen
+```
+
+Bei Quadlets ersetze `docker compose exec app` durch `podman exec haben-app`. Der Befehl prüft die Verweise vor dem Löschen erneut. Dateien, die inzwischen zu einem Datensatz gehören, bleiben erhalten. Für jede gelöschte Datei gibt der Befehl Hash oder Namen des temporären Rests und die Größe aus. Die nächste Vollprüfung aktualisiert die Anzeige.
 
 ### Repository auf einem zweiten System
 
@@ -199,15 +258,15 @@ Alle `RESTORE_CHECK_DAYS` Tage (Standard 7, `0` schaltet es ab) macht der Backup
 - Er liest einen Teil der Daten im Repository (`restic check`, `RESTORE_CHECK_SUBSET`, Standard `5%`).
 - Er spielt das neue Backup in eine Wegwerf-Datenbank ein und prüft darin Hash-Kette und Siegel wie **Kette prüfen**.
 - Er vergleicht darin den letzten Eintrag mit der laufenden Datenbank.
-- Er prüft zufällige Dateien gegen ihre Prüfsumme (`RESTORE_CHECK_FILES`, Standard 20).
+- Er prüft zufällige Dateien gegen ihre Prüfsumme (`RESTORE_CHECK_FILES`, Standard 20). Verschlüsselte Belege entschlüsselt er dafür mit demselben `STORAGE_ENCRYPTION_KEY` wie die App ([Belegdateien verschlüsseln](installation-konfiguration.md#belegdateien-verschlüsseln)); eine Datei, die die App so nicht öffnen würde, lässt ihn scheitern.
 
 `RESTORE_CHECK_SUBSET` und `RESTORE_CHECK_FILES` wirken nur bei den Quadlets in `backup.env`; `compose.yml` reicht sie nicht durch. Das Ergebnis steht in der App.
 
-Der Datenbankserver braucht dafür kurzzeitig Platz für eine zweite Kopie der Datenbank. Von Hand: `docker compose exec backup restore-check.sh` bzw. mit den Quadlets `podman run` wie unten unter Wiederherstellen, mit `restore-check.sh` statt `restore.sh latest` und `/belege` nur lesend.
+Der Datenbankserver braucht dafür kurzzeitig Platz für eine zweite Kopie der Datenbank. Von Hand: `docker compose exec backup restore-check.sh` bzw. mit den Quadlets `podman run` wie unten unter Wiederherstellen, mit `restore-check.sh` statt `restore.sh latest`, `/belege` nur lesend und bei verschlüsselten Belegen `--secret haben-storage-key,type=env,target=STORAGE_ENCRYPTION_KEY`.
 
 ### Wiederherstellen
 
-`restore.sh` im Backup-Image ersetzt Datenbank und Belege vollständig durch einen Stand aus dem Backup. Es fragt vorher nach und macht nur bei `ja` weiter. Läuft die App noch oder scheitert das Einspielen, bricht es ab, ohne etwas zu ändern.
+`restore.sh` im Backup-Image ersetzt Datenbank und Belege vollständig durch einen Stand aus dem Backup. Es fragt vorher nach und macht nur bei `ja` weiter. Läuft die App noch oder scheitert das Einspielen, bricht es ab, ohne etwas zu ändern. Ebenso, wenn die Belege im Stand [verschlüsselt](installation-konfiguration.md#belegdateien-verschlüsseln) liegen, aber keine unter dem eingetragenen `STORAGE_ENCRYPTION_KEY`. Die Meldung nennt die Kennung ihres Schlüssels, den Ordner unter `enc/`. Die Kennung eines aufbewahrten Schlüssels zeigt `base64 -d <datei mit dem Schlüssel> | sha256sum | cut -c1-8`.
 
 Mit Compose:
 
@@ -215,7 +274,7 @@ Mit Compose:
 docker compose stop app
 docker compose run --rm restore          # verfügbare Stände anzeigen
 docker compose run --rm restore latest   # oder eine Snapshot-ID
-docker compose start app
+docker compose up -d
 ```
 
 Mit den Quadlets:
@@ -230,13 +289,15 @@ podman run --rm -it --network haben --env-file ~/.config/haben/backup.env -e PGH
 systemctl --user start haben-app
 ```
 
-Liegt das Repository per SFTP auf einem anderen System, gehört `-v ~/.ssh:/root/.ssh:ro` dazu, bei einem rclone-Ziel `-v ~/haben/rclone.conf:/var/lib/haben-backup/rclone.conf:ro`.
+Liegt das Repository per SFTP auf einem anderen System, gehört `-v ~/.ssh:/root/.ssh:ro` dazu, bei einem rclone-Ziel `-v ~/haben/rclone.conf:/var/lib/haben-backup/rclone.conf:ro`. Bei verschlüsselten Belegen kommt `--secret haben-storage-key,type=env,target=STORAGE_ENCRYPTION_KEY` dazu.
+
+Stammt der Stand aus der Zeit vor einem Wechsel von `STORAGE_ENCRYPTION_KEY`, liegen seine Belege unter dem damaligen Schlüssel. Trag ihn vor dem Einspielen ein, in der `.env` bzw. im Secret `haben-storage-key` wie beim Wechseln unter [Belegdateien verschlüsseln](installation-konfiguration.md#belegdateien-verschlüsseln). `docker compose up -d` gibt App und Backup den geänderten Schlüssel, `start` würde die alten Container mit dem alten starten. Zum heutigen Schlüssel kommst du danach wie bei einem Wechsel.
 
 Danach meldest du dich an und prüfst Stichproben, etwa die letzte Rechnung, den letzten Beleg und die Bankumsätze.
 
 Auf einem frischen System:
 
-1. Haben wie bei der [Installation](installation.md) einrichten, mit denselben Werten für `HABEN_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET`, das Passwort des Backups und `RESTIC_REPOSITORY`.
+1. Haben wie bei der [Installation](installation.md) einrichten, mit denselben Werten für `HABEN_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET`, `STORAGE_ENCRYPTION_KEY` (falls gesetzt), das Passwort des Backups und `RESTIC_REPOSITORY`.
 2. Nur die Datenbank starten (`docker compose up -d db` bzw. `systemctl --user start haben-db`).
 3. Die App-Rolle aus [Getrennte Datenbankrollen](installation-konfiguration.md#getrennte-datenbankrollen) anlegen; der Dump enthält keine Rollen. Ihr Passwort darf neu sein, wenn `DATABASE_URL` dazu passt.
 4. Den Stand wie oben wiederherstellen und die App starten.
@@ -259,7 +320,7 @@ Die App auf dem alten System bleibt gestoppt, sonst arbeiten zwei Instanzen nebe
 ### Update zurücknehmen
 
 1. Vor dem Update ein Backup machen (`docker compose exec backup backup.sh` bzw. `systemctl --user start haben-backup`), wie unter [Updates](#updates).
-2. Geht nach dem Update etwas schief: die vorherige Version fest eintragen, in `compose.override.yml` beim Dienst `app` etwa `image: tristanteu/haben:x.y.z` (der [Compose-Generator](compose-generator.md) setzt den Tag für alle Dienste), im Quadlet `Image=docker.io/tristanteu/haben:x.y.z`.
+2. Geht nach dem Update etwas schief: die vorherige Version fest eintragen, in `compose.override.yml` beim Dienst `app` und, mit [Secrets als Dateien](installation-konfiguration.md#secrets-als-dateien), auch beim Dienst `migrate` etwa `image: tristanteu/haben:x.y.z` (der [Compose-Generator](compose-generator.md) setzt den Tag für alle Dienste, die er erzeugt), im Quadlet `Image=docker.io/tristanteu/haben:x.y.z`. Bei einer Instanz aus dem [Werkzeug](installation-instanzen.md#mit-dem-werkzeug) stehen die Zeilen `image:` für `app`, `db`, `backup` und `restore` dort, sobald `neu` oder `update` sie eingetragen hat; du änderst bei allen vier die Version. `update --version` nimmt keine ältere Version, weil die Datenbank dann schon migriert ist.
 3. Den Stand von vor dem Update einspielen, wie oben unter [Wiederherstellen](#wiederherstellen). Die Snapshot-ID zeigt `restore.sh` ohne Argument; `latest` passt nur, wenn seit dem Update kein Backup mehr lief.
 4. Die App starten (`docker compose up -d` bzw. `systemctl --user daemon-reload && systemctl --user start haben-app`).
 
@@ -269,7 +330,7 @@ Nur das alte Image ohne das alte Backup reicht nicht: Die alte Version startet d
 
 **Dauerbelege aus Versionen vor 0.17.0:** Ist an einer Vorlage noch ein Privatanteil in Prozent gespeichert, starte Haben einmal mit Version 0.17.0 oder 0.18.0 (Version fest eintragen wie unter [Update zurücknehmen](#update-zurücknehmen)). Beim Start stellt diese Version den Privatanteil auf eine Entnahmezeile um. Danach kannst du auf die aktuelle Version aktualisieren. Das gilt auch beim Einspielen eines Backups aus der Zeit vor 0.17.0.
 
-Welche Version die neueste ist, zeigt **Einstellungen › Prüfung und Betrieb › Version**. Vor jedem Update ein Backup machen; nur damit lässt sich das Update zurücknehmen, siehe [Update zurücknehmen](#update-zurücknehmen). Die Migrationen laufen beim Start der App; schlägt eine fehl, startet sie nicht, und der Grund steht im Log. Mit Compose:
+Welche Version die neueste ist, zeigt **Einstellungen › Prüfung und Betrieb › Version**. Vor jedem Update ein Backup machen; nur damit lässt sich das Update zurücknehmen, siehe [Update zurücknehmen](#update-zurücknehmen). Die Migrationen laufen beim Start der App; schlägt eine fehl, startet sie nicht, und der Grund steht im Log. Mit [Secrets als Dateien](installation-konfiguration.md#secrets-als-dateien) migriert vorher der Dienst `migrate`, der Grund steht dann in `docker compose logs migrate`. Mit Compose:
 
 ```sh
 docker compose exec backup backup.sh   # Stand vor dem Update sichern
@@ -285,6 +346,8 @@ podman pull docker.io/tristanteu/haben-backup:latest
 ```
 
 `podman auto-update` erfasst nur laufende Container. Das Backup läuft bloß kurz, sein Image holst du deshalb mit `podman pull`.
+
+Für die Jahresarchive im Backup braucht eine ältere Installation einmal [ein weiteres Volume](#jahresarchive-ohne-haben-lesen).
 
 - **Automatisch:** `haben-app.container` und `haben-db.container` tragen `AutoUpdate=registry`; mit `systemctl --user enable --now podman-auto-update.timer` prüft Podman täglich selbst auf neue Images.
 - **Fester Stand:** Lade die Quadlet-Vorlagen mit `TAG=vx.y.z` und setze `Image=` in `haben-app.container`, `haben-db.container` und `haben-backup.container` jeweils auf den Image-Tag `x.y.z`.
@@ -322,7 +385,7 @@ Belege mit § 13b oder innergemeinschaftlichem Erwerb und Zahlungen auf Ausgangs
 
 Stimmt alles, ändert sich nichts. **Bei einer Abweichung startet Haben nicht**; im Log stehen Jahr, Zeitraum und Befund mit beiden Beträgen, die Daten bleiben unverändert. Dann gibt es zwei Wege:
 
-- **Auf der bisherigen Version bleiben**, bis das Jahr erklärt ist: das Image auf die letzte Version vor dem Update festsetzen (`tristanteu/haben:x.y.z`; die Version nennt die Release-Notiz). Eine Berichtigung eines solchen Jahres geht nur mit dieser Version.
+- **Auf der bisherigen Version bleiben**, bis das Jahr erklärt ist: das Image auf die letzte Version vor dem Update festsetzen (`tristanteu/haben:x.y.z`, mit Secrets als Dateien auch beim Dienst `migrate`; die Version nennt die Release-Notiz). Eine Berichtigung eines solchen Jahres geht nur mit dieser Version.
 - **Die Abweichung übernehmen:** `HABEN_ABWEICHUNG_UEBERNEHMEN=2026` setzen (mehrere Jahre mit Komma) und neu starten. Gesendete Meldungen bleiben, wie sie sind; alles Offene rechnet aus dem Journal, und eine [berichtigte Voranmeldung](umsatzsteuer.md#berichtigte-anmeldung) in diesem Jahr beginnt mit den gesendeten Werten. Die Befunde stehen im Änderungsprotokoll.
 
 > [!WARNING]

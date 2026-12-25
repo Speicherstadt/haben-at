@@ -1,12 +1,25 @@
-import { RECHTSFORM_KEYS, RECHTSFORMEN, isKapitalgesellschaft, isEinzelunternehmen, rechtsformBuchungsgleich, type Rechtsform } from "@haben/core";
+import {
+  MONTHS,
+  RECHTSFORM_KEYS,
+  RECHTSFORMEN,
+  bilanziert,
+  isKapitalgesellschaft,
+  isEinzelunternehmen,
+  rechtsformBuchungsgleich,
+  wirtschaftsjahr,
+  type Rechtsform,
+} from "@haben/core";
 import { useState } from "react";
 import { formatDate } from "../../lib/format.ts";
+import { land } from "../../lib/land.ts";
 import { datumFehler } from "../../lib/use-submit-check.ts";
 import type { getCompany } from "../../server/functions/company.ts";
 import type { loadCompany } from "../../server/modules/stammdaten/index.ts";
 import { DatumFeld } from "../DatumFeld.tsx";
 import { Field } from "../Field.tsx";
+import { GewinnermittlungWahl } from "../GewinnermittlungWahl.tsx";
 import { elsterHinweis } from "./ElsterLuecken.tsx";
+import { ErsteMeldungen } from "./ErsteMeldungen.tsx";
 
 type Firma = Awaited<ReturnType<typeof loadCompany>>;
 type Sperren = Awaited<ReturnType<typeof getCompany>>["locks"];
@@ -107,7 +120,7 @@ export function Steuern({
               // Wie bei der Steuernummer: formatieren beim Tippen am Ende und beim Verlassen
               onChange={(e) => ustId.onWert(e.target.value, { formatieren: e.target.selectionStart === e.target.value.length, verlassen: false })}
               onBlur={(e) => ustId.onWert(e.target.value, { formatieren: true, verlassen: true })}
-              placeholder="DE123456789"
+              placeholder={land.eigeneUstId.beispiel}
               className="mono"
               spellCheck={false}
               autoCapitalize="off"
@@ -126,6 +139,8 @@ export function Steuern({
                 ? "Anlage EÜR und Umsatzsteuer für die GbR. Die Gewinnanteile stehen unter Jahreserklärung › Feststellung."
                 : "Mit Privatkonten, Anlage EÜR und Einkommensteuer.")
           }
+          announceHint
+          describedBy={rechtsform === "ek" ? "rechtsform-ek-hint" : undefined}
         >
           {(control) => (
             <select
@@ -143,23 +158,45 @@ export function Steuern({
           )}
         </Field>
       </div>
-      {rechtsform === "ek" && (
-        <p className="field-hint">
-          Haben führt e.K. derzeit mit EÜR und Privatkonten. Wenn du bilanzieren musst oder möchtest, unterstützt Haben dieses Verfahren für e.K. noch nicht.
-        </p>
-      )}
-      {!gesellschaft && (
+      {gesellschaft && <WirtschaftsjahrBeginn company={company} gesperrt={locks.wirtschaftsjahr} />}
+      <GewinnUndEinkunftsart company={company} rechtsform={rechtsform} leer={elsterLeer("einkunftsart")} />
+      <Versteuerung company={company} locks={locks} />
+      <Umsatzsteuer company={company} locks={locks} regel={regel} error={error} />
+      <ErsteMeldungen company={company} />
+    </section>
+  );
+}
+
+/** Die Vorgabe für den e.K. steht in der Live-Region der Rechtsform. Die Auswahl der Einkunftsart wird beim Wechsel neu aufgebaut. */
+function GewinnUndEinkunftsart({ company, rechtsform, leer }: { company: Firma; rechtsform: Rechtsform; leer: boolean }) {
+  const eingetragen = rechtsform === "ek";
+  return (
+    <>
+      <div id="rechtsform-ek-hint" className="field-hint" aria-live="polite">
+        {eingetragen && (
+          <>
+            Privatkonten bleiben auch bei Bilanzierung erhalten. Den Bilanzbeginn bereitest du unter „Gewinnermittlung“ in den Firmendaten vor.{" "}
+            <span id="einkunftsart-ek-hint">Für eingetragene Kaufleute ist als Einkunftsart „Gewerbebetrieb“ vorausgewählt.</span>
+          </>
+        )}
+      </div>
+      <GewinnermittlungWahl company={company} />
+      {!bilanziert(rechtsform) && (
         <div className="form-row cols-2">
-          <Field label="Einkunftsart" hint={elsterHinweis(elsterLeer("einkunftsart"), "Für die Anlage EÜR")}>
+          <Field
+            label="Einkunftsart"
+            describedBy={eingetragen ? "einkunftsart-ek-hint" : undefined}
+            hint={elsterHinweis(leer, "Für die Einkommensteuer und gegebenenfalls die Anlage EÜR")}
+          >
             {(control) => (
               <select
-                key={rechtsform === "ek" ? "ek" : "normal"}
+                key={eingetragen ? "ek" : "normal"}
                 {...control}
                 name="einkunftsart"
-                defaultValue={rechtsform === "ek" ? "gewerbe" : (company.einkunftsart ?? "")}
+                defaultValue={eingetragen ? "gewerbe" : (company.einkunftsart ?? "")}
               >
                 <option value="">Bitte wählen</option>
-                <option value="selbstaendig" disabled={rechtsform === "ek"}>
+                <option value="selbstaendig" disabled={eingetragen}>
                   Selbständige Arbeit (freier Beruf, z. B. Entwickler, Berater)
                 </option>
                 <option value="gewerbe">Gewerbebetrieb</option>
@@ -168,9 +205,46 @@ export function Steuern({
           </Field>
         </div>
       )}
-      <Versteuerung company={company} locks={locks} />
-      <Umsatzsteuer company={company} locks={locks} regel={regel} error={error} />
-    </section>
+    </>
+  );
+}
+
+const tagMonat = (datum: string) => `${datum.slice(8, 10)}.${datum.slice(5, 7)}.`;
+
+/** Monat mit den Tagen seines Wirtschaftsjahres, etwa „Oktober (01.10. bis 30.09.)“ */
+function beginnText(monat: number): string {
+  if (monat === 1) return "Januar (Kalenderjahr)";
+  const { von, bis } = wirtschaftsjahr(2026, { beginnMonat: monat })!;
+  // Februar endet im Schaltjahr am 29.: „bis Ende Februar“ statt eines festen Tages
+  return `${MONTHS[monat - 1]} (${tagMonat(von)} bis ${bis.slice(5, 7) === "02" ? "Ende Februar" : tagMonat(bis)})`;
+}
+
+/** Beginn des Wirtschaftsjahres (#2881), nur GmbH und UG; nach der ersten Buchung gesperrt (settings-guard.ts) */
+function WirtschaftsjahrBeginn({ company, gesperrt }: { company: Firma; gesperrt: string | null }) {
+  const hint =
+    "Ein Wirtschaftsjahr heißt nach dem Jahr, in dem es endet: 01.10.2025 bis 30.09.2026 ist 2026, angezeigt als „2025/26“. Umsatzsteuer und Lohn bleiben beim Kalenderjahr.";
+  return (
+    <div className="form-row cols-2">
+      <Field label="Beginn des Wirtschaftsjahres" hint={gesperrt ? `${hint} ${gesperrt}` : hint}>
+        {(control) => (
+          <>
+            {gesperrt && <input type="hidden" name="wirtschaftsjahrBeginn" value={company.wirtschaftsjahrBeginn} />}
+            <select
+              {...control}
+              name={gesperrt ? undefined : "wirtschaftsjahrBeginn"}
+              defaultValue={company.wirtschaftsjahrBeginn}
+              disabled={Boolean(gesperrt)}
+            >
+              {MONTHS.map((_, i) => (
+                <option key={i + 1} value={i + 1}>
+                  {beginnText(i + 1)}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+      </Field>
+    </div>
   );
 }
 
@@ -215,23 +289,32 @@ function Versteuerung({ company, locks }: { company: Firma; locks: Sperren }) {
 }
 
 /**
- * Haken „Kleinunternehmer“ und „Regelbesteuerung ab“ (#2772). Das Feld steht ohne Haken da, wenn es den Kleinunternehmer
- * gibt oder gab: beim Ausschalten mit dem Vorschlag 1. Januar, sonst mit dem gespeicherten Tag oder leer zum Nachtragen.
+ * Haken „Kleinunternehmer“ und „Regelbesteuerung ab“ (#2772). Das Feld steht ohne Haken immer da: beim Ausschalten mit dem
+ * Vorschlag 1. Januar, sonst mit dem gespeicherten Tag oder leer zum Nachtragen, auch ohne früheren Kleinunternehmer (#3540).
  * Ein gespeicherter Tag lässt sich verschieben, nicht leeren (regelbesteuerungAbNach in @haben/core).
  */
 export function useRegelbesteuerung(company: Firma, angaben: Angaben) {
   const [kleinunternehmer, setKleinunternehmer] = useState(company.kleinunternehmer);
   const [ab, setAb] = useState(company.regelbesteuerungAb ?? "");
   const pflicht = company.regelbesteuerungAb !== null;
-  const feld = !kleinunternehmer && (company.kleinunternehmer || pflicht || angaben.warKleinunternehmer);
+  const feld = !kleinunternehmer;
+  const nachtrag = !company.kleinunternehmer && !pflicht && !angaben.warKleinunternehmer;
   function umschalten(neu: boolean) {
     setKleinunternehmer(neu);
     if (!neu && company.kleinunternehmer && ab === "") setAb(angaben.vorschlag);
   }
   const problem = !feld || (ab === "" && !pflicht) ? null : datumFehler(ab, "0001-01-01", angaben.heute);
-  return { kleinunternehmer, umschalten, ab, setAb, feld, pflicht, heute: angaben.heute, fehler: { regelbesteuerungAb: problem } };
+  return { kleinunternehmer, umschalten, ab, setAb, feld, pflicht, nachtrag, heute: angaben.heute, fehler: { regelbesteuerungAb: problem } };
 }
 type Regelbesteuerung = ReturnType<typeof useRegelbesteuerung>;
+
+function regelbesteuerungAbHinweis(warAngehakt: boolean, regel: Regelbesteuerung): string {
+  if (warAngehakt) {
+    return "Bis zum Vortag bleibt es beim Kleinunternehmer. Lag der Umsatz im Vorjahr über 25.000 €, gilt die Regelbesteuerung ab 1. Januar (§ 19 Abs. 1 UStG). Leer: ab heute.";
+  }
+  if (regel.nachtrag) return "Nur ausfüllen, wenn du vorher Kleinunternehmer warst. Bis zum Vortag gilt dann die Kleinunternehmerregelung.";
+  return `Spätestens ${formatDate(regel.heute)}. Beim Verschieben zählt der frühere Wechseltag. Liegen Original und Storno samt Leistung ab diesem Tag, sperren sie ihn nicht. Gesendete Voranmeldungen sperren ihn weiterhin.`;
+}
 
 function Umsatzsteuer({ company, locks, regel, error }: { company: Firma; locks: Sperren; regel: Regelbesteuerung; error: Fehler }) {
   return (
@@ -260,15 +343,7 @@ function Umsatzsteuer({ company, locks, regel, error }: { company: Firma; locks:
       </div>
       {regel.feld && (
         <div className="form-row cols-2">
-          <Field
-            label="Regelbesteuerung ab"
-            hint={
-              company.kleinunternehmer
-                ? "Bis zum Vortag bleibt es beim Kleinunternehmer. Lag der Umsatz im Vorjahr über 25.000 €, gilt die Regelbesteuerung ab 1. Januar (§ 19 Abs. 1 UStG). Leer: ab heute."
-                : `Bis zum Vortag galt der Kleinunternehmer. Verschieben geht, solange ab dem früheren Tag nichts gebucht, festgeschrieben oder gemeldet ist; spätestens ${formatDate(regel.heute)}.`
-            }
-            error={error("regelbesteuerungAb")}
-          >
+          <Field label="Regelbesteuerung ab" hint={regelbesteuerungAbHinweis(company.kleinunternehmer, regel)} error={error("regelbesteuerungAb")}>
             {(control) => (
               <DatumFeld {...control} name="regelbesteuerungAb" value={regel.ab} onChange={regel.setAb} max={regel.heute} required={regel.pflicht} />
             )}

@@ -5,6 +5,7 @@ import {
   monthsOfPeriod,
   normalizeUstId,
   periodKey,
+  periodLabel,
   ustIdAufbauProblem,
   ustIdProblem,
   zmBerichtigung,
@@ -15,12 +16,12 @@ import {
   type VatPeriod,
   type ZmArt,
   type ZmZeile,
+  kalenderjahr,
 } from "@haben/core";
 import { buildZmXml, type ElsterClient, type ElsterResult } from "@haben/elster";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { withActor } from "../../db/actor.ts";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
-import { PRODUKT_VERSION, uebermitteln, type ElsterVorgang } from "../elster/index.ts";
+import { type Abgabeart, PRODUKT_VERSION, protokollSpalten, SPERRE, uebermitteln, type ElsterVorgang } from "../elster/index.ts";
 import { loadCompany } from "../stammdaten/index.ts";
 import { vatFiguresContext, computeVatFigures } from "./vat-figures.ts";
 import { VatError } from "./vat.ts";
@@ -267,7 +268,7 @@ export type ZmOverview = Awaited<ReturnType<typeof zmOverview>>;
  */
 export async function zmQuartale(q: Db | Tx = db): Promise<(VatPeriod & { sent: boolean })[]> {
   const rc = and(inArray(schema.invoices.taxTreatment, ["reverse_charge", "ig_lieferung"]), isNull(schema.invoices.lexofficeVoucherId));
-  const quarter = (date: string) => ({ year: Number(date.slice(0, 4)), month: 40 + Math.ceil(Number(date.slice(5, 7)) / 3) });
+  const quarter = (date: string) => ({ year: kalenderjahr(date), month: 40 + Math.ceil(Number(date.slice(5, 7)) / 3) });
   const [issued, writeOffs, sent, vermerkt] = await Promise.all([
     q
       .selectDistinct({
@@ -308,6 +309,15 @@ export interface ZmSubmitOptions {
   herstellerId?: string;
 }
 
+export const zmAbgabe: Abgabeart<{ period: VatPeriod; berichtigt: boolean; zeilen: ZmZeile[] }, "zm"> = {
+  art: "zm",
+  titel: ({ period }) => `Zusammenfassende Meldung ${periodLabel(period)}`,
+  protokollieren: async (tx, versuch) => {
+    const { period, berichtigt, zeilen } = versuch.daten;
+    await tx.insert(schema.zmSubmissions).values({ year: period.year, month: period.month, berichtigt, zeilen, ...protokollSpalten(versuch) });
+  },
+};
+
 /**
  * Prüft oder übermittelt die Meldung eines Quartals. Nach der ersten Echtübermittlung geht jede weitere als Berichtigung
  * mit den geänderten Zeilen; stimmt der gemeldete Stand, gibt es nichts mehr zu senden. Jeder Versuch landet in
@@ -316,7 +326,8 @@ export interface ZmSubmitOptions {
 export function submitZm(actor: string, client: ElsterClient, options: ZmSubmitOptions): Promise<ElsterResult> {
   const { period } = options;
   return uebermitteln(client, {
-    sperre: `haben.zm.${periodKey(period)}`,
+    actor,
+    sperre: SPERRE.zm(period),
     vorgang: options.kind,
     herstellerId: options.herstellerId,
     pin: options.pin,
@@ -338,26 +349,9 @@ export function submitZm(actor: string, client: ElsterClient, options: ZmSubmitO
         produktVersion: PRODUKT_VERSION,
         test,
       });
-      return { xml, daten: gesendet };
+      return { xml, daten: { period, berichtigt: gesendet.berichtigt, zeilen: gesendet.zeilen } };
     },
-    protokollieren: (result, xml, gesendet) =>
-      withActor(actor, (tx) =>
-        tx.insert(schema.zmSubmissions).values({
-          year: period.year,
-          month: period.month,
-          berichtigt: gesendet.berichtigt,
-          zeilen: gesendet.zeilen,
-          kind: options.kind,
-          ok: result.ok,
-          code: result.code,
-          message: result.message,
-          transferTicket: result.transferTicket ?? null,
-          requestXml: xml,
-          responseXml: result.responseXml,
-          serverResponseXml: result.serverResponseXml,
-          protocolPdf: result.pdf ? Buffer.from(result.pdf) : null,
-        }),
-      ),
+    abgabe: zmAbgabe,
   });
 }
 

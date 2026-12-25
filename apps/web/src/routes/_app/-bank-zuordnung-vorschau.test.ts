@@ -9,8 +9,18 @@ vi.mock("../../components/PreviewDialog.tsx", () => ({
   PreviewDialog: ({ label, caption, children }: { label: string; caption: ReactNode; children: ReactNode }) =>
     createElement("div", { "data-label": label }, createElement("span", { className: "caption" }, caption), children),
 }));
+// „Öffnen“ kommt erst im Browser in die Leiste (`createToolbar`); hier steht es mit derselben Adresse hinter der Ansicht
+vi.mock("../../components/Belegansicht.tsx", async (original) => {
+  const echt = await original<typeof import("../../components/Belegansicht.tsx")>();
+  const { createElement: element, Fragment } = await import("react");
+  return {
+    ...echt,
+    Belegansicht: (props: Parameters<typeof echt.Belegansicht>[0]) =>
+      element(Fragment, null, element(echt.Belegansicht, props), element(echt.Oeffnen, { oeffnen: props.oeffnen, eng: false })),
+  };
+});
 import type { Allocation } from "./-bank-daten.ts";
-import { ZuordnungVorschau } from "./-bank-zuordnung-vorschau.tsx";
+import { vorschauZiel, ZuordnungVorschau } from "./-bank-zuordnung-vorschau.tsx";
 
 const zuordnung = (z: Partial<Allocation>) =>
   ({
@@ -28,7 +38,7 @@ const zuordnung = (z: Partial<Allocation>) =>
   }) as Allocation;
 
 const vorschau = (a: Allocation, titel: string) =>
-  renderToStaticMarkup(createElement(ZuordnungVorschau, { offen: { a, titel, knopf: {} as HTMLButtonElement }, onClose: () => {} }));
+  renderToStaticMarkup(createElement(ZuordnungVorschau, { offen: { ziel: vorschauZiel(a)!, titel, knopf: {} as HTMLButtonElement }, onClose: () => {} }));
 
 describe("Vorschau unter „Zugeordnet“ zeigt das richtige Ziel (#2187, Review)", () => {
   it("Rechnung: das gespeicherte PDF der Rechnung, nicht ein Beleg", () => {
@@ -50,6 +60,8 @@ describe("Vorschau unter „Zugeordnet“ zeigt das richtige Ziel (#2187, Review
       "Beleg Werkzeug Kontor KG (WK-88213)",
     );
     expect(html).toContain('<span class="caption">quittung-7.png</span>');
-    expect(html).toContain('<img src="/api/beleg/b3" alt="Beleg quittung-7.png"');
+    // Das Bild zeigt erst im Browser der Viewer; vom Server steht die Belegansicht da, „Öffnen“ zur Datei am Ende der Leiste
+    expect(html).toContain('<div class="beleg-ansicht">');
+    expect(html).toContain('href="/api/beleg/b3"');
   });
 });

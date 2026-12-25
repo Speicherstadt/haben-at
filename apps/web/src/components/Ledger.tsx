@@ -1,17 +1,18 @@
-import { MONTHS, formatEuro, saldoAnzeige, saldoSeite, type Kontenrahmen } from "@haben/core";
+import { formatEuro, kalenderjahr, saldoAnzeige, saldoSeite, type Kontenrahmen } from "@haben/core";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import { formatDate } from "../lib/format.ts";
 import { siehtSeite } from "../lib/rollen.ts";
+import { monateImJahr } from "../lib/jahre.ts";
 
-export const ZEITRAEUME: [string, string][] = [
-  ["jahr", "Ganzes Jahr"],
-  ["q1", "1. Quartal"],
-  ["q2", "2. Quartal"],
-  ["q3", "3. Quartal"],
-  ["q4", "4. Quartal"],
-  ...MONTHS.map((m, i): [string, string] => [`m${i + 1}`, m]),
-];
+/** Auswahl des Zeitraums: Jahr, Quartale, Monate in der Reihenfolge des Wirtschaftsjahres mit Kalenderjahr (#2881) */
+export function zeitraeume(jahr: number, beginnMonat: number): { value: string; label: string }[] {
+  return [
+    { value: "jahr", label: "Ganzes Jahr" },
+    ...[1, 2, 3, 4].map((q) => ({ value: `q${q}`, label: `${q}. Quartal` })),
+    ...monateImJahr(jahr, beginnMonat).map((m) => ({ value: `m${m.index + 1}`, label: m.name })),
+  ];
+}
 
 /**
  * Saldo eines Kontos in Alltagssprache: Erlöse und Aufwand als positiver Betrag, Bestandskonten
@@ -41,6 +42,7 @@ export const JOURNAL_SOURCE = {
   document: "Beleg",
   allocation: "Bank",
   asset: "Anlage",
+  fahrzeug: "Fahrzeug",
   pauschale: "Pauschale",
   pauschaleArbeitszimmer: "Arbeitszimmer",
   kasse: "Kasse",
@@ -58,7 +60,9 @@ export type JournalSource = keyof typeof JOURNAL_SOURCE;
  * Detailseite des Vorgangs hinter einer Buchung; bei einer Bankzuordnung ihr Umsatz im Bankabgleich (#1855), bei einer
  * übernommenen Buchung mit Verweis ihr Beleg im Archiv (#2651)
  */
-export type Vorgang = { to: "/rechnungen/$id" | "/belege/$id" | "/anlagen/$id" | "/archiv/beleg/$id"; id: string } | { to: "/bank"; umsatz: string };
+export type Vorgang =
+  | { to: "/rechnungen/$id" | "/belege/$id" | "/anlagen/$id" | "/anlagen/fahrzeuge/$id" | "/archiv/beleg/$id"; id: string }
+  | { to: "/bank"; umsatz: string };
 
 /** Herkunft einer Pauschale; die Jahrespauschale Arbeitszimmer hat eine eigene (#2391), steht aber auf derselben Seite */
 export const istPauschale = (sourceType: string): boolean => sourceType === "pauschale" || sourceType === "pauschaleArbeitszimmer";
@@ -81,6 +85,7 @@ export function vorgangZurHerkunft(e: {
   // Verrechnung mit einer Kundenkorrektur (#877) bzw. zweier Belege (#786): auf den Vorgang, nicht auf die Bank
   if (e.sourceType === "verrechnung") return vorgangZumBeleg(e);
   if (e.sourceType === "asset") return { to: "/anlagen/$id", id: e.sourceId };
+  if (e.sourceType === "fahrzeug") return { to: "/anlagen/fahrzeuge/$id", id: e.sourceId };
   // Zahlung über die Bank (#1855): Quelle ist die Zuordnung, und die hängt an ihrem Umsatz
   if (e.sourceType === "allocation" && e.transactionId) return { to: "/bank", umsatz: e.transactionId };
   // Übernommene Buchung mit Verweis auf ihren Beleg (#2651): das Original im Archiv
@@ -135,7 +140,8 @@ export function BuchungLinks({ buchungen }: { buchungen: { id: string; date: str
 /** Eine Buchung im Journal ihres Monats, mit Anker auf ihre Zeile; auch der Storno-Hinweis am Beleg nutzt ihn */
 export function BuchungLink({ id, date, children }: { id: string; date: string; children?: ReactNode }) {
   return (
-    <Link to="/buchungen" search={{ jahr: Number(date.slice(0, 4)), monat: Number(date.slice(5, 7)) }} hash={`buchung-${id}`}>
+    // Das Journal blättert nach Kalendermonaten (jahr und monat wie ein Voranmeldungszeitraum)
+    <Link to="/buchungen" search={{ jahr: kalenderjahr(date), monat: Number(date.slice(5, 7)) }} hash={`buchung-${id}`}>
       {children}
     </Link>
   );

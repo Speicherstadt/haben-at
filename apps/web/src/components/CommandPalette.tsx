@@ -4,6 +4,7 @@ import { sichtbareAktionen } from "../lib/aktionen.ts";
 import { buildActionSection, buildPageSection, DATEN_AB_ZEICHEN, buildRemoteSections, type PaletteItem, statusMessage } from "../lib/befehlspalette.ts";
 import { moveActive } from "../lib/combobox.ts";
 import { type EigeneSeiteNav, sichtbareNavSeiten } from "../lib/navigation.ts";
+import { useGewaehlterModus } from "../lib/use-modus.ts";
 import { type CommandPaletteResult, searchCommandPalette } from "../server/functions/search.ts";
 import { isDialogOpen } from "./ConfirmDialog.tsx";
 import { useRecentPalette } from "./use-recent-palette.ts";
@@ -23,6 +24,7 @@ export interface CommandPaletteProps {
   onNavigate?: () => void;
   inhaber: boolean;
   gesellschaft: boolean;
+  bilanz: boolean;
   gbr?: boolean;
   hatMitarbeiter: boolean;
   /** Ausgeblendete Bereiche (#266): ihre Menüpunkte fehlen hier wie in der Navigation */
@@ -90,7 +92,7 @@ function useShortcutKey(open: boolean, openerRef: RefObject<HTMLElement | null>,
 
 function navigatePaletteItem(router: ReturnType<typeof useRouter>, item: Exclude<PaletteItem, { kind: "command" }>) {
   if (item.kind === "page") {
-    if (item.page.externalUrl) window.open(item.page.externalUrl, "_blank", "noopener,noreferrer");
+    if (item.page.externalTarget) window.open(item.page.to, item.page.externalTarget, "noopener,noreferrer");
     else if (item.page.settingsArea) void router.navigate({ to: "/einstellungen", search: { bereich: item.page.settingsArea } });
     else if (item.page.params) void router.navigate({ to: "/seiten/$id", params: item.page.params });
     else void router.navigate({ to: item.page.to });
@@ -220,22 +222,25 @@ function usePaletteSections(
   {
     inhaber,
     gesellschaft,
+    bilanz,
     gbr,
     hatMitarbeiter,
     ausgeblendet,
     eigeneSeiten,
     oidcOnly,
-  }: Pick<CommandPaletteProps, "inhaber" | "gesellschaft" | "gbr" | "hatMitarbeiter" | "ausgeblendet" | "eigeneSeiten" | "oidcOnly">,
+  }: Pick<CommandPaletteProps, "inhaber" | "gesellschaft" | "bilanz" | "gbr" | "hatMitarbeiter" | "ausgeblendet" | "eigeneSeiten" | "oidcOnly">,
 ) {
   const { remote, loading, resetRemote } = useRemotePaletteSearch(open, trimmed);
   const recent = useRecentPalette(open && trimmed === "", inhaber);
+  // Links des Betreibers mit `mode = true` öffnen mit der gewählten Darstellung (#3394)
+  const modus = useGewaehlterModus();
   const pages = useMemo(
-    () => sichtbareNavSeiten({ inhaber, gesellschaft, gbr, hatMitarbeiter, ausgeblendet, eigeneSeiten, oidcOnly }),
-    [inhaber, gesellschaft, gbr, hatMitarbeiter, ausgeblendet, eigeneSeiten, oidcOnly],
+    () => sichtbareNavSeiten({ inhaber, gesellschaft, bilanz, gbr, hatMitarbeiter, ausgeblendet, eigeneSeiten, oidcOnly, modus }),
+    [inhaber, gesellschaft, bilanz, gbr, hatMitarbeiter, ausgeblendet, eigeneSeiten, oidcOnly, modus],
   );
   const aktionen = useMemo(
-    () => sichtbareAktionen({ inhaber, gesellschaft, hatMitarbeiter, ausgeblendet }),
-    [inhaber, gesellschaft, hatMitarbeiter, ausgeblendet],
+    () => sichtbareAktionen({ inhaber, gesellschaft, bilanz, hatMitarbeiter, ausgeblendet }),
+    [inhaber, gesellschaft, bilanz, hatMitarbeiter, ausgeblendet],
   );
   const sections = useMemo(() => {
     const pageSection = buildPageSection(pages, trimmed);

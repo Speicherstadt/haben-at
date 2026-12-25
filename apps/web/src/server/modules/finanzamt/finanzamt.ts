@@ -1,4 +1,5 @@
-import { isEinzelunternehmen } from "@haben/core";
+import { einzelBilanzgewinn } from "../jahreserklaerung/index.ts";
+import { gewinnermittlungImJahr, isEinzelunternehmen, kalenderjahrZeitraum, kalenderjahr } from "@haben/core";
 import { UserError } from "../../errors.ts";
 import { isKapitalgesellschaft, toElsterSteuernummer, type Cents, type Rechtsform } from "@haben/core";
 import {
@@ -17,11 +18,9 @@ import {
 import { desc } from "drizzle-orm";
 import { z } from "zod";
 import { companyIssueSentences, loadCompany } from "../stammdaten/index.ts";
-import { withActor } from "../../db/actor.ts";
 import { db, schema } from "../../db/index.ts";
 import { euerForYear } from "../auswertungen/index.ts";
-import { PRODUKT_VERSION, SENDEN, uebermitteln } from "../elster/index.ts";
-import { createHash } from "node:crypto";
+import { type Abgabeart, PRODUKT_VERSION, protokollSpalten, SENDEN, SPERRE, uebermitteln } from "../elster/index.ts";
 import { today } from "../../today.ts";
 
 export class FinanzamtError extends UserError {}
@@ -65,17 +64,18 @@ export const messageSchema = z.discriminatedUnion("topic", [
 
 export type MessageInput = z.input<typeof messageSchema>;
 
-const dayOfYear = (date: string) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${date.slice(0, 4)}-01-01T00:00:00Z`)) / 86_400_000) + 1;
+const dayOfYear = (date: string) =>
+  Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${kalenderjahrZeitraum(kalenderjahr(date)).von}T00:00:00Z`)) / 86_400_000) + 1;
 
 export interface PrepaymentBasis {
   year: number;
   /** Stichtag der Zahlen (heute) */
   until: string;
-  /** Gewinn laut EÜR vom 1. Januar bis heute */
+  /** Steuerlicher Gewinn des laufenden Jahres */
   profitSoFar: Cents;
   /** Auf das Jahr hochgerechnet (taggenau) */
   profitForecast: Cents;
-  /** Gewinn des Vorjahres laut EÜR */
+  /** Steuerlicher Gewinn des Vorjahres */
   profitLastYear: Cents;
   einkunftsart: "gewerbe" | "selbstaendig" | null;
 }
@@ -93,17 +93,20 @@ export async function prepaymentBasisFor(rechtsform: Rechtsform, today: string):
  * Eine Steuer schätzt Haben nicht (#2739); die gewünschte Vorauszahlung trägt man selbst ein.
  */
 export async function prepaymentBasis(today: string): Promise<PrepaymentBasis> {
-  const year = Number(today.slice(0, 4));
+  const year = kalenderjahr(today);
   const company = await loadCompany();
   nurEinzelunternehmen(company.rechtsform, "Der Antrag auf Herabsetzung der Einkommensteuer-Vorauszahlungen");
-  const [current, last] = await Promise.all([euerForYear(year), euerForYear(year - 1)]);
+  const gewinnImJahr = async (jahr: number) =>
+    gewinnermittlungImJahr(company, jahr) === "bilanz" ? einzelBilanzgewinn(jahr) : { ...(await euerForYear(jahr)), uebergang: 0 };
+  const [current, last] = await Promise.all([gewinnImJahr(year), gewinnImJahr(year - 1)]);
   const days = dayOfYear(today);
-  const daysInYear = dayOfYear(`${year}-12-31`);
+  const daysInYear = dayOfYear(kalenderjahrZeitraum(year).bis);
   return {
     year,
     until: today,
     profitSoFar: current.gewinn,
-    profitForecast: Math.round((current.gewinn * daysInYear) / days / 100) * 100,
+    // Die feststehende Übergangskorrektur zählt einmal, nur der laufende Gewinn wird hochgerechnet.
+    profitForecast: Math.round(((current.gewinn - current.uebergang) * daysInYear) / days / 100) * 100 + current.uebergang,
     profitLastYear: last.gewinn,
     einkunftsart: company.einkunftsart,
   };
@@ -228,10 +231,20 @@ export async function sendBankChange(
 
 type MessageRecord = Pick<typeof schema.elsterMessages.$inferInsert, "topic" | "betreff" | "text" | "figures">;
 
+export const nachrichtAbgabe: Abgabeart<MessageRecord, "nachricht"> = {
+  art: "nachricht",
+  titel: ({ topic, betreff }) => (topic === "nachricht" ? `Nachricht „${betreff}“` : betreff),
+  protokollieren: async (tx, versuch) => {
+    // Nachrichten gehen ohne Druck raus: kein Protokoll als PDF
+    const { protocolPdf, ...spalten } = protokollSpalten(versuch);
+    await tx.insert(schema.elsterMessages).values({ ...versuch.daten, ...spalten });
+  },
+};
+
 /**
  * Prüfen, Test- oder Echtversand über das ELSTER-Gateway; jeder Versuch landet unveränderlich in elster_messages.
- * Gleiche Nachrichten laufen unter derselben Sendesperre, nacheinander statt gleichzeitig. Ob eine zweite gleiche Nachricht
- * gewollt ist, prüft Haben nicht; die Oberfläche sperrt den Knopf, solange gesendet wird.
+ * Nachrichten desselben Themas laufen unter einer Sendesperre, nacheinander statt gleichzeitig. Ob eine zweite gleiche
+ * Nachricht gewollt ist, prüft Haben nicht; die Oberfläche sperrt den Knopf, solange gesendet wird.
  */
 function submit(
   actor: string,
@@ -240,30 +253,15 @@ function submit(
   options: SendMessageOptions,
   buildXml: (herstellerId: string, test: boolean) => string,
 ): Promise<ElsterResult> {
-  const key = createHash("sha256")
-    .update(JSON.stringify([record.topic, record.betreff, record.text, record.figures ?? null]))
-    .digest("hex");
   return uebermitteln(client, {
-    sperre: `haben.nachricht.${key}`,
+    actor,
+    sperre: SPERRE.nachricht(record.topic),
     vorgang: options.kind,
     herstellerId: options.herstellerId,
     pin: options.pin,
     bezeichnung: SENDEN,
     print: false,
-    vorbereiten: async ({ herstellerId, test }) => ({ xml: buildXml(herstellerId, test), daten: null }),
-    protokollieren: (result, xml) =>
-      withActor(actor, (tx) =>
-        tx.insert(schema.elsterMessages).values({
-          ...record,
-          kind: options.kind,
-          ok: result.ok,
-          code: result.code,
-          message: result.message,
-          transferTicket: result.transferTicket ?? null,
-          requestXml: xml,
-          responseXml: result.responseXml,
-          serverResponseXml: result.serverResponseXml,
-        }),
-      ),
+    vorbereiten: async ({ herstellerId, test }) => ({ xml: buildXml(herstellerId, test), daten: record }),
+    abgabe: nachrichtAbgabe,
   });
 }

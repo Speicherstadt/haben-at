@@ -5,8 +5,11 @@
  * Öffentliche Schnittstelle des Moduls: Andere Module, Server Functions und Routen importieren nur von hier
  * (Modulgrenzen, scripts/modulgrenzen/regel.ts).
  */
+export { umlageAuswahl, umlageSchema, bucheUmlage } from "./sphaeren-umlage.ts";
+export { datevKostenstellenProblem, datevZeilen } from "./datev-kostenstellen.ts";
 export { reverseLinesIn } from "./gegenbuchung.ts";
 export {
+  assetsOfDocument,
   assetInputSchema,
   assetUpdateSchema,
   canBookYear,
@@ -14,16 +17,55 @@ export {
   deleteAsset,
   getAsset,
   listAssets,
-  privateUseForMonth,
+  privateUseForYear,
+  type Asset,
   updateAsset,
-  withdrawalsForEuer,
 } from "./assets.ts";
-export { depreciationForEuer, iabAnlagenGewinn, iabAnlagenUeberleitungen, pendingDepreciation } from "./assets-auswertung.ts";
-export { anlagenFuerBwa } from "./assets-bwa.ts";
-export { bookDepreciation } from "./assets-buchen.ts";
+export { afaPlanFehlerFeld, afaPlanFehlerListe } from "./asset-plan.ts";
+export { sammelpostenAnschaffungen } from "./sammelposten-anschaffungen.ts";
+export { afaSperren } from "./asset-sperre.ts";
+export {
+  afaBuchenStand,
+  afaNichtMehrBuchbar,
+  afaVorWechselOffen,
+  depreciationForEuer,
+  iabAnlagenGewinn,
+  iabAnlagenUeberleitungen,
+  offeneAfa,
+  pendingDepreciation,
+  privateUseForMonth,
+  withdrawalsForEuer,
+} from "./assets-auswertung.ts";
+export { leasedVehicleInputSchema } from "./leased-vehicle-schema.ts";
+export {
+  createLeasedVehicle,
+  deleteLeasedVehicle,
+  getLeasedVehicle,
+  leasedVehicleDefaults,
+  listLeasedVehicles,
+  pendingLeasedVehicles,
+  updateLeasedVehicle,
+  vehiclePrivateUseForMonth,
+  vehicleUseForYear,
+  vehicleWithdrawalsForEuer,
+} from "./leased-vehicles.ts";
+export { anlagenFuerBwa, fahrzeugeFuerBwa } from "./assets-bwa.ts";
+export { bookDepreciation, bookDepreciationInTx } from "./assets-buchen.ts";
 export { assetWithdrawalsForMonth } from "./asset-entnahme.ts";
 export { assetImportStichtagProblem, insertImportedAssets, planAssetCandidates, planAssetImport } from "./asset-import.ts";
-export { accountName, buchungenZu, buchungenZumArchivbeleg, knownAccounts, loadJournal, transitBalance, type BuchungVerweis } from "./journal.ts";
+export { vorschauZeilen, type VorschauZeile } from "./vorschau-zeilen.ts";
+export { mitGeldkontoNamen } from "./geldkonto-namen.ts";
+export {
+  accountName,
+  buchungenZu,
+  buchungenZumArchivbeleg,
+  geldkontoBezeichnung,
+  knownAccounts,
+  kontenZurAuswahl,
+  loadJournal,
+  transitBalance,
+  type BuchungVerweis,
+} from "./journal.ts";
 export {
   searchBuchhaltung,
   type AccountHit,
@@ -36,15 +78,20 @@ export {
   kontenblatt,
   ledgerPeriodSchema,
   ledgerRange,
+  ledgerRangeDerFirma,
   ledgerRangeVonBis,
   ledgerVonBisSchema,
   openBooks,
   post,
+  type Posting,
   saldenliste,
   uebernahmen,
+  type LedgerRange,
 } from "./ledger.ts";
+export { umgebuchteUst } from "./ust-umbuchung.ts";
 export {
   activeOpenings,
+  beginnDerBuecher,
   firstEntryBefore,
   lockOpenings,
   openingAfter,
@@ -55,6 +102,7 @@ export {
 } from "./eroeffnung.ts";
 export {
   createManualEntry,
+  karteAufAbrechnung,
   ManualEntryError,
   manualEntrySchema,
   reverseManualEntry,
@@ -66,6 +114,8 @@ export { createPauschale, listPauschalen, pauschaleInputSchema, reversePauschale
 export { jahrespauschaleBetrag, tagespauschaleAusschluss } from "./pauschalen-ausschluss.ts";
 export {
   iabBestand,
+  iabBetriebAendern,
+  iabBetriebe,
   iabErfassen,
   iabErfassungSchema,
   iabEuerWerte,

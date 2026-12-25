@@ -12,17 +12,24 @@ const leer: ForeignInvoiceProposal = {
   number: "",
   issueDate: "",
   dueDate: "",
+  art: "rechnung",
   serviceFrom: null,
   serviceTo: null,
   taxTreatment: "regulaer",
+  kost1Id: null,
+  kost2Id: null,
   taxes: [],
   contactId: null,
   buyerName: null,
+  buyerContact: null,
   warnings: ["Die Datei enthält keine E-Rechnung; die Angaben bitte von Hand eintragen."],
   cancels: null,
+  korrigiert: null,
+  vorStart: null,
   buyerOrderReference: "",
   sellerOrderReference: "",
   paymentReference: "",
+  assetDisposal: false,
 };
 
 const aus = (over: Partial<ForeignInvoiceProposal>): ForeignInvoiceProposal => ({ ...leer, warnings: [], from: "zugferd", ...over });
@@ -49,13 +56,29 @@ describe("Angaben aus der REST-API zum Vorschlag", () => {
       serviceTo: "2026-08-31",
       contactId: "00000000-0000-4000-8000-000000000001",
       taxes: [{ rate: 1900, net: 400_000, tax: 76_000 }],
-      warnings: ["Die Datei enthält keine E-Rechnung; die Angaben kommen aus der REST-API, bitte prüfen."],
+      warnings: ["Die Datei enthält keine E-Rechnung; die Angaben sind vorbelegt, bitte prüfen."],
     });
+  });
+
+  it("übernimmt Name und Anschrift des Kunden aus den Angaben, ohne eigenes Namensfeld", () => {
+    const result = mitAngaben(leer, {
+      buyerContact: { name: "Printshop Nord GmbH", strasse: "Hafenweg 3", plz: "20457", ort: "Hamburg", land: "DE" },
+    });
+    expect(result.buyerContact).toEqual({ name: "Printshop Nord GmbH", strasse: "Hafenweg 3", plz: "20457", ort: "Hamburg", land: "DE" });
+    expect(result.buyerName).toBe("Printshop Nord GmbH");
+  });
+
+  it("übernimmt die Anschrift der Angaben auch, wenn eine E-Rechnung den Kunden nennt", () => {
+    const xml = aus({ number: "2026-034", issueDate: "2026-09-25", dueDate: "2026-10-16", taxes: [{ rate: 1900, net: 400_000, tax: 76_000 }] });
+    const result = mitAngaben(xml, {
+      buyerContact: { name: "Printshop Nord GmbH", strasse: "Hafenweg 3", plz: "20457", ort: "Hamburg", land: "DE" },
+    });
+    expect(result.buyerContact).toMatchObject({ name: "Printshop Nord GmbH", strasse: "Hafenweg 3", plz: "20457", ort: "Hamburg", land: "DE" });
   });
 
   it("ohne Angaben oder mit leeren bleibt der Vorschlag, wie er ist", () => {
     expect(mitAngaben(leer, null)).toBe(leer);
-    expect(mitAngaben(leer, {})).toEqual({ ...leer, warnings: ["Die Datei enthält keine E-Rechnung; die Angaben kommen aus der REST-API, bitte prüfen."] });
+    expect(mitAngaben(leer, {})).toEqual({ ...leer, warnings: ["Die Datei enthält keine E-Rechnung; die Angaben sind vorbelegt, bitte prüfen."] });
   });
 
   it("mit E-Rechnung gilt die Datei; jede Abweichung steht als Hinweis, gleiche Werte nicht", () => {
@@ -99,7 +122,9 @@ describe("Angaben aus der REST-API zum Vorschlag", () => {
   });
 
   it("ein erkanntes Storno nimmt keine Angaben an", () => {
-    const storno = aus({ cancels: { invoiceId: "x", number: "2026-034", issueDate: "2026-10-02", gross: 1, contactName: null, problem: null } });
+    const storno = aus({
+      cancels: { invoiceId: "x", documentType: null, number: "2026-034", issueDate: "2026-10-02", gross: 1, contactName: null, problem: null },
+    });
     expect(mitAngaben(storno, angaben)).toBe(storno);
   });
 
@@ -147,6 +172,10 @@ describe("Angaben aus der REST-API zum Vorschlag", () => {
       "Die REST-API nennt Rechnungsdatum 25.09.2026, die E-Rechnung 30.09.2026; vorgeschlagen ist der Wert aus der E-Rechnung.",
     ]);
     expect(result.issueDate).toBe("2026-09-30");
+    // Bei einer E-Rechnung vom Typ 389 heißt es wie im Formular (#3744)
+    expect(mitAngaben({ ...xml, art: "gutschrift" }, { issueDate: "2026-09-25" }).warnings).toEqual([
+      "Die REST-API nennt Gutschriftdatum 25.09.2026, die E-Rechnung 30.09.2026; vorgeschlagen ist der Wert aus der E-Rechnung.",
+    ]);
   });
 });
 
@@ -176,5 +205,23 @@ describe("Bestellnummer, Auftragsnummer und Verwendungszweck (#2554)", () => {
     expect(foreignInvoiceAngabenSchema.safeParse({ buyerOrderReference: "x".repeat(101) }).success).toBe(false);
     expect(foreignInvoiceAngabenSchema.safeParse({ paymentReference: "x".repeat(140) }).success).toBe(true);
     expect(foreignInvoiceAngabenSchema.safeParse({ paymentReference: "x".repeat(141) }).success).toBe(false);
+  });
+});
+
+describe("Verkauf aus dem Anlagevermögen (#2873)", () => {
+  it("füllt ohne E-Rechnung das Feld vor; ohne Angabe bleibt es auf Nein", () => {
+    expect(mitAngaben(leer, foreignInvoiceAngabenSchema.parse({ assetDisposal: true })).assetDisposal).toBe(true);
+    expect(mitAngaben(leer, foreignInvoiceAngabenSchema.parse({ number: "SHOP-1001" })).assetDisposal).toBe(false);
+  });
+
+  it("kommt auch mit E-Rechnung aus den Angaben: Die Datei kennt das Kennzeichen nicht", () => {
+    const xml = aus({ number: "SHOP-1001", issueDate: "2026-09-25", dueDate: "2026-10-09" });
+    const result = mitAngaben(xml, foreignInvoiceAngabenSchema.parse({ assetDisposal: true }));
+    expect(result.assetDisposal).toBe(true);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("nimmt nur ja oder nein an", () => {
+    expect(foreignInvoiceAngabenSchema.safeParse({ assetDisposal: "ja" }).success).toBe(false);
   });
 });

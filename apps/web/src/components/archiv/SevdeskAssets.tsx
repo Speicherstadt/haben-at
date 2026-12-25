@@ -1,4 +1,4 @@
-import { ASSET_KIND_KEYS, ASSET_KINDS, type AssetKind, formatEuro } from "@haben/core";
+import { ASSET_KIND_KEYS, ASSET_KINDS, type AssetKind, formatEuro, kalenderjahr, kalenderjahrZeitraum } from "@haben/core";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { type FormEvent, useState } from "react";
@@ -7,7 +7,7 @@ import { getSevdeskAssets, takeOverSevdeskAssetList } from "../../server/functio
 import { Field } from "../Field.tsx";
 import { ScrollBox } from "../ScrollTable.tsx";
 import { Status, type StatusProps } from "../Status.tsx";
-import { DatumFeld } from "../DatumFeld.tsx";
+import { AnlageDatumFeld } from "../AnlageDatumFeld.tsx";
 import { nachPruefung } from "../../lib/felder-pruefen.ts";
 
 type Preview = Awaited<ReturnType<typeof getSevdeskAssets>>;
@@ -29,7 +29,8 @@ export function SevdeskAssets({ cutoff }: { cutoff: { date: string; bookingDate:
   const { bookingDate } = cutoff;
   const load = useServerFn(getSevdeskAssets);
   const takeOver = useServerFn(takeOverSevdeskAssetList);
-  const [stichtag, setStichtag] = useState(`${bookingDate.slice(0, 4)}-01-01`);
+  // Kalenderjahr: sevDesk liefert Restbuchwerte zum 31.12., übernommen wird zum 01.01. (mapSevAsset)
+  const [stichtag, setStichtag] = useState(kalenderjahrZeitraum(kalenderjahr(bookingDate)).von);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [picked, setPicked] = useState<Map<string, AssetKind | null>>(new Map());
   const [busy, setBusy] = useState<"abrufen" | "uebernehmen" | null>(null);
@@ -109,7 +110,7 @@ export function SevdeskAssets({ cutoff }: { cutoff: { date: string; bookingDate:
       </p>
       <form noValidate onSubmit={nachPruefung(fetchPreview)} style={{ display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap" }}>
         <Field label="Erster Tag in Haben" hint="Ein 1. Januar; der Restbuchwert gilt zum Vortag">
-          {(control) => <DatumFeld {...control} value={stichtag} onChange={(wert) => changeStichtag(wert)} required disabled={busy !== null} />}
+          {(control) => <AnlageDatumFeld {...control} value={stichtag} onChange={(wert) => changeStichtag(wert)} required disabled={busy !== null} />}
         </Field>
         <button type="submit" className="btn" disabled={busy !== null}>
           {busy === "abrufen" ? "Rufe ab …" : "Anlagen abrufen"}

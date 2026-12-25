@@ -4,30 +4,41 @@ import {
   MONTHS,
   SICHERHEITEN,
   formatEuro,
+  formatPercent,
+  quellePfad,
+  unterschreitung,
   wirkung,
   type LiquiditaetsPosten,
   type Vorschau,
   type ZeitraumStand,
+  kalenderjahr,
 } from "@haben/core";
-import { Link } from "@tanstack/react-router";
+import { Link, linkOptions } from "@tanstack/react-router";
 import { formatDate } from "../lib/format.ts";
 import { siehtSeite } from "../lib/rollen.ts";
 import { Icon } from "./Icon.tsx";
 import { ScrollTable } from "./ScrollTable.tsx";
-import { Status, Tag } from "./Status.tsx";
+import { Status, Trait } from "./Status.tsx";
 
 /*
  * Tabelle der Liquiditätsvorschau (#1381): je Woche bzw. Monat Anfang, Eingänge, Ausgänge, Ende und tiefster Stand; der
- * Zeitraum mit dem Tiefpunkt ist hervorgehoben. Ein Zeitraum klappt seine Posten auf, mit Sicherheit und Link zur Quelle.
- * Die Tabelle trägt alles, was die Kurve zeigt, damit die Seite ohne Diagramm bedienbar ist.
+ * Zeitraum mit dem Tiefpunkt ist hervorgehoben, der erste unter dem Mindestbestand trägt einen Status. Ein Zeitraum klappt
+ * seine Posten auf, mit Sicherheit und Link zur Quelle. Die Tabelle trägt alles, was die Kurve zeigt, damit die Seite ohne
+ * Diagramm bedienbar ist. Am Handy stehen die Beträge unter ihrem Namen (data-label) statt in Spalten (liquiditaet.css).
  */
 
 const kurz = (datum: string) => formatDate(datum).slice(0, 6);
 
+/** „12 Tage später“, „3 Tage früher“ */
+export function zahlungsverhaltenText(tage: number): string {
+  const n = Math.abs(tage);
+  return `${n} ${n === 1 ? "Tag" : "Tage"} ${tage > 0 ? "später" : "früher"}`;
+}
+
 /** „20.11.–22.11.“ je Woche, „Dezember 2026“ für einen ganzen Monat, angeschnitten „20.11.–30.11.2026“ */
 export function zeitraumText({ von, bis }: Pick<ZeitraumStand, "von" | "bis">, raster: "woche" | "monat"): string {
-  const monatsende = new Date(Date.UTC(Number(bis.slice(0, 4)), Number(bis.slice(5, 7)), 0)).getUTCDate() === Number(bis.slice(8));
-  if (raster === "monat" && von.endsWith("-01") && monatsende) return `${MONTHS[Number(von.slice(5, 7)) - 1]} ${von.slice(0, 4)}`;
+  const monatsende = new Date(Date.UTC(kalenderjahr(bis), Number(bis.slice(5, 7)), 0)).getUTCDate() === Number(bis.slice(8));
+  if (raster === "monat" && von.endsWith("-01") && monatsende) return `${MONTHS[Number(von.slice(5, 7)) - 1]} ${kalenderjahr(von)}`;
   return raster === "woche" ? `${kurz(von)}–${kurz(bis)}` : `${kurz(von)}–${formatDate(bis)}`;
 }
 
@@ -36,96 +47,50 @@ function Betrag({ cent }: { cent: number }) {
   return <span className={cent < 0 ? "betrag-negativ" : undefined}>{formatEuro(cent)}</span>;
 }
 
-/** Link auf die Quelle eines Postens; was die Rolle nicht öffnen kann, steht als Text */
-function QuelleLink({ posten, rolle }: { posten: LiquiditaetsPosten; rolle: string }) {
-  const { art, id } = posten.quelle;
-  const text = posten.text;
-  const ziel = (pfad: string) => siehtSeite(rolle, pfad);
+/** Ziel des Links zur Quelle, dieselben Seiten wie `quellePfad` (MCP-Werkzeug), aber mit den Routen typgeprüft */
+function quelleZiel({ art, id }: LiquiditaetsPosten["quelle"]) {
+  // Eine leere ID bei Lohn, Lohnsteuer und Sozialversicherung: das, was aus früheren Zeiträumen offen ist
+  const monat = id ? { jahr: kalenderjahr(id), monat: Number(id.slice(5, 7)) } : undefined;
   switch (art) {
     case "rechnung":
-      return ziel(`/rechnungen/${id}`) ? (
-        <Link to="/rechnungen/$id" params={{ id }}>
-          {text}
-        </Link>
-      ) : (
-        text
-      );
+      return linkOptions({ to: "/rechnungen/$id", params: { id } });
     case "beleg":
-      return ziel(`/belege/${id}`) ? (
-        <Link to="/belege/$id" params={{ id }}>
-          {text}
-        </Link>
-      ) : (
-        text
-      );
+      return linkOptions({ to: "/belege/$id", params: { id } });
     case "dauerbeleg":
-      return ziel(`/dauerbelege/${id}`) ? (
-        <Link to="/dauerbelege/$id" params={{ id }}>
-          {text}
-        </Link>
-      ) : (
-        text
-      );
+      return linkOptions({ to: "/dauerbelege/$id", params: { id } });
     case "wiederkehrend":
-      return ziel(`/rechnungen/wiederkehrend/${id}`) ? (
-        <Link to="/rechnungen/wiederkehrend/$id" params={{ id }}>
-          {text}
-        </Link>
-      ) : (
-        text
-      );
+      return linkOptions({ to: "/rechnungen/wiederkehrend/$id", params: { id } });
     case "voranmeldung":
     case "umsatzsteuer":
-      return ziel(`/umsatzsteuer/${id}`) ? (
-        <Link to="/umsatzsteuer/$zeitraum" params={{ zeitraum: id }}>
-          {text}
-        </Link>
-      ) : (
-        text
-      );
+      return linkOptions({ to: "/umsatzsteuer/$zeitraum", params: { zeitraum: id } });
     case "sondervorauszahlung":
-      return ziel("/umsatzsteuer") ? <Link to="/umsatzsteuer">{text}</Link> : text;
-    case "lohn": {
-      // Der Monat der Abrechnungen („2026-11“); ohne Monat das, was aus früheren Zeiträumen offen ist
-      if (!ziel("/lohn")) return text;
-      if (!id) return <Link to="/lohn">{text}</Link>;
-      return (
-        <Link to="/lohn" search={{ jahr: Number(id.slice(0, 4)), monat: Number(id.slice(5, 7)) }}>
-          {text}
-        </Link>
-      );
-    }
+      return linkOptions({ to: "/umsatzsteuer" });
+    case "lohn":
+      return linkOptions({ to: "/lohn", search: monat });
     case "lohnsteuer":
-      // Der Anmeldungszeitraum („2026-12“, „2026-Q4“, „2026“); ohne ihn das, was aus früheren Zeiträumen offen ist
-      if (!ziel("/lohn/anmeldung")) return text;
-      if (!id) return <Link to="/lohn/anmeldung">{text}</Link>;
-      return (
-        <Link to="/lohn/anmeldung/$zeitraum" params={{ zeitraum: id }}>
-          {text}
-        </Link>
-      );
+      return id ? linkOptions({ to: "/lohn/anmeldung/$zeitraum", params: { zeitraum: id } }) : linkOptions({ to: "/lohn/anmeldung" });
     case "sozialversicherung":
-      // Der Monat der Beiträge („2026-12“): die Ausfüllliste mit dem Beitragsnachweis je Einzugsstelle
-      if (!ziel("/sv-meldeportal")) return text;
-      if (!id) return <Link to="/sv-meldeportal">{text}</Link>;
-      return (
-        <Link to="/sv-meldeportal" search={{ jahr: Number(id.slice(0, 4)), monat: Number(id.slice(5, 7)) }}>
-          {text}
-        </Link>
-      );
+      return linkOptions({ to: "/sv-meldeportal", search: monat });
+    case "abschlag":
+      return linkOptions({ to: "/angebote/$id", params: { id } });
+    case "nachzahlung": {
+      // „ust-2025“: die Jahreserklärung; „kst-2025“, „gewst-2025“: der Abschluss mit der Steuerberechnung
+      const jahr = id.slice(id.indexOf("-") + 1);
+      return id.startsWith("ust-")
+        ? linkOptions({ to: "/jahreserklaerung/$jahr", params: { jahr } })
+        : linkOptions({ to: "/abschluss/$jahr", params: { jahr } });
+    }
     case "darlehen":
-      // Die Rate kennt Haben nur aus dem Bankabgleich; die Seite der Darlehen zeigt Bestand und Konto
-      return ziel("/darlehen") ? <Link to="/darlehen">{text}</Link> : text;
+      return linkOptions({ to: "/darlehen" });
     case "vorauszahlung":
-      // Fortgeschrieben aus der letzten Zahlung im Bankabgleich
-      return ziel("/bank") ? (
-        <Link to="/bank" search={{ umsatz: id, konto: "alle", filter: "alle" }}>
-          {text}
-        </Link>
-      ) : (
-        text
-      );
+      return linkOptions({ to: "/bank", search: { umsatz: id, konto: "alle", filter: "alle" } });
   }
+}
+
+/** Link auf die Quelle eines Postens; was die Rolle nicht öffnen kann, steht als Text */
+function QuelleLink({ posten, rolle }: { posten: LiquiditaetsPosten; rolle: string }) {
+  if (!siehtSeite(rolle, quellePfad(posten.quelle))) return posten.text;
+  return <Link {...quelleZiel(posten.quelle)}>{posten.text}</Link>;
 }
 
 function PostenListe({ zeitraum, raster, rolle }: { zeitraum: ZeitraumStand; raster: "woche" | "monat"; rolle: string }) {
@@ -150,11 +115,27 @@ function PostenListe({ zeitraum, raster, rolle }: { zeitraum: ZeitraumStand; ras
               <span className="small muted">{LIQUIDITAET_QUELLEN[p.quelle.art]}</span> <QuelleLink posten={p} rolle={rolle} />
             </td>
             <td>
-              <Tag>{SICHERHEITEN[p.sicherheit]}</Tag>
+              <Trait>{SICHERHEITEN[p.sicherheit]}</Trait>
               {p.privat && (
                 <>
                   {" "}
-                  <Tag>privat</Tag>
+                  <Trait>privat</Trait>
+                </>
+              )}
+              {p.zahlungsverhalten && (
+                <>
+                  {" "}
+                  <span className="small muted">
+                    fällig {formatDate(p.zahlungsverhalten.faellig)}, Kunde zahlt im Schnitt {zahlungsverhaltenText(p.zahlungsverhalten.tage)}
+                  </span>
+                </>
+              )}
+              {p.skonto && (
+                <>
+                  {" "}
+                  <span className="small muted">
+                    fällig {formatDate(p.skonto.faellig)}, {formatPercent(p.skonto.prozent)} Skonto ({formatEuro(-p.skonto.abzug)})
+                  </span>
                 </>
               )}
               {p.ueberfaellig && (
@@ -167,7 +148,7 @@ function PostenListe({ zeitraum, raster, rolle }: { zeitraum: ZeitraumStand; ras
                 </>
               )}
             </td>
-            <td className="num">
+            <td className="num liq-betrag">
               <Betrag cent={wirkung(p)} />
             </td>
           </tr>
@@ -177,10 +158,27 @@ function PostenListe({ zeitraum, raster, rolle }: { zeitraum: ZeitraumStand; ras
   );
 }
 
-function ZeitraumZeile({ z, raster, offen, tiefpunkt }: { z: ZeitraumStand; raster: "woche" | "monat"; offen: boolean; tiefpunkt: boolean }) {
+/** Stand ohne Szenario unter dem mit Szenario (#2539), nur wo beide sich unterscheiden */
+function OhneSzenario({ cent, mit }: { cent: number | undefined; mit: number }) {
+  if (cent === undefined || cent === mit) return null;
+  return <div className="small muted">ohne Szenario {formatEuro(cent)}</div>;
+}
+
+interface ZeitraumProps {
+  z: ZeitraumStand;
+  /** Stand am Ende des Zeitraums ohne Szenario; undefined ohne Szenario */
+  endeOhne: number | undefined;
+  raster: "woche" | "monat";
+  offen: boolean;
+  tiefpunkt: boolean;
+  /** Tag, an dem der Stand zum ersten Mal unter dem Mindestbestand liegt; undefined in allen anderen Zeiträumen */
+  unterMindestbestand: string | undefined;
+}
+
+function ZeitraumZeile({ z, endeOhne, raster, offen, tiefpunkt, unterMindestbestand }: ZeitraumProps) {
   const text = zeitraumText(z, raster);
   return (
-    <tr className={tiefpunkt ? "liq-tief" : undefined}>
+    <tr className={[tiefpunkt && "liq-tief", z.posten.length === 0 && "liq-ohne-posten"].filter(Boolean).join(" ") || undefined}>
       <th scope="row">
         {z.posten.length > 0 ? (
           <Link
@@ -197,27 +195,53 @@ function ZeitraumZeile({ z, raster, offen, tiefpunkt }: { z: ZeitraumStand; rast
         ) : (
           <span className="liq-ohne">{text}</span>
         )}
+        {unterMindestbestand && (
+          <div className="liq-unter">
+            <Status tone="warn" emphasis="notice" inline detail={`erstmals am ${kurz(unterMindestbestand)}`}>
+              Unter Mindestbestand
+            </Status>
+          </div>
+        )}
       </th>
-      <td className="num">
+      <td className="num" data-label="Anfang">
         <Betrag cent={z.anfang} />
       </td>
-      <td className="num">{z.eingaenge === 0 ? "–" : formatEuro(z.eingaenge)}</td>
-      <td className="num">{z.ausgaenge === 0 ? "–" : formatEuro(-z.ausgaenge)}</td>
-      <td className="num">
-        <Betrag cent={z.ende} />
+      <td className="num" data-label="Eingänge">
+        {z.eingaenge === 0 ? "–" : formatEuro(z.eingaenge)}
       </td>
-      <td className="num">
-        {tiefpunkt && <Tag>Tiefpunkt</Tag>} <Betrag cent={z.tiefpunkt.stand} />
+      <td className="num" data-label="Ausgänge">
+        {z.ausgaenge === 0 ? "–" : formatEuro(-z.ausgaenge)}
+      </td>
+      <td className="num" data-label="Ende">
+        <Betrag cent={z.ende} />
+        <OhneSzenario cent={endeOhne} mit={z.ende} />
+      </td>
+      <td className="num" data-label="Tiefster Stand">
+        {tiefpunkt && <Trait>Tiefpunkt</Trait>} <Betrag cent={z.tiefpunkt.stand} />
         <div className="small muted">am {kurz(z.tiefpunkt.datum)}</div>
       </td>
     </tr>
   );
 }
 
-/** Verlauf je Woche bzw. Monat; `offen` ist der Beginn des aufgeklappten Zeitraums */
-export function LiquiditaetVerlauf({ vorschau, offen, rolle }: { vorschau: Vorschau; offen: string | undefined; rolle: string }) {
+/** Verlauf je Woche bzw. Monat; `offen` ist der Beginn des aufgeklappten Zeitraums, `ohneSzenario` die Vorschau zum Vergleich */
+export function LiquiditaetVerlauf({
+  vorschau,
+  ohneSzenario,
+  offen,
+  rolle,
+  mindestbestand = null,
+}: {
+  vorschau: Vorschau;
+  ohneSzenario?: Vorschau | undefined;
+  offen: string | undefined;
+  rolle: string;
+  /** null: nichts markieren */
+  mindestbestand?: number | null | undefined;
+}) {
   const raster = HORIZONTE[vorschau.horizont].raster;
   const tief = vorschau.zeitraeume.find((z) => z.von <= vorschau.tiefpunkt.datum && vorschau.tiefpunkt.datum <= z.bis);
+  const darunter = mindestbestand === null ? undefined : unterschreitung(vorschau, mindestbestand)?.datum;
   return (
     <ScrollTable className="report-table liq-table">
       <caption className="visually-hidden">Liquiditätsvorschau {HORIZONTE[vorschau.horizont].label}</caption>
@@ -242,22 +266,36 @@ export function LiquiditaetVerlauf({ vorschau, offen, rolle }: { vorschau: Vorsc
         </tr>
       </thead>
       <tbody>
-        {vorschau.zeitraeume.map((z) => (
-          <ZeitraumBlock key={z.von} z={z} raster={raster} offen={offen === z.von} tiefpunkt={z === tief} rolle={rolle} />
+        {vorschau.zeitraeume.map((z, i) => (
+          <ZeitraumBlock
+            key={z.von}
+            z={z}
+            endeOhne={ohneSzenario?.zeitraeume[i]?.ende}
+            raster={raster}
+            offen={offen === z.von}
+            tiefpunkt={z === tief}
+            unterMindestbestand={darunter && z.von <= darunter && darunter <= z.bis ? darunter : undefined}
+            rolle={rolle}
+          />
         ))}
       </tbody>
       <tfoot>
         <tr>
           <th scope="row">Gesamt</th>
-          <td className="num">
+          <td className="num" data-label="Anfang">
             <Betrag cent={vorschau.start} />
           </td>
-          <td className="num">{formatEuro(vorschau.eingaenge)}</td>
-          <td className="num">{formatEuro(-vorschau.ausgaenge)}</td>
-          <td className="num">
-            <Betrag cent={vorschau.ende} />
+          <td className="num" data-label="Eingänge">
+            {formatEuro(vorschau.eingaenge)}
           </td>
-          <td className="num">
+          <td className="num" data-label="Ausgänge">
+            {formatEuro(-vorschau.ausgaenge)}
+          </td>
+          <td className="num" data-label="Ende">
+            <Betrag cent={vorschau.ende} />
+            <OhneSzenario cent={ohneSzenario?.ende} mit={vorschau.ende} />
+          </td>
+          <td className="num" data-label="Tiefster Stand">
             <Betrag cent={vorschau.tiefpunkt.stand} />
           </td>
         </tr>
@@ -266,22 +304,11 @@ export function LiquiditaetVerlauf({ vorschau, offen, rolle }: { vorschau: Vorsc
   );
 }
 
-function ZeitraumBlock({
-  z,
-  raster,
-  offen,
-  tiefpunkt,
-  rolle,
-}: {
-  z: ZeitraumStand;
-  raster: "woche" | "monat";
-  offen: boolean;
-  tiefpunkt: boolean;
-  rolle: string;
-}) {
+function ZeitraumBlock({ rolle, ...zeile }: ZeitraumProps & { rolle: string }) {
+  const { z, raster, offen } = zeile;
   return (
     <>
-      <ZeitraumZeile z={z} raster={raster} offen={offen} tiefpunkt={tiefpunkt} />
+      <ZeitraumZeile {...zeile} />
       {offen && (
         <tr className="liq-aufgeklappt">
           <td colSpan={6} id={`posten-${z.von}`}>

@@ -10,9 +10,11 @@ const jobs = vi.hoisted(() => ({
   runDueFintsSyncs: vi.fn(),
   runDueVividSyncs: vi.fn(),
   runDueInboxFetch: vi.fn(),
+  runDueTextebene: vi.fn(),
   runDueUstIdPruefung: vi.fn(),
   runDueFristenMails: vi.fn(),
   runDueAmazonAbruf: vi.fn(),
+  runDueMomentaufnahme: vi.fn(),
 }));
 
 vi.mock("./modules/auswertungen/index.ts", () => ({
@@ -21,21 +23,28 @@ vi.mock("./modules/auswertungen/index.ts", () => ({
   runDuePruefwertMail: jobs.runDuePruefwertMail,
 }));
 vi.mock("./modules/bank/index.ts", () => ({
+  automatischZuordnen: vi.fn(async () => ({ zugeordnet: 0, meldungen: [] })),
   runDueBankSyncs: jobs.runDueBankSyncs,
   runDueFintsSyncs: jobs.runDueFintsSyncs,
   runDueVividSyncs: jobs.runDueVividSyncs,
   runExistingDuplicateCheck: jobs.runExistingDuplicateCheck,
 }));
 vi.mock("./modules/elster/index.ts", () => ({ elsterClient: vi.fn(), elsterMode: () => "simuliert" }));
-vi.mock("./env.ts", () => ({ env: () => ({}) }));
+// Ohne DATABASE_URL nähme postgres.js PGHOST/PGDATABASE oder localhost:5432, und „Protokoll der Webhooks“ löschte dort Zeilen
+vi.mock("./env.ts", () => ({ env: () => ({ DATABASE_URL: process.env.DATABASE_URL }) }));
 vi.mock("./modules/belege/index.ts", () => ({
   applyPublishedRates: vi.fn(async () => 0),
   runDueDauerbelege: vi.fn(async () => ({ created: 0, errors: [] })),
   runDueInboxFetch: jobs.runDueInboxFetch,
 }));
+vi.mock(import("./modules/textebene/index.ts"), async (importOriginal) => ({ ...(await importOriginal()), runDueTextebene: jobs.runDueTextebene }));
 // Nur der Job ist ersetzt; Schemas wie gbrPartnerNumberSchema brauchen andere Module schon beim Laden (#2540)
 vi.mock(import("./modules/stammdaten/index.ts"), async (importOriginal) => ({ ...(await importOriginal()), runDueExchangeRates: vi.fn(async () => null) }));
 vi.mock("./modules/finanzamt/index.ts", () => ({ runDueFristenMails: jobs.runDueFristenMails, runDuePostfachFetch: vi.fn(async () => null) }));
+vi.mock("./modules/liquiditaet/index.ts", () => ({
+  mindestbestandHinweis: vi.fn(async () => null),
+  runDueMomentaufnahme: jobs.runDueMomentaufnahme,
+}));
 vi.mock("./modules/rechnungen/index.ts", () => ({
   applyPublishedRatesToDrafts: vi.fn(async () => 0),
   runDueBaseRate: vi.fn(async () => null),
@@ -76,8 +85,10 @@ describe("Scheduler", () => {
     jobs.runDueFintsSyncs.mockResolvedValue({ synced: 0, added: 0, errors: [] });
     jobs.runDueVividSyncs.mockResolvedValue({ synced: 0, added: 0, errors: [] });
     jobs.runDueInboxFetch.mockResolvedValue(null);
+    jobs.runDueTextebene.mockResolvedValue({ ausgelesen: 0, ohneDatei: 0, lesefehler: false });
     jobs.runDueUstIdPruefung.mockResolvedValue(null);
     jobs.runDueFristenMails.mockResolvedValue(null);
+    jobs.runDueMomentaufnahme.mockResolvedValue({ aufgenommen: false, geloescht: 0 });
     jobs.runDueAmazonAbruf.mockResolvedValue({
       geprueft: false,
       uebernommen: 0,
@@ -89,6 +100,24 @@ describe("Scheduler", () => {
       fehler: [],
     });
     scheduler = await import("./scheduler.ts");
+  });
+
+  it("spricht nur mit der Datenbank aus test-setup.ts, nicht mit PGHOST/PGDATABASE oder localhost:5432", async () => {
+    const { host, database } = (await import("./db/index.ts")).db.$client.options;
+    const target = new URL(process.env.DATABASE_URL!);
+    expect({ host: host[0], database }).toEqual({ host: target.hostname, database: target.pathname.slice(1) });
+  });
+
+  it("meldet einen ausgefallenen PDF-Leser und kündigt den nächsten Versuch an", async () => {
+    jobs.runDueFileCheck.mockResolvedValue(null);
+    jobs.runDueTextebene.mockResolvedValueOnce({ ausgelesen: 0, ohneDatei: 0, lesefehler: true });
+    const warnung = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await scheduler.runScheduledJobs();
+      expect(warnung).toHaveBeenCalledWith("Textebene der PDFs: Lesefehler, der nächste Lauf versucht es erneut");
+    } finally {
+      warnung.mockRestore();
+    }
   });
 
   it("meldet bei debug Start, Dauer und Ergebnis jedes Jobs unter seinem Namen, auch ohne Ergebnis; bei info nichts davon (#1860)", async () => {
@@ -116,6 +145,15 @@ describe("Scheduler", () => {
       configureLog();
     }
     expect(info.lines.filter((z) => z.level === "debug")).toEqual([]);
+  });
+
+  it("nimmt die Liquidität nach Bankabrufen und automatischer Zuordnung auf, sonst zählte ein Eingang doppelt (#2539)", async () => {
+    await scheduler.runScheduledJobs();
+    const { automatischZuordnen } = await import("./modules/bank/index.ts");
+    const { runDuePspSyncs } = await import("./modules/zahlungsdienstleister/index.ts");
+    for (const davor of [jobs.runDueBankSyncs, jobs.runDueFintsSyncs, jobs.runDueVividSyncs, automatischZuordnen, runDuePspSyncs])
+      expect(davor).toHaveBeenCalledBefore(jobs.runDueMomentaufnahme);
+    expect(jobs.runDueMomentaufnahme).toHaveBeenCalledOnce();
   });
 
   it("bestätigt die USt-IdNrn. vor der Fristen-Erinnerung und erinnert auch nach einem Fehler dabei", async () => {

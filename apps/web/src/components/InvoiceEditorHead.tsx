@@ -1,33 +1,27 @@
+import { NurFuerAndere } from "../lib/use-rolle.tsx";
 import { Link } from "@tanstack/react-router";
 import { Icon } from "./Icon.tsx";
-import { FINALIZE_HINT, FINALIZE_HINT_ID, vorFestschreibenText } from "./InvoiceEditorHinweise.tsx";
+import { FINALIZE_HINT, FINALIZE_HINT_ID, quoteTaxNumberHint, vorFestschreibenText } from "./InvoiceEditorHinweise.tsx";
 import { entwurfMenue } from "./InvoiceEditorActions.tsx";
 import { InvoiceReplacementNotice } from "./InvoiceReplacementNotice.tsx";
 import { MoreActionsMenu } from "./MoreActionsMenu.tsx";
 import { NoticeBanner } from "./NoticeBanner.tsx";
-import { PreviewButton, type DocumentPreview } from "./DocumentPreview.tsx";
+import type { DocumentPreview } from "./DocumentPreview.tsx";
+import { PreviewButton } from "./PreviewButton.tsx";
 import { Status } from "./Status.tsx";
-import type { InvoiceEditorProps } from "./invoice-editor-types.ts";
 import type { InvoiceEditorModel } from "./use-invoice-editor.ts";
+import { useVertrieb } from "../lib/use-rolle.tsx";
 
 // Kopf des Editors mit Titel und Knöpfen, darunter die Hinweise vor dem Festschreiben
 
-export function InvoiceEditorHead({
-  editor,
-  preview,
-  replaces,
-  onCopy,
-}: {
-  editor: InvoiceEditorModel;
-  preview: DocumentPreview;
-  replaces?: InvoiceEditorProps["replaces"];
-  onCopy: (() => void) | null;
-}) {
+export function InvoiceEditorHead({ editor, preview, onCopy }: { editor: InvoiceEditorModel; preview: DocumentPreview; onCopy: (() => void) | null }) {
   const {
+    replaces,
     alreadyPaid,
     busy,
     customerNumberIssue,
     dirty,
+    geaendert,
     issues,
     kind,
     letterIssues,
@@ -36,15 +30,19 @@ export function InvoiceEditorHead({
     numberLengthIssue,
     onFinalize,
     quote,
+    seller,
     sellerIssues,
+    taxTreatment,
     title,
   } = editor;
+  // „vertrieb“ schreibt Angebote fest, Rechnungen nicht (#607)
+  const darfFestschreiben = !useVertrieb() || quote;
   const currentSellerIssues = alreadyPaid || (!quote && kind !== "rechnung") ? sellerIssues.filter((i) => i !== "IBAN fehlt") : sellerIssues;
   const weitere = [
     ...new Set([
       ...(customerNumberIssue ? [customerNumberIssue.replace(/\.$/, "")] : []),
       ...(numberLengthIssue ? [numberLengthIssue.replace(/\.$/, "")] : []),
-      ...(dirty ? [] : issues.filter((i) => !i.startsWith("Firmendaten"))),
+      ...(geaendert ? [] : issues.filter((i) => !i.startsWith("Firmendaten"))),
     ]),
   ];
   const blocking = currentSellerIssues.length + weitere.length > 0;
@@ -69,9 +67,11 @@ export function InvoiceEditorHead({
           <button type="submit" form="invoice-form" className="btn" disabled={busy || !dirty}>
             Speichern
           </button>
-          <button type="button" className="btn btn-primary" title={FINALIZE_HINT} aria-describedby={FINALIZE_HINT_ID} disabled={busy} onClick={onFinalize}>
-            Festschreiben
-          </button>
+          {darfFestschreiben && (
+            <button type="button" className="btn btn-primary" title={FINALIZE_HINT} aria-describedby={FINALIZE_HINT_ID} disabled={busy} onClick={onFinalize}>
+              Festschreiben
+            </button>
+          )}
           <MoreActionsMenu items={entwurfMenue(editor, onCopy)} />
         </div>
       </div>
@@ -82,27 +82,56 @@ export function InvoiceEditorHead({
           <span>
             {vorFestschreibenText(currentSellerIssues, weitere)}{" "}
             {currentSellerIssues.length > 0 && (
-              <Link to="/einstellungen" search={{ bereich: "firma" }}>
-                Firmendaten ergänzen
-              </Link>
+              <NurFuerAndere>
+                <Link to="/einstellungen" search={{ bereich: "firma" }}>
+                  Firmendaten ergänzen
+                </Link>
+              </NurFuerAndere>
             )}
           </span>
         </div>
       )}
-      {letterIssues.length > 0 && (
-        <div className="banner" role="status" id="letter-issues">
-          <Icon name="alert" />
-          <span>
-            Pflichtangaben für Geschäftsbriefe unvollständig (§ 35a GmbHG): {letterIssues.join(", ")}. Festschreiben geht trotzdem, der Fuß nennt dann nur, was
-            eingetragen ist.{" "}
-            <Link to="/einstellungen" search={{ bereich: "firma" }} hash="company-register">
-              Firmendaten ergänzen
-            </Link>
-          </span>
-        </div>
-      )}
+      {quote && <QuoteTaxNumberBanner hint={quoteTaxNumberHint(seller, taxTreatment)} />}
+      <LetterIssuesBanner issues={letterIssues} />
       <NoticeBanner notice={notice} />
       {replaces && <InvoiceReplacementNotice reference={replaces} />}
     </>
+  );
+}
+
+/** Hinweis im Angebot, keine Sperre (#3831): Die eigene Nummer verlangt erst die Rechnung */
+function QuoteTaxNumberBanner({ hint }: { hint: string | null }) {
+  if (!hint) return null;
+  return (
+    <div className="banner" role="status" id="quote-tax-number-hint">
+      <Icon name="alert" />
+      <span>
+        {hint} Ist sie beantragt, schreib in den Fußtext etwa „USt-IdNr. ist beantragt und wird nachgereicht“.{" "}
+        <NurFuerAndere>
+          <Link to="/einstellungen" search={{ bereich: "firma" }}>
+            Firmendaten ergänzen
+          </Link>
+        </NurFuerAndere>
+      </span>
+    </div>
+  );
+}
+
+/** Hinweis bei GmbH und UG, keine Sperre: fehlende Pflichtangaben für Geschäftsbriefe */
+export function LetterIssuesBanner({ issues }: { issues: string[] }) {
+  if (issues.length === 0) return null;
+  return (
+    <div className="banner" role="status" id="letter-issues">
+      <Icon name="alert" />
+      <span>
+        Pflichtangaben für Geschäftsbriefe unvollständig (§ 35a GmbHG): {issues.join(", ")}. Festschreiben geht trotzdem, der Fuß nennt dann nur, was
+        eingetragen ist.{" "}
+        <NurFuerAndere>
+          <Link to="/einstellungen" search={{ bereich: "firma" }} hash="company-register">
+            Firmendaten ergänzen
+          </Link>
+        </NurFuerAndere>
+      </span>
+    </div>
   );
 }

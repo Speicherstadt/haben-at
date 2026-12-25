@@ -1,5 +1,6 @@
 import { addDays } from "./holidays.ts";
-import { formatEuro, type Cents } from "./money.ts";
+import { daysBetween } from "./matching.ts";
+import { formatEuro, type BasisPoints, type Cents } from "./money.ts";
 import { addMonthsAnchored } from "./recurring.ts";
 
 /*
@@ -10,11 +11,13 @@ import { addMonthsAnchored } from "./recurring.ts";
  */
 
 /**
- * Wie sicher ein Posten ist: **fest** = Betrag und Termin stehen (abgegebene Voranmeldung, Verbindlichkeit mit
- * Fälligkeit), **erwartet** = der Betrag kommt aus Rechnung, Voranmeldung, Vorlage oder letzter Zahlung, ob und wann er
- * fließt, ist offen (offene Rechnung, Erstattung aus der Voranmeldung, Dauerbeleg, wiederkehrende Rechnung, fortgeschriebene
- * Vorauszahlung oder Darlehensrate), **geschätzt** = der Betrag ist gerechnet (laufende Umsatzsteuer,
- * Sondervorauszahlung ohne Anmeldung, überfällige Forderung).
+ * Wie sicher ein Posten ist: **fest** = Betrag und Termin stehen (abgegebene Voranmeldung oder Umsatzsteuererklärung,
+ * Verbindlichkeit mit Fälligkeit oder Skontofrist), **erwartet** = der Betrag kommt aus Rechnung, Voranmeldung, Vorlage oder
+ * letzter Zahlung, ob und wann er fließt, ist offen (offene Rechnung, Entwurf einer Abschlagsrechnung, Erstattung aus
+ * Voranmeldung oder Erklärung, Dauerbeleg, wiederkehrende Rechnung, fortgeschriebene Vorauszahlung oder Darlehensrate,
+ * Körperschaftsteuer nach dem Bescheid), **geschätzt** = der Betrag ist gerechnet (laufende Umsatzsteuer,
+ * Sondervorauszahlung ohne Anmeldung, überfällige Forderung, Abschlag aus einem Zahlungsplan ohne Rechnung, Nachzahlung
+ * vor Abgabe oder Bescheid).
  */
 export const SICHERHEITEN = { fest: "fest", erwartet: "erwartet", geschaetzt: "geschätzt" } as const;
 export type Sicherheit = keyof typeof SICHERHEITEN;
@@ -33,8 +36,40 @@ export const LIQUIDITAET_QUELLEN = {
   lohn: "Lohn",
   lohnsteuer: "Lohnsteuer",
   sozialversicherung: "Sozialversicherung",
+  abschlag: "Abschlag",
+  nachzahlung: "Nachzahlung",
 } as const;
 export type LiquiditaetsQuelle = keyof typeof LIQUIDITAET_QUELLEN;
+
+const monatSuche = (id: string) => `?jahr=${id.slice(0, 4)}&monat=${Number(id.slice(5, 7))}`;
+
+/**
+ * Pfad der Seite zur Quelle eines Postens, für den Link je Posten im MCP-Werkzeug `liquiditaet`; die Seite prüft damit,
+ * ob die Rolle das Ziel öffnen kann, und verlinkt dieselben Ziele (`quelleZiel` in `LiquiditaetVerlauf.tsx`). Eine leere ID bei Lohn, Lohnsteuer und Sozialversicherung steht für das, was aus
+ * früheren Zeiträumen offen ist: dann die Seite ohne Zeitraum.
+ */
+const QUELLE_PFAD: Record<LiquiditaetsQuelle, (id: string) => string> = {
+  rechnung: (id) => `/rechnungen/${id}`,
+  beleg: (id) => `/belege/${id}`,
+  dauerbeleg: (id) => `/dauerbelege/${id}`,
+  wiederkehrend: (id) => `/rechnungen/wiederkehrend/${id}`,
+  voranmeldung: (id) => `/umsatzsteuer/${id}`,
+  umsatzsteuer: (id) => `/umsatzsteuer/${id}`,
+  sondervorauszahlung: () => "/umsatzsteuer",
+  // Fortgeschrieben aus der letzten Zahlung im Bankabgleich
+  vorauszahlung: (id) => `/bank?umsatz=${id}&konto=alle&filter=alle`,
+  // Die Rate kennt Haben nur aus dem Bankabgleich; die Seite der Darlehen zeigt Bestand und Konto
+  darlehen: () => "/darlehen",
+  lohn: (id) => `/lohn${id ? monatSuche(id) : ""}`,
+  lohnsteuer: (id) => `/lohn/anmeldung${id ? `/${id}` : ""}`,
+  sozialversicherung: (id) => `/sv-meldeportal${id ? monatSuche(id) : ""}`,
+  // Das Angebot mit der Karte „Zahlungsplan“: Status je Zeile und, wenn es ihn gibt, der Entwurf der Abschlagsrechnung
+  abschlag: (id) => `/angebote/${id}`,
+  // „ust-2025“ in die Jahreserklärung, „kst-2025“ und „gewst-2025“ in den Abschluss mit der Steuerberechnung
+  nachzahlung: (id) => (id.startsWith("ust-") ? `/jahreserklaerung/${id.slice(4)}` : `/abschluss/${id.slice(id.indexOf("-") + 1)}`),
+};
+
+export const quellePfad = (quelle: LiquiditaetsPosten["quelle"]): string => QUELLE_PFAD[quelle.art](quelle.id);
 
 export interface LiquiditaetsPosten {
   /** Tag, an dem das Geld fließt (JJJJ-MM-TT) */
@@ -58,7 +93,20 @@ export interface LiquiditaetsPosten {
    * auslöst, mit dem Tag, an dem sie entsteht (Ist: Zahlungseingang, Soll: Ende der Leistung; Vorsteuer: Belegdatum). Daraus
    * schätzt `umsatzsteuerPosten` die Zahllast.
    */
-  steuer?: { betrag: Cents; datum: string };
+  steuer?: {
+    betrag: Cents;
+    datum: string;
+    /** Sie entsteht mit der Zahlung und wandert im Szenario „zahlt später“ mit (#2539) */
+    mitZahlung?: true;
+    /** Bei Soll entsteht sie auch ohne Zahlung spätestens am Ende der Leistung (§ 13 Abs. 1 Nr. 1 Buchst. a UStG) */
+    spaetestens?: string;
+  };
+  /** Kunde eines Eingangs, den ein Szenario verschieben kann (#2539); nicht bei Lastschrift, die zieht man selbst ein */
+  kunde?: { id: string; name: string };
+  /** Der Termin kommt aus dem Zahlungsverhalten des Kunden (#2759): die Fälligkeit und die Tage, die er im Schnitt später zahlt */
+  zahlungsverhalten?: { faellig: string; tage: number };
+  /** Verbindlichkeit zum Skonto-Termin (Schalter `skonto`): die Fälligkeit, der Satz und der Abzug, um den `betrag` gekürzt ist */
+  skonto?: { faellig: string; prozent: BasisPoints; abzug: Cents };
 }
 
 /** Vorzeichenbehafteter Betrag: Eingang positiv, Ausgang negativ */
@@ -89,7 +137,8 @@ export function horizontEnde(heute: string, horizont: Horizont): string {
   return addDays(addMonthsAnchored(heute, h.monate, Number(heute.slice(8, 10))), -1);
 }
 
-const wochentag = (datum: string) => new Date(`${datum}T00:00:00Z`).getUTCDay();
+/** 0 = Sonntag bis 6 = Samstag */
+export const wochentag = (datum: string) => new Date(`${datum}T00:00:00Z`).getUTCDay();
 
 /** Letzter Tag des Zeitraums, in dem `datum` liegt: Sonntag der Woche (ISO 8601, Montag bis Sonntag) bzw. Monatsende */
 function zeitraumEnde(datum: string, raster: "woche" | "monat"): string {
@@ -215,6 +264,14 @@ export function liquiditaetsVorschau(input: { heute: string; horizont: Horizont;
     ausgaenge,
     ende: start + eingaenge - ausgaenge,
   };
+}
+
+/** Tagesendstand an jedem Kalendertag des Horizonts; Tage ohne Posten behalten den Stand vom Vortag */
+export function vorschauTage({ heute, bis, start, verlauf }: Pick<Vorschau, "heute" | "bis" | "start" | "verlauf">): Cents[] {
+  return Array.from({ length: daysBetween(heute, bis) + 1 }, (_, i) => {
+    const tag = addDays(heute, i);
+    return verlauf.findLast((s) => s.datum <= tag)?.stand ?? start;
+  });
 }
 
 /** Höchster Mindestbestand, den Formular und Übernahme annehmen: 1 Mrd. € */

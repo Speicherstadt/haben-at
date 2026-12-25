@@ -7,6 +7,7 @@ import type { FieldControlProps } from "./Field.tsx";
 import { EditContactDialog } from "./EditContactDialog.tsx";
 import { FieldIcon } from "./FieldEnd.tsx";
 import type { OptionAction } from "./OptionList.tsx";
+import { useVertrieb } from "../lib/use-rolle.tsx";
 
 export interface ContactChoice {
   id: string;
@@ -17,6 +18,7 @@ export interface ContactChoice {
   isCustomer: boolean;
   isSupplier: boolean;
   ustId: string;
+  language?: "de" | "en" | undefined;
   /** Zuletzt in der Rolle verwendet (ISO-Zeitpunkt), für „Zuletzt verwendet“; null = nie */
   lastUsed: string | null;
 }
@@ -28,6 +30,7 @@ export const savedAsChoice = (saved: SavedContact): ContactChoice => ({
   ort: saved.ort ?? "",
   nummer: null,
   ustId: saved.ustId ?? "",
+  language: saved.language,
   isCustomer: saved.isCustomer ?? true,
   isSupplier: saved.isSupplier ?? false,
   lastUsed: new Date().toISOString(),
@@ -47,6 +50,7 @@ export function replaceContactChoice(list: readonly ContactChoice[], saved: Save
           name: saved.name,
           ort: saved.ort ?? "",
           ustId: saved.ustId ?? "",
+          language: saved.language ?? c.language,
           nummer: (rolle === "kunde" ? saved.kundennummer : saved.lieferantennummer) || null,
           isCustomer: saved.isCustomer ?? c.isCustomer,
           isSupplier: saved.isSupplier ?? c.isSupplier,
@@ -100,6 +104,12 @@ function highlight(name: string, searchText: string): ReactNode {
   return parts;
 }
 
+/** Die Aktion in der Fußzeile der Liste, die den Kontakt neu anlegt */
+function createAction(rolle: ContactRole, typed: string, run: () => void): OptionAction {
+  const text = ROLE_TEXT[rolle];
+  return { key: "create", icon: "plus", label: typed ? text.createNamed(typed) : text.createEmpty, run };
+}
+
 /**
  * Kontakt suchen und wählen: der Kunde im Rechnungs- und Angebotsentwurf, der Lieferant am Beleg und im Dauerbeleg,
  * suchbar nach Name, Nummer und Ort. Zur Auswahl stehen die Kontakte der Rolle (Kunde oder Lieferant); ein
@@ -123,6 +133,7 @@ export function ContactCombobox({
   freitext,
   icons = [],
   onContactSaved,
+  storedName,
   ...control
 }: FieldControlProps & {
   contacts: ContactChoice[];
@@ -140,12 +151,19 @@ export function ContactCombobox({
   icons?: ReactNode[];
   /** Ein Kontakt wurde über den Stift geändert; für Formulare, die ihre Kontakte selbst halten (`replaceContactChoice`) */
   onContactSaved?: (saved: SavedContact) => void;
+  /**
+   * Name des gewählten Kontakts, wie ihn der Beleg gespeichert hat: steht im Feld, wenn der Kontakt nicht (mehr) in der
+   * Auswahl ist, etwa archiviert; ohne Stift und ohne ihn erneut anzubieten
+   */
+  storedName?: string;
 }) {
   const text = ROLE_TEXT[rolle];
   /** Was gerade getippt ist; null = es steht der gewählte Kontakt im Feld */
   const [query, setQuery] = useState<string | null>(null);
   /** Kontakt im Dialog „Kontakt bearbeiten“; null = zu */
   const [editing, setEditing] = useState<string | null>(null);
+  // Kontakte legt „vertrieb“ weder an noch ändert es sie (#607)
+  const vertrieb = useVertrieb();
   /** Der Stift, der den Dialog geöffnet hat; danach steht der Fokus wieder dort (der Dialog verschwindet aus dem Dokument) */
   const pencilButton = useRef<HTMLButtonElement | null>(null);
   /** Der Kontakt für den Dialog lädt noch */
@@ -170,21 +188,13 @@ export function ContactCombobox({
     () => contactList(choosable, searchText, (c) => [c.name, c.nummer, c.ort, rolle === "lieferant" ? c.ustId : ""], rolle),
     [choosable, searchText, rolle],
   );
-  const actions: OptionAction[] = onCreate
-    ? [
-        {
-          key: "create",
-          icon: "plus",
-          label: typed ? text.createNamed(typed) : text.createEmpty,
-          run: () => {
-            setQuery(null);
-            onCreate(typed);
-          },
-        },
-      ]
-    : [];
+  const create = (name: string) => {
+    setQuery(null);
+    onCreate?.(name);
+  };
+  const actions = onCreate && !vertrieb ? [createAction(rolle, typed, () => create(typed))] : [];
   // Der Stift braucht einen gewählten Kontakt; solange getippt wird, gilt der noch nicht (DESIGN.md, Symbole im Feld)
-  const pencil = chosen && !disabled && (freitext || query === null) && (
+  const pencil = chosen && !disabled && !vertrieb && (freitext || query === null) && (
     <FieldIcon
       key="edit"
       label={`${chosen.name} bearbeiten`}
@@ -203,7 +213,7 @@ export function ContactCombobox({
         {...control}
         commitOnTab
         freeText={Boolean(freitext)}
-        value={freitext ? freitext.value : (query ?? (chosen ? contactText(chosen) : ""))}
+        value={freitext ? freitext.value : (query ?? (chosen ? contactText(chosen) : contactId ? (storedName ?? "") : ""))}
         onInput={(input) => {
           // Wer tippt, will den Kontakt nicht mehr bearbeiten: ein noch ladender Dialog öffnet nicht mehr
           setEditing(null);

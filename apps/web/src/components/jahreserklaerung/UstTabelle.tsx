@@ -1,5 +1,7 @@
-import { formatDeduction, formatEuro, isKapitalgesellschaft } from "@haben/core";
+import { berichtigung15aSummen, formatDeduction, formatEuro, isKapitalgesellschaft } from "@haben/core";
 import { jahresergebnisFakt } from "../../lib/elster.ts";
+import { Berichtigung15aBlock } from "./Berichtigung15a.tsx";
+import { ScrollTable } from "../ScrollTable.tsx";
 import { Block } from "./Block.tsx";
 import { Row } from "./Row.tsx";
 import type { Data } from "./typen.ts";
@@ -23,9 +25,36 @@ function UstSummen({ anzeige }: { anzeige: Data["ust"]["anzeige"] }) {
   );
 }
 
-/** Die Einzelzeilen der Umsatzsteuererklärung mit Kennzahl: Umsätze, ergänzende Angaben und Vorsteuer */
+/** Die Kennzahlen der Jahreserklärung bleiben bei wechselnden Zeilennummern gleich (USt 2 A 2025/2026). */
+function SteuerfreieZeilen({ ust }: { ust: Data["ust"] }) {
+  const f = ust.figures;
+  return (
+    <>
+      {(f.kz48Zeile46 ?? 0) !== 0 && (
+        <Row label="Steuerfreie Umsätze ohne Vorsteuerabzug (Vermietung, § 4 Nr. 12)" kz="286" extra={formatEuro(f.kz48Zeile46!)} value="–" />
+      )}
+      {(f.kz48Zeile47 ?? 0) !== 0 && (
+        <Row label={`Steuerfreie Umsätze ohne Vorsteuerabzug (§ 4 Nr. ${f.kz48Zeile47Nummern ?? "?"})`} kz="287" extra={formatEuro(f.kz48Zeile47!)} value="–" />
+      )}
+      {(f.kz48Zeile49 ?? 0) !== 0 && (
+        <Row label={`Steuerfreie Umsätze im Gesamtumsatz (§ ${f.kz48Zeile49Vorschrift ?? "?"})`} kz="240" extra={formatEuro(f.kz48Zeile49!)} value="–" />
+      )}
+      {ust.kz48Gesperrt.length > 0 && (
+        <Row
+          label="Steuerfreie Umsätze ohne Vorsteuerabzug, nicht zuordenbar"
+          kz="48"
+          extra={formatEuro(ust.kz48Gesperrt.reduce((s, e) => s + e.betrag, 0))}
+          value="–"
+        />
+      )}
+    </>
+  );
+}
+
+/** Die Einzelzeilen der Umsatzsteuererklärung mit Kennzahl: Umsätze, ergänzende Angaben, Vorsteuer und die Summen nach § 15a */
 function UstZeilen({ ust }: { ust: Data["ust"] }) {
   const f = ust.figures;
+  const ber15a = berichtigung15aSummen(ust.berichtigung15a);
   return (
     <table className="report-table stack-table">
       <thead>
@@ -42,6 +71,7 @@ function UstZeilen({ ust }: { ust: Data["ust"] }) {
       <tbody>
         <Row label="Umsätze zu 19 %" extra={formatEuro(f.base19)} value={formatEuro(f.tax19)} />
         <Row label="Umsätze zu 7 %" extra={formatEuro(f.base7)} value={formatEuro(f.tax7)} />
+        {(f.base0 ?? 0) !== 0 && <Row label="Umsätze zu 0 % (Photovoltaik, § 12 Abs. 3 UStG)" extra={formatEuro(f.base0!)} value={formatEuro(0)} />}
         {(f.kz41 ?? 0) !== 0 && <Row label="Steuerfreie innergemeinschaftliche Lieferungen" kz="41" extra={formatEuro(f.kz41!)} value="–" />}
         {(f.kz43 ?? 0) !== (f.kz43Nr2bis7 ?? 0) && (
           <Row label="Ausfuhrlieferungen (§ 4 Nr. 1 Buchst. a UStG)" kz="43" extra={formatEuro((f.kz43 ?? 0) - (f.kz43Nr2bis7 ?? 0))} value="–" />
@@ -73,74 +103,55 @@ function UstZeilen({ ust }: { ust: Data["ust"] }) {
         {(f.kz45 ?? 0) !== 0 && <Row label="Nicht steuerbare Umsätze (Drittland)" kz="45" extra={formatEuro(f.kz45!)} value="–" />}
         {(f.kz50 ?? 0) !== 0 && (
           <Row
-            label="Minderung der Bemessungsgrundlage bei Forderungsausfall (in den Umsätzen zu 19 und 7 % enthalten)"
+            label="Minderung der Bemessungsgrundlage bei Forderungsausfall (in den Umsätzen zu 19, 7 und 0 % enthalten)"
             kz="650"
             extra={formatEuro(f.kz50!)}
             value="–"
           />
         )}
-        {(f.kz48Zeile46 ?? 0) !== 0 && (
-          <Row label="Steuerfreie Umsätze ohne Vorsteuerabzug (Vermietung, § 4 Nr. 12)" kz="46" extra={formatEuro(f.kz48Zeile46!)} value="–" />
-        )}
-        {(f.kz48Zeile47 ?? 0) !== 0 && (
-          <Row
-            label={`Steuerfreie Umsätze ohne Vorsteuerabzug (§ 4 Nr. ${f.kz48Zeile47Nummern ?? "?"})`}
-            kz="48"
-            extra={formatEuro(f.kz48Zeile47!)}
-            value="–"
-          />
-        )}
-        {ust.kz48Gesperrt.length > 0 && (
-          <Row
-            label="Steuerfreie Umsätze ohne Vorsteuerabzug, nicht zuordenbar"
-            kz="48"
-            extra={formatEuro(ust.kz48Gesperrt.reduce((s, e) => s + e.betrag, 0))}
-            value="–"
-          />
-        )}
+        <SteuerfreieZeilen ust={ust} />
         <Row label="Abziehbare Vorsteuer aus Rechnungen" kz="66" extra="" value={formatDeduction(f.vorsteuer)} />
         {(f.kz61 ?? 0) !== 0 && <Row label="Vorsteuer aus innergemeinschaftlichem Erwerb" kz="61" extra="" value={formatDeduction(f.kz61!)} />}
         {(f.kz62 ?? 0) !== 0 && <Row label="Entstandene Einfuhrumsatzsteuer" kz="62" extra="" value={formatDeduction(f.kz62!)} />}
         {(f.kz67 ?? 0) !== 0 && <Row label="Vorsteuer aus §-13b-Leistungen" kz="67" extra="" value={formatDeduction(f.kz67!)} />}
+        {ber15a.abziehbar !== 0 && (
+          <Row label={"Nachträglich abziehbare Vorsteuer (§\u00a015a UStG)"} kz="357" extra="" value={formatDeduction(ber15a.abziehbar)} />
+        )}
+        {ber15a.zurueck !== 0 && <Row label={"Zurückzuzahlende Vorsteuer (§\u00a015a UStG)"} kz="359" extra="" value={formatEuro(ber15a.zurueck)} />}
       </tbody>
     </table>
   );
 }
 
 /**
- * Habens Rechnung zur Umsatzsteuererklärung: zuerst die Summen, die Einzelzeilen mit Kennzahl dahinter eingeklappt (#1253).
+ * Habens Rechnung zur Umsatzsteuererklärung: die Einzelzeilen mit Kennzahl eingeklappt, darunter die Summen (#1253).
  * Habens Rechnung bleibt stehen, auch wenn erklärte Zeilen vorliegen: was fehlt, kommt von hier (#869, #997).
  */
 export function UstTabelle({ data }: { data: Data }) {
   const { ust } = data;
   return (
-    <div className="stack" style={{ gap: 12 }}>
-      <div>
-        {Object.keys(ust.erklaert).length > 0 && <div className="section-label">Habens Rechnung aus den Buchungen, zum Vergleich mit den erklärten Zeilen</div>}
-        <table className="report-table stack-table">
-          <thead>
-            <tr>
-              <th scope="col">Zeile</th>
-              <th scope="col" className="num">
-                Betrag
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {/* Wie „Erstattung“: die Richtung steht in der Beschriftung, die Zeilen mit Kennzahl behalten das Vorzeichen (#1412) */}
-            <Row label={ust.steuer >= 0 ? "Umsatzsteuer" : "Überschuss"} value={formatEuro(Math.abs(ust.steuer))} total />
-            <UstSummen anzeige={ust.anzeige} />
-          </tbody>
-        </table>
-      </div>
-      <Block id="ust-zeilen" title="Zeilen mit Kennzahl" summary="Umsätze und Vorsteuer">
+    <div>
+      {Object.keys(ust.erklaert).length > 0 && <div className="section-label">Habens Rechnung aus den Buchungen, zum Vergleich mit den erklärten Zeilen</div>}
+      {/* Wie „Erstattung“: die Richtung steht in der Beschriftung, die Einzelposten behalten das Vorzeichen (#1412) */}
+      <Block
+        id="ust-zeilen"
+        title={ust.steuer >= 0 ? "Umsatzsteuer" : "Überschuss"}
+        summary={<span className="amount">{formatEuro(Math.abs(ust.steuer))}</span>}
+      >
         <UstZeilen ust={ust} />
+        <p className="small muted">
+          Bemessungsgrundlagen in vollen Euro, die Steuer daraus wie in der Voranmeldung.{" "}
+          {data.versteuerung === "ist" ? "Ist-Versteuerung" : "Soll-Versteuerung"}.
+          {/* Privatnutzung als unentgeltliche Wertabgabe bucht Haben nur im Einzelunternehmen (docs/anlagen.md) */}
+          {!isKapitalgesellschaft(data.rechtsform) && " Die Privatnutzung von Firmenwagen und Fahrrädern ist in den Umsätzen zu 19 % enthalten."}
+        </p>
       </Block>
-      <p className="small muted" style={{ margin: 0 }}>
-        Bemessungsgrundlagen in vollen Euro, die Steuer daraus wie in der Voranmeldung. {data.versteuerung === "ist" ? "Ist-Versteuerung" : "Soll-Versteuerung"}
-        .{/* Privatnutzung als unentgeltliche Wertabgabe bucht Haben nur im Einzelunternehmen (docs/anlagen.md) */}
-        {!isKapitalgesellschaft(data.rechtsform) && " Die private Kfz-Nutzung ist in den Umsätzen zu 19 % enthalten."}
-      </p>
+      <Berichtigung15aBlock data={data} />
+      <ScrollTable className="report-table">
+        <tbody>
+          <UstSummen anzeige={ust.anzeige} />
+        </tbody>
+      </ScrollTable>
     </div>
   );
 }

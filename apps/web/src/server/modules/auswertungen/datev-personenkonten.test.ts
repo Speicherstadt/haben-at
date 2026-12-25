@@ -3,6 +3,7 @@ import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 import { kleinunternehmerStand } from "./test-umsatz-stand.ts";
+import { mitKontierung } from "../belege/test-kontierung.ts";
 
 function dkbCsv(rows: string[][]) {
   const header = `"Girokonto";"DE12 1203 0000 1234 5678 90"\n""\n`;
@@ -83,20 +84,24 @@ describe.skipIf(!testDatabaseUrl)("DATEV-Export mit Personenkonten (Postgres, #3
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, fileSeq % 256, 9, 27]);
     const { id } = await documents.uploadDocument(actor, { bytes, filename: `beleg-${fileSeq}.jpg` });
     const net = Math.round(gross / 1.19);
-    await documents.updateDocument(actor, id, {
-      supplierName: "Musterpartner GmbH",
-      supplierUstId: "",
-      supplierContactId,
-      invoiceNumber: `ER-${fileSeq}`,
-      documentDate: date,
-      dueDate: null,
-      category: "buero",
-      payment: "bank",
-      note: "",
-      reverseCharge: null,
-      asset: null,
-      amounts: [{ taxRate: 1900, net, tax: gross - net }],
-    } as Parameters<typeof documents.updateDocument>[2]);
+    await documents.updateDocument(
+      actor,
+      id,
+      mitKontierung({
+        supplierName: "Musterpartner GmbH",
+        supplierUstId: "",
+        supplierContactId,
+        invoiceNumber: `ER-${fileSeq}`,
+        documentDate: date,
+        dueDate: null,
+        category: "buero",
+        payment: "bank",
+        note: "",
+        reverseCharge: null,
+        asset: null,
+        amounts: [{ taxRate: 1900, net, tax: gross - net }],
+      } as never),
+    );
     await documents.bookDocument(actor, id);
     return id;
   }
@@ -161,7 +166,7 @@ describe.skipIf(!testDatabaseUrl)("DATEV-Export mit Personenkonten (Postgres, #3
         saldo.set(b.account, (saldo.get(b.account) ?? 0) + b.amount);
         saldo.set(b.contraAccount, (saldo.get(b.contraAccount) ?? 0) - b.amount);
       }
-      const liste = await ledger.saldenliste(ledger.ledgerRange(2026));
+      const liste = await ledger.saldenliste(ledger.ledgerRange({ beginnMonat: 1 }, 2026));
       for (const zeile of liste) {
         const konto = zeile.account === s.forderungen ? "10042" : zeile.account === s.verbindlichkeiten ? "70087" : zeile.account;
         expect(saldo.get(konto) ?? 0, zeile.account).toBe(zeile.saldo);
@@ -256,6 +261,9 @@ describe.skipIf(!testDatabaseUrl)("DATEV-Export mit Personenkonten (Postgres, #3
     const lieferant = await contacts.createContact(actor, contactInput("Papierwerk Süd AG", { isCustomer: false, isSupplier: true }));
     await invoice(kunde.id, 100_00);
     await beleg(lieferant.id, 119_00);
+    // Bei gesperrter Instanz muss die Route dem Inhaber den Grund des Betreibers anzeigen können.
+    const { ReadOnlyError, runReadOnly } = await import("../../db/actor.ts");
+    await expect(runReadOnly(() => datev.datevExport(2026, new Date(2026, 9, 4), inhaber))).rejects.toBeInstanceOf(ReadOnlyError);
     await expect(datev.datevExport(2026, new Date(2026, 9, 4), steuerberatung)).rejects.toThrow(
       "Der erste Export mit neuen Personenkonten muss vom Inhaber kommen, weil er fehlende Nummern vergibt und festschreibt. Noch ohne Nummer: Debitor für Nordwerk GmbH, Kreditor für Papierwerk Süd AG.",
     );
@@ -268,7 +276,7 @@ describe.skipIf(!testDatabaseUrl)("DATEV-Export mit Personenkonten (Postgres, #3
 
   it("Recht „lesen“ im Nur-Lesen-Rahmen der API-Route: dieselbe Ablehnung bzw. derselbe Stapel, nichts geschrieben", async () => {
     // /api/datev/$jahr läuft für die Steuerberatung in runReadOnly (lese-route.ts). Festschreiben darf nur der Inhaber,
-    // und der läuft ohne Rahmen; für die Steuerberatung schreibt datevExport ohnehin nichts, der Rahmen ändert also nichts
+    // und der läuft bei einer beschreibbaren Instanz ohne Rahmen; für die Steuerberatung schreibt datevExport ohnehin nichts, der Rahmen ändert also nichts
     const { runReadOnly } = await import("../../db/actor.ts");
     await reset("SKR04", "soll");
     await datev.saveDatevNumbers(actor, { beraterNr: "29098", mandantNr: "55003", personenkontenAb: 2026 }, new Date(2026, 0, 1));

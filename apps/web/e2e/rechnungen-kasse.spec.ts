@@ -16,7 +16,7 @@ import {
   rechnungFestschreiben,
 } from "./einrichtung.ts";
 import { abzugEinspielen } from "./abzug.ts";
-import { editorAbschnittKopf, editorAbschnittOeffnen } from "./editor-abschnitte.ts";
+import { belegTextFeld, editorAbschnittKopf, editorAbschnittOeffnen } from "./editor-abschnitte.ts";
 import { bezeichnungFeld } from "./positionen.ts";
 import { pickOption } from "./pick-option.ts";
 import { gehe, warteAufSeite } from "./warten.ts";
@@ -68,7 +68,7 @@ test("Kassenbuch: Einlage, Entnahme über Bestand abgelehnt, Storno", async () =
   await go("/kasse");
   const form = page.getByRole("form", { name: "Kassenbuchung eintragen" });
   await form.getByLabel("Betrag (€)").fill("50");
-  await form.getByLabel("Text (optional)").fill("Wechselgeld");
+  await form.getByLabel("Anlass (optional)").fill("Wechselgeld");
   await form.getByRole("button", { name: "Buchen" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Nr. 1 gebucht" })).toBeVisible();
   await pickOption(form.getByRole("combobox", { name: "Art" }), "Entnahme");
@@ -83,6 +83,94 @@ test("Kassenbuch: Einlage, Entnahme über Bestand abgelehnt, Storno", async () =
   await bestaetigen(page, "Stornieren");
   await expect(page.getByRole("status").filter({ hasText: "Storniert mit Nr. 2" })).toBeVisible();
   await expect(liste).toContainText("Storno Nr. 1: Wechselgeld");
+  // Nur ein nachgetragener Eintrag nennt den Tag der Erfassung (#3363); diese beiden sind von heute
+  await expect(liste).not.toContainText("erfasst am");
+});
+
+test("Kassenbuch: Beleg beim Eintragen und danach, Eigenbeleg als PDF, nach dem Storno keins von beiden (#3377)", async () => {
+  const pdf = (name: string) => ({ name, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.4 ${name}`) });
+  await go("/kasse");
+  const form = page.getByRole("form", { name: "Kassenbuchung eintragen" });
+  const liste = page.getByRole("region", { name: "Kassenbuch" });
+  await form.getByLabel("Betrag (€)").fill("30");
+  await form.getByLabel("Anlass (optional)").fill("Münzen für den Automaten");
+  await form.getByLabel("Beleg (optional)").setInputFiles(pdf("Bankquittung.pdf"));
+  await form.getByRole("button", { name: "Buchen" }).click();
+  const zeile = liste.locator(".table-row").filter({ hasText: "Münzen für den Automaten" });
+  await expect(zeile.getByRole("link", { name: "Bankquittung.pdf" })).toBeVisible();
+  await expect(form.getByText("Keine Datei gewählt")).toBeVisible();
+
+  const menue = zeile.getByRole("button", { name: /^Aktionen für Nr\. \d+$/ });
+  await menue.click();
+  await page.getByRole("menuitem", { name: "Beleg anhängen" }).click();
+  const dialog = page.getByRole("dialog", { name: /^Beleg anhängen: Nr\. / });
+  await dialog.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(menue).toBeFocused();
+  await menue.click();
+  await page.getByRole("menuitem", { name: "Beleg anhängen" }).click();
+  await dialog.getByRole("button", { name: "Anhängen" }).click();
+  await expect(dialog.getByText("Wähle eine Datei.")).toBeVisible();
+  expect(await axeVerstoesse(page, undefined, "dialog[open]")).toEqual([]);
+  await dialog.getByLabel("Datei").setInputFiles(pdf("Bankquittung.pdf"));
+  await dialog.getByRole("button", { name: "Anhängen" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("hängt schon an der Kassenzeile");
+  await dialog.getByLabel("Datei").setInputFiles(pdf("Eigenbeleg-unterschrieben.pdf"));
+  await dialog.getByRole("button", { name: "Anhängen" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(menue).toBeFocused();
+  const datei = zeile.getByRole("link", { name: "Eigenbeleg-unterschrieben.pdf" });
+  const antwort = await page.request.get((await datei.getAttribute("href"))!);
+  expect(await antwort.text()).toBe("%PDF-1.4 Eigenbeleg-unterschrieben.pdf");
+
+  await menue.click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Eigenbeleg herunterladen (PDF)" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^Eigenbeleg-Kasse-\d+-.*\.pdf$/);
+
+  await zeile.getByRole("button", { name: /stornieren$/ }).click();
+  await bestaetigen(page, "Stornieren");
+  await expect(page.getByRole("status").filter({ hasText: "Storniert mit" })).toBeVisible();
+  await expect(liste.getByRole("button", { name: /^Aktionen für Nr/ })).toHaveCount(0);
+  await expect(datei).toBeVisible();
+});
+
+test("Kasse: nennt bar bezahlte Belege, die noch nicht gebucht sind, und führt zu ihnen (#3363)", async () => {
+  const hinweis = page.getByRole("link", { name: "1 bar bezahlten Beleg", exact: true });
+  await go("/kasse");
+  await expect(hinweis).toHaveCount(0);
+  const sql = testClient(databaseUrlFuer(DURCHLAUF), { max: 1 });
+  try {
+    await sql`insert into documents (filename, mime_type, size, sha256, supplier_name, payment)
+      values ('parkschein.pdf', 'application/pdf', 1, 'e2e-kasse-ungebucht', 'Parkhaus Altstadt', 'kasse')`;
+    await go("/kasse");
+    await hinweis.click();
+    await expect(page).toHaveURL(/\/belege\?status=pruefen/);
+    await expect(page.getByText("Parkhaus Altstadt").first()).toBeVisible();
+  } finally {
+    await sql`delete from documents where sha256 = 'e2e-kasse-ungebucht'`;
+    await sql.end();
+  }
+});
+
+test("Kassenbuch je Monat: Auswahl, Blättern, Datum im Formular, Download als PDF und CSV (#3363)", async () => {
+  await go("/kasse?jahr=2025&zeitraum=m12");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Kassenbuch Dezember 2025");
+  await expect(page.getByText("Keine Einträge im gewählten Zeitraum")).toBeVisible();
+  const datum = page.getByRole("form", { name: "Kassenbuchung eintragen" }).getByLabel("Datum");
+  await expect(datum).toHaveValue("31.12.2025");
+  const zeitraum = page.getByRole("navigation", { name: "Zeitraum wählen" });
+  await zeitraum.getByRole("link", { name: "Vormonat November 2025" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Kassenbuch November 2025");
+  await expect(datum).toHaveValue("30.11.2025");
+  await zeitraum.getByRole("combobox", { name: "Zeitraum" }).selectOption("q4");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Kassenbuch 4. Quartal 2025");
+  for (const [name, datei] of [
+    ["PDF", "Kassenbuch-2025-Q4-Mustermann-IT-Max-Mustermann.pdf"],
+    ["CSV", "Kassenbuch-2025-Q4-Mustermann-IT-Max-Mustermann.csv"],
+  ] as const) {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name, exact: true }).click()]);
+    expect(download.suggestedFilename()).toBe(datei);
+  }
 });
 
 test("Kasse: Rechnung bar bezahlt, erst ein Teil, dann der Rest von der Rechnung aus, Storno der Bareinnahme", async ({ browser }) => {
@@ -124,13 +212,29 @@ test("Kasse: Rechnung bar bezahlt, erst ein Teil, dann der Rest von der Rechnung
   await expect(form).toContainText(/Danach bleiben 69,00\s€ offen/);
   await expect(form.getByRole("checkbox", { name: /als Skonto ausbuchen/ })).not.toBeChecked();
   await form.getByRole("button", { name: "Buchen" }).click();
-  await expect(page.getByRole("status").filter({ hasText: `gebucht: Bareinnahme Rechnung ${number} über 50,00` })).toBeVisible();
+  const teilGebucht = page.getByRole("status").filter({ hasText: `gebucht: Bareinnahme Rechnung ${number} über 50,00` });
+  await expect(teilGebucht).toBeVisible();
+  const teilNr = (await teilGebucht.textContent())?.match(/Nr\. (\d+) gebucht/)?.[1] ?? "";
   const liste = page.getByRole("region", { name: "Kassenbuch" });
   await expect(liste.getByRole("link", { name: `Rechnung ${number} · Rheinpixel GmbH` })).toBeVisible();
 
   await go(invoicePath);
   await expect(page.getByText("Teilbezahlt").first()).toBeVisible();
   await expect(zahlungen).toContainText("bar am");
+
+  // Kasse ausgeblendet (Einstellungen › Bereiche): Die Barzahlung an der Rechnung fällt mit weg
+  await go("/einstellungen?bereich=bereiche");
+  const kasseSchalter = page.getByRole("region", { name: "Bereiche im Menü" }).getByRole("checkbox", { name: "Kasse", exact: true });
+  await expect(kasseSchalter).toHaveAccessibleDescription("Blendet auch die Barzahlung an der Rechnung aus");
+  await kasseSchalter.uncheck();
+  await expect(page.getByText("Kasse ist ausgeblendet.")).toBeVisible();
+  await go(invoicePath);
+  await expect(zahlungen).toContainText("bar am");
+  await expect(zahlungen.getByRole("link", { name: "Barzahlung in der Kasse erfassen" })).toHaveCount(0);
+  await go("/einstellungen?bereich=bereiche");
+  await kasseSchalter.check();
+  await expect(page.getByText("Kasse steht wieder im Menü.")).toBeVisible();
+  await go(invoicePath);
 
   // Der Rest von der Rechnung aus: Rechnung und offener Betrag sind vorbelegt; mehr als offen lehnt Haben ab
   await zahlungen.getByRole("link", { name: "Barzahlung in der Kasse erfassen" }).click();
@@ -182,7 +286,40 @@ test("Kasse: Rechnung bar bezahlt, erst ein Teil, dann der Rest von der Rechnung
   await go(invoicePath);
   await expect(page.getByText("Teilbezahlt").first()).toBeVisible();
   await expect(zahlungen).toContainText("storniert");
+
+  await test.step("In einem zweiten Tab die Teilzahlung storniert: Der alte Rest wird nicht als Skonto ausgebucht", async () => {
+    await zahlungen.getByRole("link", { name: "Barzahlung in der Kasse erfassen" }).click();
+    await page.waitForURL(/\/kasse\?rechnung=/);
+    await restNachStorno(page, teilNr);
+  });
 });
+
+/** Von 119,00 sind 50,00 gezahlt, 60,00 bar ließen 9,00 Rest; nach dem Storno der Teilzahlung wären es 59,00 */
+async function restNachStorno(page: Page, teilNr: string) {
+  await warteAufSeite(page);
+  const form = page.getByRole("form", { name: "Kassenbuchung eintragen" });
+  await expect(form.getByLabel("Betrag (€)")).toHaveValue("69,00");
+  await form.getByLabel("Betrag (€)").fill("60,00");
+  await form.getByRole("checkbox", { name: /^Rest von 9,00\s€ als Skonto ausbuchen$/ }).check();
+
+  const zweiterTab = await page.context().newPage();
+  await gehe(zweiterTab, "/kasse");
+  await zweiterTab.getByRole("button", { name: `Nr. ${teilNr} stornieren` }).click();
+  await bestaetigen(zweiterTab, "Stornieren");
+  await expect(zweiterTab.getByRole("status").filter({ hasText: "Storniert mit Nr." })).toBeVisible();
+  await zweiterTab.close();
+
+  await form.getByRole("button", { name: "Buchen" }).click();
+  await expect(page.getByRole("alert")).toContainText(/Auszubuchen wären jetzt 59,00\s€, nicht 9,00\s€\. Gebucht wurde nichts\./);
+  await gehe(page, page.url());
+  await expect(form.getByLabel("Betrag (€)")).toHaveValue("119,00");
+
+  // Mit dem neuen Rest geht es
+  await form.getByLabel("Betrag (€)").fill("60,00");
+  await form.getByRole("checkbox", { name: /^Rest von 59,00\s€ als Skonto ausbuchen$/ }).check();
+  await form.getByRole("button", { name: "Buchen" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /über 60,00\s€, Rest als Skonto ausgebucht/ })).toBeVisible();
+}
 
 test("Kasse: Bareinnahme ohne Rechnung als Tagessumme mit Steuer und Notiz, Storno (#276)", async ({ browser }) => {
   await go("/kasse");
@@ -245,8 +382,19 @@ test("Kasse: Barzahlung aufteilen, Rechnung voll und Trinkgeld als weitere Einna
   const invoicePath = new URL(page.url()).pathname;
   const number = (await page.getByRole("heading", { level: 1 }).textContent())?.match(/^Rechnung (\S+)/)?.[1] ?? "";
 
+  await go("/einstellungen?bereich=konten");
+  const karte = page.getByRole("region", { name: "Kostenstellen", exact: true });
+  const neu = karte.getByRole("form", { name: "Neue Kostenstelle" });
+  await neu.getByLabel("Kennung").fill("SERVICE");
+  await neu.getByLabel("Name", { exact: true }).fill("Service");
+  await neu.getByRole("button", { name: "Kostenstelle anlegen" }).click();
+  await expect(karte.getByText("KOST1 · SERVICE", { exact: true })).toBeVisible();
+
   await go("/kasse");
   const form = page.getByRole("form", { name: "Kassenbuchung eintragen" });
+  // Eine Kostenstelle der Bareinnahme geht beim Wechsel der Art nicht auf die weitere Einnahme über (#3770)
+  await pickOption(form.getByRole("combobox", { name: "Art" }), "Bareinnahme ohne Rechnung");
+  await pickOption(form.getByRole("combobox", { name: "KOST1" }), "SERVICE Service");
   await pickOption(form.getByRole("combobox", { name: "Art" }), "Rechnung bar bezahlt");
   const option = form.getByRole("option", { name: new RegExp(`^${number} · Rheinpixel GmbH`) });
   await form.getByRole("combobox", { name: /^Rechnung/ }).selectOption((await option.getAttribute("value"))!);
@@ -256,6 +404,10 @@ test("Kasse: Barzahlung aufteilen, Rechnung voll und Trinkgeld als weitere Einna
   const weitere = form.getByRole("group", { name: /Weitere Einnahme über 6,00/ });
   await expect(weitere.getByLabel("Umsatzsteuer")).toHaveValue("regulaer:1900");
   await weitere.getByLabel("Notiz zur weiteren Einnahme").fill("Trinkgeld");
+  const kost1 = weitere.getByRole("combobox", { name: "KOST1 der weiteren Einnahme", exact: true });
+  await expect(kost1).toHaveText("Ohne Kostenstelle");
+  await expect(kost1).not.toHaveAttribute("aria-required");
+  await pickOption(kost1, "SERVICE Service");
   await form.getByRole("button", { name: "Buchen" }).click();
   await expect(
     page.getByRole("status").filter({ hasText: `gebucht: Bareinnahme Rechnung ${number} über 119,00 €, dazu 6,00 € als weitere Einnahme (19 %).` }),
@@ -263,6 +415,13 @@ test("Kasse: Barzahlung aufteilen, Rechnung voll und Trinkgeld als weitere Einna
   const liste = page.getByRole("region", { name: "Kassenbuch" });
   await expect(liste).toContainText(`Trinkgeld zu Rechnung ${number}`);
   await expect(liste).toContainText("Bareinnahme · 19 %");
+  const sql = testClient(databaseUrlFuer(DURCHLAUF), { max: 1 });
+  try {
+    // Erlös und Umsatzsteuer der weiteren Einnahme, nicht die Rechnung
+    expect(await sql`select credit from journal_lines where kost1 = 'SERVICE' order by credit desc`).toEqual([{ credit: 5_04 }, { credit: 96 }]);
+  } finally {
+    await sql.end();
+  }
   await go(invoicePath);
   await expect(page.getByText("Bezahlt").first()).toBeVisible();
 });
@@ -292,7 +451,7 @@ test("Doppelklick auf Stornieren im Kassenbuch: Liegt der rote Knopf des Dialogs
   await go("/kasse");
   const form = page.getByRole("form", { name: "Kassenbuchung eintragen" });
   await form.getByLabel("Betrag (€)").fill("20");
-  await form.getByLabel("Text (optional)").fill("Doppelklick");
+  await form.getByLabel("Anlass (optional)").fill("Doppelklick");
   await form.getByRole("button", { name: "Buchen" }).click();
   const eintrag = page.getByRole("region", { name: "Kassenbuch" }).locator(".table-row").filter({ hasText: "Doppelklick" });
   await expect(eintrag).toBeVisible();
@@ -400,6 +559,11 @@ test("Kasse: Bareinnahme ohne Rechnung aus einem Monat, in dem noch § 19 galt, 
   await form.getByLabel("Notiz").fill("Flohmarkt, Tagessumme");
   await form.getByRole("button", { name: "Buchen" }).click();
   await expect(page.getByRole("status").filter({ hasText: "gebucht: Bareinnahme über 25,00 €, Kleinunternehmer (§ 19 UStG)." })).toBeVisible();
+  // Nachgetragen: Die Zeile nennt den Tag der Erfassung (#3363)
+  await go(`/kasse?jahr=${datum.slice(0, 4)}`);
+  await expect(
+    page.getByRole("region", { name: "Kassenbuch" }).getByText(/^Bareinnahme · Kleinunternehmer .* · erfasst am \d{2}\.\d{2}\.\d{4}$/),
+  ).toBeVisible();
 });
 
 test("Rechnung per SEPA-Lastschrift: Mandat wählen, festschreiben, Vorabankündigung und Zahlungsart 59 in der E-Rechnung (#445)", async () => {
@@ -685,6 +849,160 @@ test("Ansprechpartner: der einzige aktive ist in Rechnung und Angebot gleich gew
   await go("/angebote/neu");
   await kundeWaehlen(page, "Rheinpixel GmbH · Köln");
   await expect(page.getByRole("combobox", { name: "Ansprechpartner" })).toHaveText("Keiner");
+});
+
+test("Ansprechpartner: der Standard ist bei mehreren in Rechnung und Angebot gleich gewählt, im Entwurf leerbar; ohne ihn bleibt es bei „Keiner“ (#3880)", async () => {
+  await go("/kontakte");
+  const kontakt = (await page
+    .getByRole("link", { name: /Rheinpixel GmbH/ })
+    .first()
+    .getAttribute("href"))!;
+  await go(kontakt);
+  const karte = page.getByRole("region", { name: "Ansprechpartner" });
+  const aendern = karte.getByRole("form", { name: "Ansprechpartner ändern" });
+  const haken = aendern.getByLabel("Standard für neue Belege");
+  const merkmal = karte.getByText("Standard", { exact: true });
+  // Jonas Muster und Lea Beispiel sind aktiv (#1335), Mara Beispielmann ist deaktiviert (#424)
+  async function standardSetzen(name: string, an: boolean) {
+    await karte.getByRole("button", { name: `${name} ändern` }).click();
+    await haken.setChecked(an);
+    await aendern.getByRole("button", { name: "Speichern" }).click();
+    await expect(aendern).toHaveCount(0);
+    await expect(merkmal).toHaveCount(an ? 1 : 0);
+  }
+  await expect(merkmal).toHaveCount(0);
+  await standardSetzen("Lea Beispiel", true);
+
+  // „Rechnung schreiben“ am Kontakt und Wahl des Kunden im Angebot
+  await page.getByRole("link", { name: "Rechnung schreiben" }).click();
+  await page.waitForURL(/rechnungen\/neu/);
+  await warteAufSeite(page);
+  const feld = page.getByRole("combobox", { name: "Ansprechpartner" });
+  await expect(feld).toHaveText("Lea Beispiel");
+  await go("/angebote/neu");
+  await kundeWaehlen(page, "Rheinpixel GmbH · Köln");
+  await expect(feld).toHaveText("Lea Beispiel");
+
+  // Im Entwurf leerbar: Nach dem Speichern bleibt es bei „Keiner“
+  await go("/rechnungen/neu");
+  await kundeWaehlen(page, "Rheinpixel GmbH · Köln");
+  await expect(feld).toHaveText("Lea Beispiel");
+  await pickOption(feld, "Keiner");
+  await bezeichnungFeld(page, 1).fill("Wartung");
+  await page.getByLabel("Menge Position 1").fill("1");
+  await page.getByLabel(/Einzelpreis (?:netto |brutto )?Position 1/).fill("300");
+  await page.getByRole("button", { name: "Speichern", exact: true }).first().click();
+  await page.waitForURL(/rechnungen\/[0-9a-f-]{36}$/);
+  await warteAufSeite(page);
+  await expect(feld).toHaveText("Keiner");
+
+  // Höchstens einer: Jonas löst Lea ab; eine deaktivierte Person hat den Haken nicht
+  await go(kontakt);
+  await standardSetzen("Jonas Muster", true);
+  await karte.getByRole("button", { name: "Lea Beispiel ändern" }).click();
+  await expect(haken).not.toBeChecked();
+  await aendern.getByRole("button", { name: "Abbrechen" }).click();
+  await karte.getByRole("button", { name: "Mara Beispielmann ändern" }).click();
+  await expect(aendern).toBeVisible();
+  await expect(haken).toHaveCount(0);
+  await aendern.getByRole("button", { name: "Abbrechen" }).click();
+
+  // Deaktivieren nimmt den Standard weg, Aktivieren bringt ihn nicht zurück
+  await karte.getByRole("button", { name: "Jonas Muster deaktivieren" }).click();
+  await karte.getByRole("button", { name: "Jonas Muster aktivieren" }).click();
+  await expect(karte.getByRole("button", { name: "Jonas Muster deaktivieren" })).toBeVisible();
+  await expect(merkmal).toHaveCount(0);
+
+  // Abwählen: Bei zwei aktiven ohne Standard wählt Haben wieder niemanden
+  await standardSetzen("Lea Beispiel", true);
+  await standardSetzen("Lea Beispiel", false);
+  await go("/angebote/neu");
+  await kundeWaehlen(page, "Rheinpixel GmbH · Köln");
+  await expect(feld).toHaveText("Keiner");
+});
+
+test("Anrede: {anrede} folgt dem gewählten Ansprechpartner in Vorschau und Menü und steht nach dem Festschreiben in der Rechnung (#3129)", async () => {
+  await go("/kontakte");
+  await go(
+    (await page
+      .getByRole("link", { name: /Alpenblick Media AG/ })
+      .first()
+      .getAttribute("href"))!,
+  );
+  const karte = page.getByRole("region", { name: "Ansprechpartner" });
+  const neu = karte.getByRole("form", { name: "Neuer Ansprechpartner" });
+  for (const [name, anrede] of [
+    ["Lena Sommer", "Sehr geehrte Frau Sommer"],
+    ["Jonas Winter", ""],
+  ] as const) {
+    await karte.getByRole("button", { name: "Ansprechpartner hinzufügen" }).click();
+    await neu.getByLabel("Name").fill(name);
+    if (anrede) await neu.getByLabel("Anrede").fill(anrede);
+    await neu.getByRole("button", { name: "Speichern" }).click();
+    await expect(neu).toHaveCount(0);
+  }
+
+  await go("/rechnungen/neu");
+  await kundeWaehlen(page, "Alpenblick Media AG · München");
+  const person = page.getByRole("combobox", { name: "Ansprechpartner" });
+  // Zwei aktive Personen: Haben wählt keine, dann gilt „Guten Tag“
+  await expect(person).toHaveText("Keiner");
+  const kopf = await belegTextFeld(page, "Kopftext");
+  await kopf.fill("{anrede}, vielen Dank für Ihren Auftrag.");
+  const vorschau = page.getByLabel("Vorschau der Rechnung");
+  await expect(vorschau).toContainText("Guten Tag, vielen Dank für Ihren Auftrag.");
+
+  // Wechsel der Person: Die Anrede folgt der Auswahl, auch im Menü der Platzhalter
+  await pickOption(person, "Lena Sommer");
+  await expect(vorschau).toContainText("Sehr geehrte Frau Sommer, vielen Dank für Ihren Auftrag.");
+  const knopf = "Platzhalter für Kopftext über den Positionen";
+  await page.getByRole("button", { name: knopf }).click();
+  await page
+    .getByRole("menu", { name: knopf })
+    .getByRole("menuitem", { name: /^Kunde und Firma/ })
+    .click();
+  await expect(page.getByRole("menuitem", { name: /^\{anrede\}/ })).toContainText("Sehr geehrte Frau Sommer");
+  await page.keyboard.press("Escape");
+  await pickOption(person, "Jonas Winter");
+  await expect(vorschau).toContainText("Guten Tag, vielen Dank für Ihren Auftrag.");
+  await pickOption(person, "Lena Sommer");
+  await expect(vorschau).toContainText("Sehr geehrte Frau Sommer, vielen Dank für Ihren Auftrag.");
+
+  // Festschreiben setzt den Wert in die Rechnung (hier die XML der E-Rechnung); der Platzhalter steht dort nicht mehr
+  await bezeichnungFeld(page, 1).fill("Wartung");
+  await page.getByLabel("Menge Position 1").fill("1");
+  await page.getByLabel(/Einzelpreis (?:netto |brutto )?Position 1/).fill("300");
+  await page.getByRole("button", { name: "Speichern", exact: true }).first().click();
+  await page.waitForURL(/rechnungen\/[0-9a-f-]{36}$/);
+  await warteAufSeite(page);
+  await expect(page.getByRole("combobox", { name: "Ansprechpartner" })).toHaveText("Lena Sommer");
+  await page.getByRole("button", { name: "Festschreiben" }).first().click();
+  await bestaetigen(page, "Festschreiben");
+  await expect(page.getByText(/Festgeschrieben/).first()).toBeVisible({ timeout: 30_000 });
+  const id = /rechnungen\/([0-9a-f-]{36})/.exec(page.url())![1];
+  const xml = await (await page.request.get(`/api/rechnung/${id}/xml`)).text();
+  expect(xml).toContain("Sehr geehrte Frau Sommer, vielen Dank für Ihren Auftrag.");
+  expect(xml).not.toContain("{anrede}");
+});
+
+test("Anrede am Kontakt: {anrede} nimmt sie in der Vorschau, wenn keine Person gewählt ist (#3847)", async () => {
+  await go("/kontakte");
+  await go(
+    (await page
+      .getByRole("link", { name: /Rheinpixel GmbH/ })
+      .first()
+      .getAttribute("href"))!,
+  );
+  const formular = page.getByRole("form", { name: "Kontakt", exact: true });
+  await formular.getByLabel("Anrede").fill("Hallo Rheinpixel-Team");
+  await formular.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(page.getByText("Gespeichert. Die vorige Fassung bleibt als Version erhalten.")).toBeVisible();
+  await expect(formular.getByLabel("Anrede")).toHaveValue("Hallo Rheinpixel-Team");
+
+  await go("/rechnungen/neu");
+  await kundeWaehlen(page, "Rheinpixel GmbH · Köln");
+  await (await belegTextFeld(page, "Kopftext")).fill("{anrede}, vielen Dank für Ihren Auftrag.");
+  await expect(page.getByLabel("Vorschau der Rechnung")).toContainText("Hallo Rheinpixel-Team, vielen Dank für Ihren Auftrag.");
 });
 
 test("Rechnungsdatum vor der letzten festgeschriebenen Rechnung: Warnung beim Festschreiben ohne Sperre (#713)", async () => {

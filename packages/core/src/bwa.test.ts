@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { WIRTSCHAFTSJAHR_KALENDERJAHR } from "./wirtschaftsjahr.ts";
 import {
   abweichung,
   type BwaEuerPosten,
@@ -62,7 +63,7 @@ const posten = (datum: string, zeilen: BwaEuerPosten["zeilen"], kr: Kontenrahmen
   quelle,
   ...extra,
 });
-const JAHR = bwaZeitraum("jahr", 2027);
+const JAHR = bwaZeitraum("jahr", 2027, undefined, WIRTSCHAFTSJAHR_KALENDERJAHR);
 
 describe("Einnahmen-Ausgaben-BWA (DATEV-Form 43)", () => {
   it("jede Zeile der EÜR steht in SKR03 und SKR04 in derselben Zeile der BWA", () => {
@@ -194,8 +195,14 @@ describe("Form 43 bleibt für Kategorien und Pauschalen, wie sie vor der Form 01
     "ausgabe:versorgungskassen": "personal",
     "ausgabe:sonstiges": "verschiedeneKosten",
     // Neu mit #2918: Konten 47xx und 67xx, Kostenart „Kosten der Warenabgabe“ (bwa-kostenart.ts)
+    // Neu mit #3374: 3800/5800 liegen im Materialaufwand, die Kostenart ist wie beim Wareneinkauf
+    "ausgabe:bezugsnebenkosten": "material",
+    // Neu mit #3601: 3850/5840 stehen im Materialaufwand neben den Bezugsnebenkosten
+    "ausgabe:zoelle": "material",
     "ausgabe:verpackung": "warenabgabe",
     "ausgabe:ausgangsfrachten": "warenabgabe",
+    // Neu mit #3301: 4969/6859 in den sonstigen betrieblichen Aufwendungen wie der Betriebsbedarf
+    "ausgabe:entsorgung": "verschiedeneKosten",
     // Neu mit #2363, nach dem Konto (4965/6840 in den sonstigen betrieblichen Aufwendungen, bwa-kostenart.ts)
     "ausgabe:geraeteMiete": "verschiedeneKosten",
     "ausgabe:geraeteLeasing": "verschiedeneKosten",
@@ -284,6 +291,16 @@ describe("Abweichung zum Vergleich", () => {
   it("ohne Prozent, wenn der Vergleich 0 ist", () => {
     expect(abweichung(10_000, 0)).toEqual({ betrag: 10_000, prozent: null });
   });
+
+  it("ohne Prozent bei Vorzeichenwechsel: aus Verlust wird Gewinn und umgekehrt (#1611)", () => {
+    expect(abweichung(50_000, -100_000)).toEqual({ betrag: 150_000, prozent: null });
+    expect(abweichung(-20_000, 80_000)).toEqual({ betrag: -100_000, prozent: null });
+  });
+
+  it("fällt der Betrag auf 0, sind es 100 %, kein Vorzeichenwechsel", () => {
+    expect(abweichung(0, 80_000)).toEqual({ betrag: -80_000, prozent: -10_000 });
+    expect(abweichung(0, -80_000)).toEqual({ betrag: 80_000, prozent: 10_000 });
+  });
 });
 
 describe("Konto, in dessen Kontenblatt die BWA eine Buchung zeigt (#1635)", () => {
@@ -305,12 +322,27 @@ describe("Konto, in dessen Kontenblatt die BWA eine Buchung zeigt (#1635)", () =
       expect(kontenblattKonto(kr, [haben(a.privateinlagen, 1_260_00), soll(az, 1_260_00)])).toBe(a.privateinlagen);
     });
 
+    it(`Homeoffice-Pauschale: das Aufwandskonto, gleich in welcher Reihenfolge die Zeilen stehen (#3437, ${kr})`, () => {
+      const zeilen = [soll(PAUSCHALE_KONTEN.homeoffice[kr].konto, 60_00), haben(a.privateinlagen, 60_00)];
+      for (const folge of [zeilen, zeilen.toReversed()]) expect(kontenblattKonto(kr, folge, "pauschale")).toBe(PAUSCHALE_KONTEN.homeoffice[kr].konto);
+    });
+
     it(`sonst das Konto ohne Wirkung in der EÜR, etwa die Bank: Hinter einer Kategorie kann ein eigenes Konto stehen (${kr})`, () => {
       const gebuehren = EXPENSE_CATEGORIES.geldverkehr[kr];
       expect(kontenblattKonto(kr, [soll(gebuehren, 9_90), haben(a.bank, 9_90)])).toBe(a.bank);
       expect(kontenblattKonto(kr, [soll(gebuehren, 100_00), soll(a.vorsteuer[1900], 19_00), haben(a.privateinlagen, 119_00)])).toBe(a.privateinlagen);
     });
   }
+
+  it.each(["SKR03", "SKR04"] as const)(
+    "Zahlung auf eine Forderung oder Verbindlichkeit: die Bank, gleich in welcher Reihenfolge die Zeilen stehen (#3437, %s)",
+    (kr) => {
+      const a = ACCOUNTS[kr];
+      const eingang = [soll(a.bank, 119_00), haben(a.forderungen, 119_00)];
+      const ausgang = [soll(a.verbindlichkeiten, 119_00), haben(a.bank, 119_00)];
+      for (const zeilen of [eingang, eingang.toReversed(), ausgang, ausgang.toReversed()]) expect(kontenblattKonto(kr, zeilen, "import")).toBe(a.bank);
+    },
+  );
 
   it("ohne Zeilen kein Konto, ebenso nur mit Kategorienkonto und Steuer: nie ein Kategorienkonto", () => {
     expect(kontenblattKonto("SKR03", [])).toBeNull();

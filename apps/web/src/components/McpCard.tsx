@@ -1,19 +1,22 @@
 import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { formatDate, formatDateTime } from "../lib/format.ts";
 import { useAction } from "../lib/use-action.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { NoticeBanner } from "./NoticeBanner.tsx";
 import { createMcpTokenFn, reactivateMcpTokenFn, revokeMcpTokenFn, setMcpEnabledFn, type getMcpSettings } from "../server/functions/mcp.ts";
 import { Field } from "./Field.tsx";
-import { TokenAnlegen } from "./McpTokenAnlegen.tsx";
+import { kurzLabelFuerScope } from "./mcp-token-rechte.ts";
+import { TokenAnlegen, type NeuesTokenEingabe } from "./McpTokenAnlegen.tsx";
 import { Status, type StatusLook } from "./Status.tsx";
+import { NewTabLink } from "./NewTabLink.tsx";
 
 type Data = Awaited<ReturnType<typeof getMcpSettings>>;
 
 export const MCP_DOCS = "https://haben.app/ki-assistenten.html";
 export const API_DOCS = "https://haben.app/api.html";
+const ADRESSBUCH_DOCS = "https://haben.app/kontakte.html#adressbuch-am-handy";
 
 const STATUS: Record<"aktiv" | "abgelaufen" | "widerrufen" | "deaktiviert" | "unbestaetigt", StatusLook> = {
   aktiv: { text: "Aktiv", tone: "ok" },
@@ -40,23 +43,14 @@ export function McpCard({ data }: { data: Data }) {
   useEffect(() => setOrigin(window.location.origin), []);
   const endpoint = `${origin}/api/mcp`;
   const apiBase = `${origin}/api/v1`;
-  const label = (scope: string) => data.scopes.find((s) => s.id === scope)?.label ?? scope;
 
-  async function onCreate(event: FormEvent<HTMLFormElement>): Promise<boolean> {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = new FormData(form);
-    const name = String(values.get("name") ?? "").trim();
-    const scopes = values.getAll("scopes").map(String) as Data["scopes"][number]["id"][];
-    const finalizeSource = scopes.includes("rechnungen:festschreiben") ? String(values.get("finalizeSource") ?? "") : null;
-    const success = await run(async () => {
-      const { token } = await create({ data: { name, days: Number(values.get("days")) as 30 | 90 | 365, scopes, finalizeSource } });
+  async function onCreate(eingabe: NeuesTokenEingabe): Promise<boolean> {
+    return run(async () => {
+      const { token } = await create({ data: eingabe });
       setCopied(false);
-      setCreated({ name, token, scopes });
+      setCreated({ name: eingabe.name, token, scopes: eingabe.scopes });
       await router.invalidate();
     });
-    if (success) form.reset();
-    return success;
   }
 
   const command = created ? `claude mcp add --transport http haben ${endpoint} --header "Authorization: Bearer ${created.token}"` : "";
@@ -119,6 +113,7 @@ export function McpCard({ data }: { data: Data }) {
               created={created}
               command={command}
               apiBase={apiBase}
+              server={origin.replace(/^https?:\/\//, "")}
               copied={copied}
               onCopy={() => void navigator.clipboard?.writeText(command).then(() => setCopied(true))}
             />
@@ -129,10 +124,17 @@ export function McpCard({ data }: { data: Data }) {
             </p>
           ) : (
             data.tokens.map((token) => (
-              <TokenZeile key={token.id} token={token} label={label} busy={busy} onTakeOver={() => setTakingOver(token)} onRevoke={() => setRevoking(token)} />
+              <TokenZeile
+                key={token.id}
+                token={token}
+                label={kurzLabelFuerScope}
+                busy={busy}
+                onTakeOver={() => setTakingOver(token)}
+                onRevoke={() => setRevoking(token)}
+              />
             ))
           )}
-          <TokenAnlegen scopes={data.scopes} quellen={data.quellen} busy={busy} onCreate={onCreate} />
+          <TokenAnlegen quellen={data.quellen} busy={busy} onCreate={onCreate} />
         </section>
       )}
 
@@ -152,19 +154,17 @@ function McpIntro() {
       </p>
       <p className="small muted" style={{ margin: 0, maxWidth: 760 }}>
         Über die REST-API legen eigene Werkzeuge und Automationen Kontakte und Rechnungsentwürfe an, etwa aus Bestellungen bei Etsy oder eBay, und liefern
-        Belege, etwa aus einem Dokumentenarchiv; sie landen unter Belege als „Zu prüfen“. Die API bucht nichts und schreibt nichts fest, mit einer Ausnahme: Ein
-        Token mit dem Recht <span className="mono">rechnungen:festschreiben</span> schreibt bereits bezahlte Entwürfe der Quelle, die du beim Anlegen wählst,
-        fest (samt Buchung) und versendet sie auf Wunsch per E-Mail.{" "}
-        <a href={API_DOCS} target="_blank" rel="noreferrer">
-          Anleitung zur API
-        </a>
+        Belege, etwa aus einem Dokumentenarchiv; sie landen unter Belege als „Zu prüfen“. Gebucht und festgeschrieben wird nur mit eigenen Rechten: Ein Token
+        mit dem Recht <span className="mono">rechnungen:festschreiben</span> schreibt bereits bezahlte Entwürfe der Quelle, die du beim Anlegen wählst, fest
+        (samt Buchung) und versendet sie auf Wunsch per E-Mail, unbezahlte nur mit dem Haken dafür; eines mit <span className="mono">rechnungen:mahnen</span>{" "}
+        mahnt überfällige Rechnungen dieser Quelle, ohne zu buchen; eines mit <span className="mono">lieferscheine:festschreiben</span> schreibt Lieferscheine
+        dieser Quelle fest, die zu einer Rechnung gehören; eines mit <span className="mono">belege:buchen</span> bucht Belege ohne Klick in Haben.{" "}
+        <NewTabLink href={API_DOCS}>Anleitung zur API</NewTabLink>
       </p>
       <div className="banner banner-info" style={{ maxWidth: 760 }}>
         Was der Assistent liest, geht an den Anbieter des Modells, bei Claude also an die Server von Anthropic, auch wenn Haben nur im Heimnetz läuft. Ganz
         lokal bleibt es nur mit einem lokalen Modell. Zertifikat, PIN, Passwörter und Steuer-ID gibt Haben nie heraus.{" "}
-        <a href={MCP_DOCS} target="_blank" rel="noreferrer">
-          Mehr dazu
-        </a>
+        <NewTabLink href={MCP_DOCS}>Mehr dazu</NewTabLink>
       </div>
     </>
   );
@@ -174,25 +174,24 @@ function McpAdressen({ endpoint, apiBase }: { endpoint: string; apiBase: string 
   return (
     <p className="small muted" style={{ margin: 0 }}>
       MCP: <span className="mono">{endpoint}</span> · REST-API: <span className="mono">{apiBase}</span> (Beschreibung:{" "}
-      <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">
-        openapi.json
-      </a>
-      )
+      <NewTabLink href="/api/v1/openapi.json">openapi.json</NewTabLink>)
     </p>
   );
 }
 
-/** Gerade angelegtes Token: nur jetzt sichtbar, mit dem Befehl für Claude Code und den Angaben für die REST-API */
+/** Gerade angelegtes Token: nur jetzt sichtbar, mit dem Befehl für Claude Code und den Angaben für REST-API und Adressbuch */
 function NeuesToken({
   created,
   command,
   apiBase,
+  server,
   copied,
   onCopy,
 }: {
   created: { name: string; token: string; scopes: string[] };
   command: string;
   apiBase: string;
+  server: string;
   copied: boolean;
   onCopy: () => void;
 }) {
@@ -213,28 +212,41 @@ function NeuesToken({
           </div>
         </>
       )}
-      {created.scopes.some((scope) => scope !== "haben:lesen") && (
+      {created.scopes.some((scope) => scope !== "haben:lesen" && scope !== "adressbuch:lesen") && (
         <p className="small muted" style={{ margin: 0 }}>
           Für die REST-API: Adresse <span className="mono">{apiBase}</span>, Header{" "}
           <span className="mono">Authorization: Bearer {created.token.slice(0, 7)}…</span>.
         </p>
       )}
+      {created.scopes.includes("adressbuch:lesen") && (
+        <p className="small muted" style={{ margin: 0 }}>
+          Fürs Adressbuch im Handy (CardDAV-Account): Server <span className="mono">{server}</span>, Benutzername beliebig, Passwort ist das Token.{" "}
+          <NewTabLink href={ADRESSBUCH_DOCS}>Anleitung</NewTabLink>
+        </p>
+      )}
       <p className="small muted" style={{ margin: 0 }}>
         Wer das Token hat, kann alles, was seine Rechte erlauben. Gib es nicht weiter. Die Einrichtung steht in den Anleitungen für{" "}
-        <a href={MCP_DOCS} target="_blank" rel="noreferrer">
-          KI-Assistenten
-        </a>{" "}
-        und die{" "}
-        <a href={API_DOCS} target="_blank" rel="noreferrer">
-          REST-API
-        </a>
-        .
+        <NewTabLink href={MCP_DOCS}>KI-Assistenten</NewTabLink> und die <NewTabLink href={API_DOCS}>REST-API</NewTabLink>.
       </p>
     </div>
   );
 }
 
 type Token = Data["tokens"][number];
+
+/** Wofür die Quelle eines Tokens gilt, nach seinen Rechten (QUELLEN_SCOPES) */
+function quellenBelege(scopes: readonly string[]) {
+  const lieferscheine = scopes.includes("lieferscheine:festschreiben");
+  const rechnungen = scopes.includes("rechnungen:festschreiben") || scopes.includes("rechnungen:mahnen");
+  return lieferscheine ? (rechnungen ? "Rechnungen und Lieferscheine" : "Lieferscheine") : "Rechnungen";
+}
+
+/** Welche Rechnungsentwürfe das Token festschreibt; neben Lieferscheinen ausdrücklich nur zu den Rechnungen */
+function festschreibenZusatz(scopes: readonly string[], auchUnbezahlt: boolean) {
+  const auchLieferscheine = scopes.includes("lieferscheine:festschreiben");
+  if (auchUnbezahlt) return auchLieferscheine ? ", auch unbezahlte Rechnungsentwürfe" : ", auch unbezahlte Entwürfe";
+  return auchLieferscheine ? ", Rechnungen nur „Bereits bezahlt“" : ", nur „Bereits bezahlt“";
+}
 
 function TokenZeile({
   token,
@@ -275,7 +287,8 @@ function TokenZeile({
         <span className="small muted">Rechte: {token.scopes.map(label).join(" · ")}</span>
         {token.finalizeSource && (
           <span className="small muted">
-            Festschreiben nur für die Quelle <span className="mono">{token.finalizeSource}</span>
+            Nur für {quellenBelege(token.scopes)} der Quelle <span className="mono">{token.finalizeSource}</span>
+            {token.scopes.includes("rechnungen:festschreiben") && festschreibenZusatz(token.scopes, token.finalizeUnpaid)}
           </span>
         )}
       </div>

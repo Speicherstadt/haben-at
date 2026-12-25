@@ -1,13 +1,16 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { type ComponentProps, useEffect, useState } from "react";
 import { useAmazonAbruf } from "../../components/AmazonAbruf.tsx";
 import { AmazonAbrufOben, AmazonSpApiCard } from "../../components/AmazonSpApiCard.tsx";
 import type { ImportMessage } from "../../components/BankImportMeldungen.tsx";
-import { ExcludedAccounts, KontoAusschliessenDialog } from "../../components/BankKontoAusschliessen.tsx";
+import { AUSSCHLUSS_HINWEIS, ExcludedAccounts, KontoAusschliessenDialog } from "../../components/BankKontoAusschliessen.tsx";
+import { KontoStilllegenDialog, StillgelegteKonten } from "../../components/BankKontoStilllegen.tsx";
 import { EbayLoeschmeldungen } from "../../components/EbayLoeschmeldungen.tsx";
 import { getEbayLoeschmeldungen } from "../../server/functions/ebay-loeschung.ts";
 import ebayLoeschStyles from "../../styles/ebay-loeschmeldungen.css?url";
 import { EtsyPaymentsCard } from "../../components/EtsyPaymentsCard.tsx";
+import type { AbrufAnbieter, AbrufErgebnis } from "../../lib/abrufprotokoll.ts";
 import { EinklappAbschnitt } from "../../components/firma/EinklappAbschnitt.tsx";
 import { QuelleFreigebenDialog } from "../../components/ExterneQuelle.tsx";
 import { useFintsZustand } from "../../components/FintsAbruf.tsx";
@@ -15,18 +18,23 @@ import { NoticeBanner } from "../../components/NoticeBanner.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { StoreReportsCard } from "../../components/StoreReportsCard.tsx";
 import { VividAbschnitt } from "../../components/VividCard.tsx";
-import type { Notice } from "../../lib/use-action.ts";
+import { errorMessage } from "../../lib/format.ts";
+import { type Notice, useAction } from "../../lib/use-action.ts";
 import { getExternalBankSources } from "../../server/functions/bank-quellen.ts";
-import { getBankVerbindungen } from "../../server/functions/bank-verbindungen.ts";
+import { getBankVerbindungen, setDefaultBankAccount } from "../../server/functions/bank-verbindungen.ts";
 import { getAmazonSpSettings } from "../../server/functions/amazon.ts";
 import { getEtsySettings } from "../../server/functions/etsy.ts";
 import { getStoreConnections } from "../../server/functions/stores.ts";
 import { getVividSettings } from "../../server/functions/vivid.ts";
+import { getAbrufprotokoll } from "../../server/functions/abrufprotokoll.ts";
 import bankStyles from "../../styles/bank.css?url";
-import { useKontoAbruf } from "./-bank-abruf.tsx";
-import { KontoVerbindenKopf, NameUndZweckDialog, useDateiImport } from "./-bank-konto.tsx";
+import { AbrufprotokollAbschnitt, ERSTE_SEITE } from "./-abrufprotokoll.tsx";
+import { useKontoAbruf, verbindungsZiel } from "./-bank-abruf.tsx";
+import { KontoVerbindenKopf, useDateiImport } from "./-bank-konto.tsx";
+import { NameUndZweckDialog } from "./-bank-name-zweck.tsx";
 import type { VerbindenDialog } from "./-bank-verbinden.tsx";
-import { VerbindungsGruppe, type Zeile, zeilenDerGruppe, zeilenMenue } from "./-verbindungen-zeilen.tsx";
+import { zeilenMenue } from "./-verbindungen-menue.ts";
+import { VerbindungsGruppe, type Zeile, zeilenDerGruppe } from "./-verbindungen-zeilen.tsx";
 
 /*
  * Verbindungen (#1951, seit #2910 unter Einstellungen › Bank): alle Konten der Banken und Zahlungsdienstleister mit Weg, Stand und Status. Hier liegen
@@ -34,9 +42,9 @@ import { VerbindungsGruppe, type Zeile, zeilenDerGruppe, zeilenMenue } from "./-
  * aus den Einstellungen hierher. Die Bankseite zeigt dieselben Konten als Karten über den Umsätzen.
  */
 
-/** Daten des Bereichs, geladen mit den übrigen Einstellungen */
-export async function ladeVerbindungen() {
-  const [seite, quellen, stores, etsy, amazon, vivid, ebayLoeschungen] = await Promise.all([
+/** Daten des Bereichs, geladen mit den übrigen Einstellungen; das Protokoll filtert der Server nach der Adresse (#2874) */
+export async function ladeVerbindungen(filter: VerbindungenSuche = {}) {
+  const [seite, quellen, stores, etsy, amazon, vivid, ebayLoeschungen, protokoll] = await Promise.all([
     getBankVerbindungen(),
     getExternalBankSources(),
     getStoreConnections(),
@@ -44,15 +52,56 @@ export async function ladeVerbindungen() {
     getAmazonSpSettings(),
     getVividSettings(),
     getEbayLoeschmeldungen(),
+    getAbrufprotokoll({ data: { limit: ERSTE_SEITE, anbieter: filter.anbieter, ergebnis: filter.ergebnis, von: filter.von, bis: filter.bis } }),
   ]);
-  return { ...seite, ...quellen, stores, etsy, amazon, vivid, ebayLoeschungen };
+  return { ...seite, ...quellen, stores, etsy, amazon, vivid, ebayLoeschungen, protokoll };
 }
 
 export const verbindungenStyles = [bankStyles, ebayLoeschStyles];
 
 type Daten = Awaited<ReturnType<typeof ladeVerbindungen>>;
 /** Rückleitung der Bank (#2168) in der Adresse der Einstellungen */
-export type VerbindungenSuche = { abruf?: "ok" | "fehler"; meldung?: string; wahl?: string };
+export type VerbindungenSuche = {
+  abruf?: "ok" | "fehler";
+  meldung?: string;
+  wahl?: string;
+  /** Filter des Abrufprotokolls (#2874); sie stehen wie über allen Listen in der Adresse */
+  anbieter?: AbrufAnbieter;
+  ergebnis?: AbrufErgebnis;
+  von?: string;
+  bis?: string;
+};
+
+type KontoDialog = { art: "name" | "quelle" | "ausschliessen" | "stilllegen"; id: string } | null;
+
+/**
+ * Wohin eine Zeile führt. Der Name öffnet, was die Verbindung einrichtet: Zugang und Zeitraum, bei einem Store (#2900, #3940)
+ * dessen Abschnitt weiter unten, ohne Verbindung Name und Zweck
+ */
+function useZeilenZiel(abruf: ReturnType<typeof useKontoAbruf>, setDialog: (dialog: KontoDialog) => void) {
+  const navigate = useNavigate({ from: "/einstellungen" });
+  const einrichten = (anbieter: string) => void navigate(verbindungsZiel(anbieter));
+  const onName = (zeile: Zeile) => {
+    if (zeile.einrichten) einrichten(zeile.einrichten);
+    else if (zeile.zugang?.art === "store") einrichten(zeile.zugang.verbindungId);
+    else if (zeile.zugang && zeile.zugang.art !== "enablebanking") abruf.zugangAendern(zeile.zugang);
+    else if (zeile.kontoId) setDialog({ art: "name", id: zeile.kontoId });
+  };
+  return { onName, einrichten };
+}
+
+/**
+ * Ob „Stores und Marktplätze“ da steht: mit einer Verbindung oder einmal angesprungen. Ohne Verbindung bleibt die Karte auch
+ * stehen, wenn das Zuklappen den Anker entfernt, damit die Eingaben der Ersteinrichtung erhalten bleiben (#3940)
+ */
+function useWeitereSichtbar(data: Daten, anker: string): boolean {
+  const angesprungen = ["stores", "etsy", "amazon"].includes(anker);
+  const [war, setWar] = useState(false);
+  useEffect(() => {
+    if (angesprungen) setWar(true);
+  }, [angesprungen]);
+  return war || angesprungen || data.stores.connections.length > 0 || data.etsy.configured || data.amazon.configured;
+}
 
 export function VerbindungenBereich({ data, search }: { data: Daten; search: VerbindungenSuche }) {
   const anker = useLocation({ select: (l) => l.hash });
@@ -77,35 +126,29 @@ export function VerbindungenBereich({ data, search }: { data: Daten; search: Ver
     setAmazonMeldungen([]);
     amazonAbruf.meldungenSchliessen();
   };
-  const [dialog, setDialog] = useState<{ art: "name" | "quelle" | "ausschliessen"; id: string } | null>(null);
-  const [hinweis, setHinweis] = useState<Notice>(null);
+  const [dialog, setDialog] = useState<KontoDialog>(null);
+  const { busy: ausschlussLaeuft, notice: hinweis, setNotice: setHinweis, run } = useAction();
   const [verbinden, setVerbinden] = useState<VerbindenDialog>(null);
   const konto = data.accounts.find((a) => a.id === dialog?.id);
 
-  const ausschliessen = (id: string) => {
-    const blocker = data.excludeBlockedBy[id];
-    if (blocker) setHinweis({ tone: "info", text: blocker });
-    else setDialog({ art: "ausschliessen", id });
-  };
+  const kontoAktionen = useKontoAktionen(data, setDialog, setHinweis);
+  const { onName, einrichten } = useZeilenZiel(abruf, setDialog);
   const menue = (zeile: Zeile) =>
     zeilenMenue(zeile, {
       abruf,
       nameUndZweck: (id) => setDialog({ art: "name", id }),
+      einrichten,
       quelleFreigeben: (id) => setDialog({ art: "quelle", id }),
-      ausschliessen,
+      ...kontoAktionen,
+      ausschliessen: ausschlussLaeuft ? null : kontoAktionen.ausschliessen,
       kannQuelle: zeile.kontoId !== null && !data.gebundeneKonten.includes(zeile.kontoId) && !data.quellen.some((q) => q.accountId === zeile.kontoId),
       istBank: data.accounts.some((a) => a.id === zeile.kontoId && a.purpose !== "zahlungsdienstleister"),
       amazon: data.amazon.configured && amazonKonten.size > 0 ? { konten: amazonKonten, starten: amazonAbruf.start, laeuft: amazonAbruf.laeuft } : null,
     });
-  // Der Name öffnet, was die Verbindung einrichtet: Zugang und Zeitraum, ohne Verbindung Name und Zweck
-  const onName = (zeile: Zeile) => {
-    if (zeile.zugang && zeile.zugang.art !== "enablebanking") abruf.zugangAendern(zeile.zugang);
-    else if (zeile.kontoId) setDialog({ art: "name", id: zeile.kontoId });
-  };
   const gruppe = { data, abruf, menue, onName };
   const bankWeg = (weg: "enablebanking" | "fints") => (weg === "enablebanking" ? setConnecting(true) : fintsZustand.neuVerbinden());
   const vividSichtbar = data.vivid.connections.length > 0 || anker === "vivid";
-  const weitereSichtbar = data.stores.connections.length > 0 || data.etsy.configured || data.amazon.configured || ["stores", "etsy", "amazon"].includes(anker);
+  const weitereSichtbar = useWeitereSichtbar(data, anker);
 
   return (
     <>
@@ -126,6 +169,10 @@ export function VerbindungenBereich({ data, search }: { data: Daten; search: Ver
         <NoticeBanner notice={hinweis} />
       </section>
 
+      {abruf.ansage}
+      <span className="visually-hidden" role="status">
+        {ausschlussLaeuft ? AUSSCHLUSS_HINWEIS : ""}
+      </span>
       <VerbindungsListen gruppe={gruppe} vivid={vividSichtbar ? data.vivid : null} weitereSichtbar={weitereSichtbar} onVerbinden={setVerbinden} />
       <EbayLoeschmeldungen stand={data.ebayLoeschungen} />
       {weitereSichtbar && (
@@ -138,15 +185,53 @@ export function VerbindungenBereich({ data, search }: { data: Daten; search: Ver
           onCloseMeldungen={amazonMeldungenSchliessen}
         />
       )}
+      <AbrufprotokollAbschnitt
+        protokoll={data.protokoll}
+        filter={{ anbieter: search.anbieter, ergebnis: search.ergebnis, von: search.von, bis: search.bis }}
+        onFilter={(aenderung) => void navigate({ search: (prev) => ({ ...prev, ...aenderung }), resetScroll: false })}
+      />
+      <StillgelegteKonten accounts={data.closedAccounts} />
       <ExcludedAccounts accounts={data.excludedAccounts} />
 
       {dialog?.art === "name" && konto && (
         <NameUndZweckDialog account={konto} purposes={data.purposes} ledger={data.ledgers[konto.id]} sachkonten={data} onClose={() => setDialog(null)} />
       )}
       {dialog?.art === "quelle" && konto && <QuelleFreigebenDialog account={konto} onClose={() => setDialog(null)} />}
-      {dialog?.art === "ausschliessen" && konto && <KontoAusschliessenDialog account={konto} onClose={() => setDialog(null)} />}
+      {dialog?.art === "ausschliessen" && konto && <KontoAusschliessenDialog account={konto} run={run} onClose={() => setDialog(null)} />}
+      {dialog?.art === "stilllegen" && konto && (
+        <KontoStilllegenDialog
+          account={konto}
+          letzterUmsatz={data.closeStates[konto.id]?.lastBookingDate ?? null}
+          heute={data.heute}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </>
   );
+}
+
+/** Die Aktionen im Zeilenmenü, vor denen die Seite erst prüft oder die sie gleich speichert */
+function useKontoAktionen(data: Daten, setDialog: (dialog: KontoDialog) => void, setHinweis: (notice: Notice) => void) {
+  const router = useRouter();
+  const speichern = useServerFn(setDefaultBankAccount);
+  // Was dagegen spricht, steht auf der Seite, statt einen Dialog zu öffnen, der nichts tun kann
+  const nachPruefung = (art: "ausschliessen" | "stilllegen", id: string, blocker: string | null | undefined) => {
+    if (blocker) setHinweis({ tone: "info", text: blocker });
+    else setDialog({ art, id });
+  };
+  const standard = (id: string, openByDefault: boolean) => {
+    setHinweis(null);
+    void speichern({ data: { id, openByDefault } }).then(
+      () => router.invalidate(),
+      (error: unknown) => setHinweis({ tone: "danger", text: errorMessage(error) }),
+    );
+  };
+  return {
+    ausschliessen: (id: string) => nachPruefung("ausschliessen", id, data.excludeBlockedBy[id]),
+    stilllegen: (id: string) => nachPruefung("stilllegen", id, data.closeStates[id]?.blocker),
+    // Erst ab zwei Konten gibt es etwas zu wählen; stillgelegte stehen auch auf der Bankseite
+    standard: data.accounts.length + data.closedAccounts.length > 1 ? standard : null,
+  };
 }
 
 /** Nur eingerichtete Kontogruppen anzeigen; der Leerzustand verweist auf die gemeinsame Auswahl. */
@@ -201,27 +286,35 @@ function VerbindungsListen({
   );
 }
 
-/** Überschrift des Abschnitts mit der Auswahl zum Hinzufügen und dem gemeinsamen Abruf */
+/** Überschrift des Abschnitts mit der Auswahl zum Hinzufügen und dem gemeinsamen Abruf, darunter der Grund, solange er wartet */
 function VerbindungenKopf({ abruf, ...props }: ComponentProps<typeof KontoVerbindenKopf> & { abruf: ReturnType<typeof useKontoAbruf> }) {
   return (
-    <div className="verbindungen-kopf verbindungen-bereich-kopf">
-      <h2 id="verbindungen-heading">Verbindungen</h2>
-      <KontoVerbindenKopf
-        {...props}
-        text="Konten hinzufügen"
-        davor={
-          <button
-            type="button"
-            className="btn btn-icon"
-            aria-label="Alle abrufen"
-            title="Alle abrufen"
-            disabled={abruf.beschaeftigt}
-            onClick={() => void abruf.alleAbrufen()}
-          >
-            <Icon name="refresh" size={18} />
-          </button>
-        }
-      />
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="verbindungen-kopf verbindungen-bereich-kopf">
+        <h2 id="verbindungen-heading">Verbindungen</h2>
+        <KontoVerbindenKopf
+          {...props}
+          text="Konten hinzufügen"
+          davor={
+            <button
+              type="button"
+              className="btn btn-icon"
+              aria-label="Alle abrufen"
+              title="Alle abrufen"
+              disabled={abruf.alleGesperrt}
+              aria-describedby={abruf.alleGrund?.id}
+              onClick={() => void abruf.alleAbrufen()}
+            >
+              <Icon name="refresh" size={18} />
+            </button>
+          }
+        />
+      </div>
+      {abruf.alleGrund && (
+        <span id={abruf.alleGrund.id} className="small muted">
+          {abruf.alleGrund.text}
+        </span>
+      )}
     </div>
   );
 }
@@ -247,13 +340,25 @@ function StoresUndMarktplaetze({
   onCloseMeldungen: () => void;
 }) {
   const store = (art: "googleplay" | "appstore") => stores.connections.find((c) => c.store === art);
+  const navigate = useNavigate();
   const storeFehler = stores.connections.some((c) => c.lastError);
   const [offen, setOffen] = useState({ stores: storeFehler, etsy: Boolean(etsy.lastError), amazon: false });
   // Die Rückleitung von Etsy und Links mit Anker (`#etsy`, `#stores`, `#amazon`) klappen ihren Abschnitt auf; erst im Browser, der Server kennt den Anker nicht
   const anker = useLocation({ select: (l) => l.hash });
+  // Ohne Verbindung bleibt ein einmal angesprungener Abschnitt stehen, damit die Eingaben der Ersteinrichtung erhalten bleiben
+  const [angesprungen, setAngesprungen] = useState<readonly string[]>([]);
   useEffect(() => {
-    if (anker === "etsy" || anker === "stores" || anker === "amazon") setOffen((o) => ({ ...o, [anker]: true }));
+    if (anker !== "etsy" && anker !== "stores" && anker !== "amazon") return;
+    setOffen((o) => ({ ...o, [anker]: true }));
+    setAngesprungen((a) => [...a, anker]);
   }, [anker]);
+  // Beim Zuklappen entfernt Haben den Anker des Abschnitts: Beim nächsten Klick auf „Zur Store-Verbindung“, „Zur Verbindung“ bzw.
+  // „Abruf einrichten“ muss er sich wieder ändern, sonst bliebe der Abschnitt zu (#3940)
+  const zuklappen = (id: "stores" | "etsy" | "amazon") => (neu: boolean) => {
+    setOffen((o) => ({ ...o, [id]: neu }));
+    if (!neu && anker === id) void navigate({ to: ".", search: true, hash: "", replace: true, resetScroll: false });
+  };
+  const sichtbar = (id: "stores" | "etsy" | "amazon", verbunden: boolean) => verbunden || anker === id || angesprungen.includes(id);
   const storesKurz = [
     `Google Play ${store("googleplay") ? "verbunden" : "nicht verbunden"}`,
     `App Store ${store("appstore") ? "verbunden" : "nicht verbunden"}`,
@@ -261,35 +366,29 @@ function StoresUndMarktplaetze({
   return (
     <section className="card verbindungen-weitere" aria-labelledby="weitere-heading">
       <h2 id="weitere-heading">Stores und Marktplätze</h2>
-      {(stores.connections.length > 0 || anker === "stores") && (
-        <EinklappAbschnitt
-          id="stores"
-          titel="Google Play und App Store"
-          kurz={storesKurz}
-          offen={offen.stores}
-          onOffen={(neu) => setOffen((o) => ({ ...o, stores: neu }))}
-        >
+      {sichtbar("stores", stores.connections.length > 0) && (
+        <EinklappAbschnitt id="stores" titel="Google Play und App Store" kurz={storesKurz} offen={offen.stores} onOffen={zuklappen("stores")}>
           <StoreReportsCard connections={stores.connections} contacts={stores.contacts} />
         </EinklappAbschnitt>
       )}
-      {(etsy.configured || anker === "etsy") && (
+      {sichtbar("etsy", etsy.configured) && (
         <EinklappAbschnitt
           id="etsy"
           titel="Etsy Payments"
           kurz={etsy.connected ? `verbunden mit ${etsy.shopName || "dem Shop"}` : "nicht verbunden"}
           offen={offen.etsy}
-          onOffen={(neu) => setOffen((o) => ({ ...o, etsy: neu }))}
+          onOffen={zuklappen("etsy")}
         >
           <EtsyPaymentsCard data={etsy} />
         </EinklappAbschnitt>
       )}
-      {(amazon.configured || anker === "amazon") && (
+      {sichtbar("amazon", amazon.configured) && (
         <EinklappAbschnitt
           id="amazon"
           titel="Amazon-Abrechnungen"
           kurz={amazon.configured ? `verbunden (Client-ID …${amazon.keyHint})` : "nicht verbunden"}
           offen={offen.amazon}
-          onOffen={(neu) => setOffen((o) => ({ ...o, amazon: neu }))}
+          onOffen={zuklappen("amazon")}
         >
           <AmazonSpApiCard data={amazon} abruf={abruf} meldungen={meldungen} onCloseMeldungen={onCloseMeldungen} />
         </EinklappAbschnitt>

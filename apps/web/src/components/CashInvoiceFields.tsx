@@ -1,5 +1,5 @@
 import { formatDecimal, formatEuro, formatPercent, parseEuro, skontoGezogen, type BareinnahmeAngabe, type Cents, type SkontoZahlfrist } from "@haben/core";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { formatDate } from "../lib/format.ts";
 import { BareinnahmeFelder, bareinnahmeWahl } from "./BareinnahmeFelder.tsx";
 import { Field } from "./Field.tsx";
@@ -25,12 +25,15 @@ export function CashInvoiceFields({
   preselected,
   date,
   kleinunternehmer,
+  extraKostenstellen,
 }: {
   invoices: CashInvoiceOption[];
   preselected?: string;
   date: string;
   /** Stand am Ende des Monats der Bareinnahme, für die Steuer der weiteren Einnahme */
   kleinunternehmer: boolean;
+  /** Auswahl von KOST1 und KOST2 der weiteren Einnahme (#3770) */
+  extraKostenstellen?: ReactNode;
 }) {
   const initial = invoices.find((i) => i.id === preselected) ?? invoices[0];
   const [invoiceId, setInvoiceId] = useState(initial?.id ?? "");
@@ -113,20 +116,31 @@ export function CashInvoiceFields({
           <BareinnahmeFelder kleinunternehmer={kleinunternehmer} value={extraSteuer} onChange={setExtraSteuer} />
           <input type="hidden" name="extraSteuer" value={`${extraSteuer.behandlung}:${extraSteuer.steuersatz}`} />
           <Field label="Notiz zur weiteren Einnahme">{(control) => <input {...control} name="extraText" maxLength={250} placeholder="Trinkgeld" />}</Field>
+          {extraKostenstellen}
         </fieldset>
       )}
-      {rest > 0 && parsed !== null && parsed > 0 && invoice.offeneKorrektur && (
-        <p className="small muted" style={{ gridColumn: "1 / -1", margin: 0 }}>
-          Eine offene Korrektur mindert den Rest; als Skonto ausbuchen geht er hier nicht. Verrechne an der Rechnung die Korrektur und buche dort aus, was
-          danach noch offen ist.
-        </p>
-      )}
-      {rest > 0 && parsed !== null && parsed > 0 && !invoice.offeneKorrektur && (
-        <label className="checkbox" style={{ gridColumn: "1 / -1" }}>
-          <input type="checkbox" name="skonto" checked={skonto} onChange={(e) => setSkontoChoice(e.target.checked)} />
-          <span>Rest von {formatEuro(rest)} als Skonto ausbuchen</span>
-        </label>
+      {rest > 0 && parsed !== null && parsed > 0 && (
+        <RestAlsSkonto rest={rest} offeneKorrektur={invoice.offeneKorrektur} checked={skonto} onChange={setSkontoChoice} />
       )}
     </>
+  );
+}
+
+/** Rest als Skonto ausbuchen; bei offener Korrektur stattdessen der Hinweis, sie zuerst zu verrechnen */
+function RestAlsSkonto(props: { rest: Cents; offeneKorrektur: boolean; checked: boolean; onChange: (checked: boolean) => void }) {
+  if (props.offeneKorrektur) {
+    return (
+      <p className="small muted" style={{ gridColumn: "1 / -1", margin: 0 }}>
+        Eine offene Korrektur mindert den Rest; als Skonto ausbuchen geht er hier erst, wenn sie verrechnet ist. Verrechne sie zuerst an der Rechnung und trage
+        danach hier die Bareinnahme ein.
+      </p>
+    );
+  }
+  return (
+    <label className="checkbox" style={{ gridColumn: "1 / -1" }}>
+      {/* Der Wert ist der genannte Rest: Der Server bucht nur ihn aus */}
+      <input type="checkbox" name="skonto" value={props.rest} checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} />
+      <span>Rest von {formatEuro(props.rest)} als Skonto ausbuchen</span>
+    </label>
   );
 }

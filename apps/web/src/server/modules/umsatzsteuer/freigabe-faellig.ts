@@ -6,7 +6,8 @@ import { type Gesperrt, jahrGeschlossen } from "./freigabe-journal.ts";
 import { ausstehend13b, bezahltAmGetrennt } from "./steuer13b-freigabe.ts";
 import { fuehrtFreigabe, PARKKONTEN, parkart } from "./vorsteuer-anteile.ts";
 import type { PreflightIssue } from "./vat-figures.ts";
-import { freigabenAusstehend, freigabenNachholen, vorsteuerAusstehend } from "./vorsteuer-freigabe.ts";
+import { freigabenAusstehend, freigabenNachholen, privatBezahltAm, vorsteuerAusstehend } from "./vorsteuer-freigabe.ts";
+import { kalenderjahrZeitraum, kalenderjahr } from "@haben/core";
 
 /*
  * Freigaben, die auf ihr Jahr warten (#2201): Liegt der Tag einer Umbuchung vom Parkkonto — Vorsteuer aus einem
@@ -79,7 +80,7 @@ export async function runDueFreigaben(heute: string, actor = "system:freigaben")
 }
 
 /** Erster Tag des Vorjahres: Leistungen, die davor endeten, hätte der Lauf längst freigegeben */
-const vorjahrVon = (heute: string) => `${Number(heute.slice(0, 4)) - 1}-01-01`;
+const vorjahrVon = (heute: string) => kalenderjahrZeitraum(kalenderjahr(heute) - 1).von;
 
 /** Steht für den Beleg bis `heute` eine Freigabe aus? Ohne Sperre und ohne Buchung */
 const steht = (id: string, heute: string) => db.transaction(async (tx) => await freigabenAusstehend(tx, id, heute, await gesperrtIn(tx)));
@@ -103,6 +104,7 @@ export async function ausstehendeFreigaben(heute: string): Promise<PreflightIssu
       tone: "warn",
       text: `${n} fällige ${n === 1 ? "Umbuchung vom Zwischenkonto steht" : "Umbuchungen vom Zwischenkonto stehen"} noch aus; ihre Steuer fehlt in der Voranmeldung, bis der stündliche Lauf sie bucht oder der Inhaber die Voranmeldung öffnet.`,
       link: "/belege",
+      belegFilter: "gebucht",
     },
   ];
 }
@@ -119,6 +121,7 @@ export async function freigabenVorDerVoranmeldung(heute: string, lauf = runDueFr
     tone: "warn",
     text: `Eine fällige Umbuchung vom Zwischenkonto ließ sich nicht buchen (${text}); ihre Steuer fehlt in der Voranmeldung.`,
     link: "/belege",
+    belegFilter: "gebucht",
   }));
 }
 
@@ -139,7 +142,7 @@ export async function kuenftigeFreigaben(von: string, bis: string, heute: string
       const wartet =
         (await parkart(tx, id)) === "13b"
           ? (await ausstehend13b(tx, doc, null, gesperrt, bezahltAmGetrennt(doc))).some((o) => imZeitraum(o.tag))
-          : await vorsteuerAusstehend(tx, doc, null, gesperrt).then(
+          : await vorsteuerAusstehend(tx, doc, null, gesperrt, privatBezahltAm(doc)).then(
               (offen) => offen !== null && imZeitraum(offen.tag) && offen.anteile.some((a) => a.tax !== 0),
             );
       if (wartet) anzahl += 1;
@@ -152,6 +155,7 @@ export async function kuenftigeFreigaben(von: string, bis: string, heute: string
       tone: "info",
       text: `${n === 1 ? "Ein Beleg wartet" : `${n} Belege warten`} auf die Umbuchung vom Zwischenkonto an einem Tag in diesem Zeitraum; Haben bucht sie an diesem Tag, bis dahin fehlt ihre Steuer in den Kennzahlen.`,
       link: "/belege",
+      belegFilter: "gebucht",
     },
   ];
 }
@@ -171,7 +175,7 @@ export async function wartendeVorsteuer(tx: Tx, ab: string): Promise<string[]> {
     if ((await parkart(tx, id)) === "13b") {
       wartet = (await ausstehend13b(tx, doc, null, gesperrt, bezahltAmGetrennt(doc))).some((o) => o.tag >= ab && o.teil.abziehbar !== 0);
     } else {
-      const offen = await vorsteuerAusstehend(tx, doc, null, gesperrt);
+      const offen = await vorsteuerAusstehend(tx, doc, null, gesperrt, privatBezahltAm(doc));
       wartet = offen !== null && offen.tag >= ab && offen.anteile.some((a) => a.tax !== 0);
     }
     if (wartet) belege.push(`${doc.supplierName || "Beleg"} · ${doc.invoiceNumber || doc.filename}`);

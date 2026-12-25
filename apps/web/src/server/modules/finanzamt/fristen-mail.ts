@@ -1,7 +1,7 @@
-import { germanDay, tageBis } from "@haben/core";
+import { datumDeutsch, germanDay, tageBis } from "@haben/core";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "../../db/index.ts";
-import { baseUrl, berlinHour, escapeHtml, loadMailSettings, MAIL_ACTOR, MailError, send } from "../mail/index.ts";
+import { baseUrl, berlinHour, escapeHtml, loadReminderSettings, MAIL_ACTOR, MailError, send } from "../mail/index.ts";
 import { type UngueltigeUstId, ungueltigeUstIdNrn } from "../umsatzsteuer/index.ts";
 import { listFristen, type Frist } from "./fristen.ts";
 
@@ -14,10 +14,6 @@ import { listFristen, type Frist } from "./fristen.ts";
 export interface MailHinweis {
   text: string;
   link: string;
-}
-
-function datum(iso: string): string {
-  return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 }
 
 function wann(tage: number): string {
@@ -39,14 +35,14 @@ function betreff(neu: { frist: Frist; tage: number }[], ustIds: readonly Unguelt
  * hinweis: steht unter den Fristen, löst selbst keine Mail aus
  */
 function fristenMail(neu: { frist: Frist; tage: number }[], ustIds: readonly UngueltigeUstId[], today: string, hinweis: MailHinweis | null) {
-  const zeilen = neu.map(({ frist, tage }) => ({ frist, text: `${datum(frist.datum)} (${wann(tage)}): ${frist.titel}` }));
+  const zeilen = neu.map(({ frist, tage }) => ({ frist, text: `${datumDeutsch(frist.datum)} (${wann(tage)}): ${frist.titel}` }));
   const nummern = ustIds.map((u) => ({
     link: `${baseUrl()}/kontakte/${u.contactId}`,
-    text: `${u.nummer} (${u.kontakt}): ${u.meldung}, Antwort vom ${datum(germanDay(u.anfrageZeitpunkt))}`,
+    text: `${u.nummer} (${u.kontakt}): ${u.meldung}, Antwort vom ${datumDeutsch(germanDay(u.anfrageZeitpunkt))}`,
   }));
   const ustIdTitel = "USt-IdNr. laut BZSt nicht gültig; vor der nächsten Leistung mit dem Kunden klären:";
   const text = [
-    `Erinnerung von Haben, Stand ${datum(today)}:`,
+    `Erinnerung von Haben, Stand ${datumDeutsch(today)}:`,
     "",
     ...zeilen.map(({ frist, text }) => `- ${text}\n  ${frist.detail}\n  ${baseUrl()}${frist.link}`),
     ...(nummern.length ? [...(zeilen.length ? [""] : []), ustIdTitel, ...nummern.map((n) => `- ${n.text}\n  ${n.link}`)] : []),
@@ -56,7 +52,7 @@ function fristenMail(neu: { frist: Frist; tage: number }[], ustIds: readonly Ung
   ].join("\n");
   const liste = (eintraege: string[]) => (eintraege.length ? ["<ul>", ...eintraege, "</ul>"] : []);
   const html = [
-    `<p>Erinnerung von Haben, Stand ${datum(today)}:</p>`,
+    `<p>Erinnerung von Haben, Stand ${datumDeutsch(today)}:</p>`,
     ...liste(
       zeilen.map(
         ({ frist, text }) => `<li><a href="${escapeHtml(baseUrl() + frist.link)}">${escapeHtml(text)}</a><br><small>${escapeHtml(frist.detail)}</small></li>`,
@@ -88,7 +84,7 @@ async function sentReminderKeys(): Promise<Set<string>> {
  * liquiditaet über finanzamt liegt.
  */
 export async function runDueFristenMails(today: string, now = new Date(), hinweis: () => Promise<MailHinweis | null> = async () => null) {
-  const settings = await loadMailSettings();
+  const settings = await loadReminderSettings();
   if (!settings?.remindersEnabled || berlinHour(now) < 7) return null;
   const stufen = [...settings.reminderDays].sort((a, b) => b - a);
   const [fristen, sent, ungueltig] = await Promise.all([listFristen(today), sentReminderKeys(), ungueltigeUstIdNrn(today)]);
@@ -118,7 +114,7 @@ export async function runDueFristenMails(today: string, now = new Date(), hinwei
   });
   const mail = fristenMail(neu, ustIds, today, zusatz);
   const reminderKeys = [...neu.map((n) => n.key), ...ustIds.map((u) => `ustid:${u.bestaetigungId}`)];
-  const result = await send(MAIL_ACTOR, { kind: "fristen", to: settings.reminderTo, ...mail, reminderKeys });
+  const result = await send(MAIL_ACTOR, { kind: "fristen", to: settings.reminderTo, systemversand: "system" in settings, ...mail, reminderKeys });
   if (!result.ok) throw new MailError(`Erinnerung nicht gesendet: ${result.error}`);
   return { sent: neu.length };
 }

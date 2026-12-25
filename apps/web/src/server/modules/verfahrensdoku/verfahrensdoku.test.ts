@@ -1,8 +1,9 @@
+import { KERN_TEXTE } from "@speicherstadt/gobd-kern/verfahrensdoku";
 import { unzipSync } from "fflate";
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import pkg from "../../../../../../package.json" with { type: "json" };
-import { setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 
 const GEHEIMNISSE = {
   tokenHash: "TOKEN-HASH-4711",
@@ -41,6 +42,7 @@ describe.skipIf(!testDatabaseUrl)("Verfahrensdokumentation aus der Instanz (Post
   beforeEach(async () => {
     await sql`delete from procedure_details`;
     await sql`delete from backup_status`;
+    await leeren(sql)`truncate cash_entries cascade`;
   });
 
   async function seed() {
@@ -68,6 +70,12 @@ describe.skipIf(!testDatabaseUrl)("Verfahrensdokumentation aus der Instanz (Post
       values ('Claude am Laptop', ${GEHEIMNISSE.tokenHash}, ${GEHEIMNISSE.tokenPrefix}, ${["haben:lesen"]}, '2027-06-01T00:00:00Z')`;
     await sql`insert into mcp_tokens (name, token_hash, prefix, scopes, finalize_source, expires_at)
       values ('Shop', ${`${GEHEIMNISSE.tokenHash}-2`}, ${GEHEIMNISSE.tokenPrefix}, ${["rechnungen:festschreiben"]}, 'ebay', '2027-06-01T00:00:00Z')`;
+    await sql`insert into mcp_tokens (name, token_hash, prefix, scopes, finalize_source, finalize_unpaid, expires_at)
+      values ('Abo', ${`${GEHEIMNISSE.tokenHash}-3`}, ${GEHEIMNISSE.tokenPrefix}, ${["rechnungen:festschreiben"]}, 'abo', true, '2027-06-01T00:00:00Z')`;
+    await sql`insert into mcp_tokens (name, token_hash, prefix, scopes, finalize_source, expires_at)
+      values ('Mahnlauf', ${`${GEHEIMNISSE.tokenHash}-4`}, ${GEHEIMNISSE.tokenPrefix}, ${["rechnungen:lesen", "rechnungen:mahnen"]}, 'abo', '2027-06-01T00:00:00Z')`;
+    await sql`insert into mcp_tokens (name, token_hash, prefix, scopes, finalize_source, expires_at)
+      values ('Versand', ${`${GEHEIMNISSE.tokenHash}-5`}, ${GEHEIMNISSE.tokenPrefix}, ${["lieferscheine:festschreiben"]}, 'wawi', '2027-06-01T00:00:00Z')`;
     await sql`delete from elster_certificates`;
     await sql`insert into elster_certificates (filename, ciphertext, valid_until, pin_ciphertext)
       values ('zertifikat.pfx', ${Buffer.from(GEHEIMNISSE.zertifikat)}, '2028-03-31', ${Buffer.from(GEHEIMNISSE.zertifikat)})`;
@@ -92,9 +100,55 @@ describe.skipIf(!testDatabaseUrl)("Verfahrensdokumentation aus der Instanz (Post
     );
     expect(zugaenge.liste).toContainEqual(expect.stringMatching(/^API-Token „Claude am Laptop“: haben:lesen, gültig bis/));
     // Festschreiben über die API gilt nur für eine Quelle (#1918); die gehört zum Recht
-    expect(zugaenge.liste).toContainEqual(expect.stringMatching(/^API-Token „Shop“: rechnungen:festschreiben \(nur Entwürfe der Quelle „ebay“\), gültig bis/));
+    expect(zugaenge.liste).toContainEqual(
+      expect.stringMatching(/^API-Token „Shop“: rechnungen:festschreiben \(nur Entwürfe der Quelle „ebay“, nur „Bereits bezahlt“\), gültig bis/),
+    );
+    // Der Schalter für unbezahlte Entwürfe steht beim Recht, damit die Dokumentation nennt, was ohne Klick gebucht wird
+    expect(zugaenge.liste).toContainEqual(
+      expect.stringMatching(
+        /^API-Token „Abo“: rechnungen:festschreiben \(nur Entwürfe der Quelle „abo“, auch unbezahlte, Freigabe im Änderungsprotokoll als „unbezahlt-freigegeben“\), gültig bis/,
+      ),
+    );
+    // Wer festschreiben darf, wer unbezahlte Entwürfe freigibt und wie das protokolliert ist, steht im Absatz zu den Tokens (#3558)
+    const festschreiben =
+      /Festschreiben über die API: .*ohne Klick.*wie von Hand.*nur, wenn der Inhaber.*beim Anlegen.*nicht ändern.*„unbezahlt-freigegeben“.*Widerruf/;
+    expect(zugaenge.absaetze.join("\n")).toMatch(festschreiben);
+    // Mahnen über die API gilt ebenso nur für die Quelle des Tokens und bucht nichts (#3562)
+    expect(zugaenge.liste).toContainEqual(
+      expect.stringMatching(/^API-Token „Mahnlauf“: rechnungen:lesen, rechnungen:mahnen \(nur Rechnungen der Quelle „abo“\), gültig bis/),
+    );
+    expect(zugaenge.absaetze.join("\n")).toMatch(/Mahnen über die API: .*seiner einen Quelle.*bucht nichts.*Bankabgleich/);
+    // Lieferscheine festschreiben (#3646) gilt auch nur für die Quelle
+    expect(zugaenge.liste).toContainEqual(
+      expect.stringMatching(
+        /^API-Token „Versand“: lieferscheine:festschreiben \(nur Lieferscheine der Quelle „wawi“, die zu einer Rechnung gehören, ohne Buchung\), gültig bis/,
+      ),
+    );
+    expect(zugaenge.absaetze.join("\n")).toMatch(/Lieferscheine über die API festschreiben: .*seiner einen Quelle.*nicht stornierten Rechnung.*bucht nichts/);
+    const stand = await doku.readInstanzStand(now);
+    const ohneFestschreiben = { ...stand, tokens: stand.tokens.filter((t) => !t.scopes.includes("rechnungen:festschreiben")) };
+    const ohne = doku.buildProcedureDocument(ohneFestschreiben, { ...DETAILS }, now).abschnitte.find((a) => a.titel.includes("Zugänge"))!;
+    expect(ohne.absaetze.join("\n")).not.toMatch(/Festschreiben über die API/);
+    const ohneMahnen = { ...stand, tokens: stand.tokens.filter((t) => !t.scopes.includes("rechnungen:mahnen")) };
+    const ohneM = doku.buildProcedureDocument(ohneMahnen, { ...DETAILS }, now).abschnitte.find((a) => a.titel.includes("Zugänge"))!;
+    expect(ohneM.absaetze.join("\n")).not.toMatch(/Mahnen über die API/);
+    // Ebenso das Buchen von Belegen über die API (#439), nur wenn ein Token es darf
+    const buchen = /Buchen von Belegen über die API: .*ohne Klick.*wie von Hand.*Version, die das Programm gelesen hat.*Token als Akteur/;
+    expect(zugaenge.absaetze.join("\n")).not.toMatch(buchen);
+    const [abo] = stand.tokens.filter((t) => t.scopes.includes("rechnungen:festschreiben"));
+    const mitBuchen = { ...stand, tokens: [{ ...abo!, scopes: ["belege:buchen"], finalizeSource: null }] };
+    const mit = doku.buildProcedureDocument(mitBuchen, { ...DETAILS }, now).abschnitte.find((a) => a.titel.includes("Zugänge"))!;
+    expect(mit.absaetze.join("\n")).toMatch(buchen);
+    expect(mit.absaetze.join("\n")).not.toMatch(/Festschreiben über die API/);
+    const zugangAus = { ...mitBuchen, company: { ...stand.company!, mcpEnabled: false } };
+    const aus = doku.buildProcedureDocument(zugangAus, { ...DETAILS }, now).abschnitte.find((a) => a.titel.includes("Zugänge"))!;
+    expect(aus.absaetze.join("\n")).not.toMatch(/Buchen von Belegen über die API/);
     const [rolle] = await sql<{ login: string }[]>`select session_user as login`;
-    expect(text.abschnitte.find((a) => a.titel.startsWith("3."))!.absaetze.join("\n")).toContain(`„${rolle!.login}“`);
+    const system = text.abschnitte.find((a) => a.titel.startsWith("3."))!.absaetze.join("\n");
+    expect(system).toContain(`„${rolle!.login}“`);
+    // Siegel über Dokumente mit Formatversion (#2780)
+    expect(system).toContain("Versiegelt wird der Inhalt als Dokument");
+    expect(system).toContain("gleicht die Tabellen mit dem Dokument ab");
     const betrieb = text.abschnitte.find((a) => a.titel.startsWith("6."))!.absaetze.join("\n");
     expect(betrieb).toContain("nach rest:https://backup.example/haben");
     expect(betrieb).toMatch(/Letzter bestandener Test-Restore: .*Kette und Siegel geprüft/);
@@ -105,6 +159,134 @@ describe.skipIf(!testDatabaseUrl)("Verfahrensdokumentation aus der Instanz (Post
     expect(md).toContain("seit 02.11.2026 zusätzlich als Kopie an das Dokumentenarchiv unter https://archiv.example;");
     expect(md).not.toContain("schluessel=geheim");
     expect(md).toContain("ELSTER-Zertifikat ist hinterlegt, gültig bis 31.03.2028");
+  });
+
+  it("nennt bei einer Kreditkarte den Zweck im Wortlaut statt des gespeicherten Werts (#2615)", async () => {
+    await seed();
+    await sql`insert into bank_accounts (name, purpose, ledger_index) values ('Firmenkarte', 'kreditkarte', 1)`;
+    const text = doku.buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now);
+    await sql`delete from bank_accounts where name = 'Firmenkarte'`;
+    expect(text.abschnitte.find((a) => a.titel.startsWith("2."))!.liste).toContain("Bankkonto „Firmenkarte“ (Kreditkarte)");
+  });
+
+  it("beschreibt das Kassenbuch, sobald es Zeilen hat (#3363)", async () => {
+    await seed();
+    const erfassung = async () =>
+      doku
+        .buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now)
+        .abschnitte.find((a) => a.titel.startsWith("2."))!
+        .absaetze.join("\n");
+    expect(await erfassung()).not.toContain("Kassenbuch");
+    const { createCashEntry } = await import("../bank/index.ts");
+    await createCashEntry("inhaber-1", { kind: "einlage", date: "2026-11-02", amount: 10_000 }, "2026-11-16");
+    expect(await erfassung()).not.toContain("Tag der Übernahme");
+    expect(await erfassung()).toMatch(/Das Kassenbuch führt der Betrieb in Haben: .*sofort gebucht und ist damit festgeschrieben.*den Tag der Erfassung/);
+    await sql`insert into cash_entries (number, date, amount, kind, text) values (2, '2026-01-05', 5000, 'import', 'Übernommene Kassenbewegung')`;
+    expect(await erfassung()).toContain("Bei Kassenbewegungen aus einem früheren Programm ist das der Tag der Übernahme.");
+  });
+
+  it("beschreibt die Zuordnung ohne Klick nur für die Konten, an denen sie eingeschaltet ist", async () => {
+    await seed();
+    await sql`delete from bank_accounts`;
+    await sql`insert into bank_accounts (name, iban) values ('Geschäftskonto', 'DE89370400440532013000'), ('Rücklage', 'DE02100100100006820101')`;
+    const erfassung = async () =>
+      doku
+        .buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now)
+        .abschnitte.find((a) => a.titel.startsWith("2."))!
+        .absaetze.join("\n");
+    expect(await erfassung()).not.toContain("ohne Klick");
+    await sql`update bank_accounts set auto_allocation_enabled = true where name = 'Geschäftskonto'`;
+    expect(await erfassung()).toMatch(
+      /Auf dem Konto „Geschäftskonto“ ordnet Haben eindeutige Zahlungseingänge ohne Klick .*Akteur „system:bank-zuordnung“.*lässt sich aufheben/,
+    );
+    expect(await erfassung()).not.toContain("„Rücklage“ ordnet");
+  });
+
+  /** Abschnitt 2 der Dokumentation mit einem Konto, an dem die Zuordnung ohne Klick eingeschaltet ist */
+  async function erfassungMitAutomatik() {
+    await seed();
+    await sql`delete from bank_accounts`;
+    await sql`insert into bank_accounts (name, iban, auto_allocation_enabled) values ('Geschäftskonto', 'DE89370400440532013000', true)`;
+    return doku
+      .buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now)
+      .abschnitte.find((a) => a.titel.startsWith("2."))!
+      .absaetze.join("\n");
+  }
+
+  it("nennt alle Merkmale, an denen die Zuordnung ohne Klick die Rechnung erkennt, auch ihren Verwendungszweck", async () => {
+    // eindeutigeRechnungszahlung (packages/core) bucht auch auf den Verwendungszweck der Rechnung (BT-83), nicht nur
+    // auf die Nummer oder die Lastschrift-Referenz; die Verfahrensdokumentation muss das Verfahren vollständig beschreiben
+    const text = await erfassungMitAutomatik();
+    expect(text).toMatch(/ohne Klick.*Verwendungszweck der Rechnung/);
+    // Die Nummer zählt ohne Klick nur ganz und für sich stehend, nicht nur ihr Ziffernteil (matching-eindeutig.ts)
+    expect(text).toMatch(/ohne Klick.*ganze Nummer.*ohne Buchstaben oder Ziffern direkt davor oder danach/);
+    // und nicht, wenn sie zu einer anderen Nummer gehört (nenntRechnungsnummer, matching-text.ts)
+    expect(text).toMatch(/ohne Klick.*zählt nicht, wenn sie dort zu etwas anderem gehört.*„AN-2026-001“/);
+  });
+
+  it("beschreibt das Buchen der Rücklastschriften ohne Klick mit seinen Bedingungen, nicht beim Zahlungsdienstleister (#3603)", async () => {
+    const text = await erfassungMitAutomatik();
+    expect(text).toMatch(
+      /Rücklastschriften bucht Haben.*„Geschäftskonto“.*ohne Klick.*Referenz.*ganzen Rechnungsnummer.*20,00\s€.*gemeldeten Zeitraum.*„system:bank-zuordnung“.*aufheben/,
+    );
+    await sql`delete from bank_accounts`;
+    await sql`insert into bank_accounts (name, purpose, provider, auto_allocation_enabled) values ('PayPal', 'zahlungsdienstleister', 'paypal', true)`;
+    const beimDienstleister = doku.buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now);
+    expect(JSON.stringify(beimDienstleister)).not.toContain("Rücklastschriften bucht Haben");
+  });
+
+  it("zählt zum gemeldeten Zeitraum der Zuordnung ohne Klick auch eine vermerkte Jahreserklärung", async () => {
+    // periodReported (buchhaltung/gemeldet.ts) zählt Jahreserklärungen, die gesendet oder vermerkt sind
+    expect(await erfassungMitAutomatik()).toMatch(/ohne Klick.*gesendete oder vermerkte Jahreserklärung/);
+  });
+
+  it("nennt, dass Umsätze aus einer externen Quelle der REST-API nie ohne Klick gebucht werden", async () => {
+    // auto-zuordnung.ts übergeht sie: Das Recht bank:importieren liefert nur und bucht nichts
+    expect(await erfassungMitAutomatik()).toMatch(/ohne Klick.*externe Quelle über die REST-API.*nie ohne Klick.*„bank:importieren“/);
+  });
+
+  it("beschreibt die Grenzen der Zuordnung ohne Klick: Währung, gemeldeter Zeitraum, IBAN, stillgelegtes Konto", async () => {
+    // Was auto-zuordnung.ts zusätzlich zur Eindeutigkeit verlangt oder unterlässt, gehört zur Beschreibung des Verfahrens
+    await seed();
+    await sql`delete from bank_accounts`;
+    await sql`insert into bank_accounts (name, iban, auto_allocation_enabled, closed_on)
+      values ('Geschäftskonto', 'DE89370400440532013000', true, null), ('Altkonto', 'DE02100100100006820101', true, '2026-01-31')`;
+    const text = doku
+      .buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now)
+      .abschnitte.find((a) => a.titel.startsWith("2."))!
+      .absaetze.join("\n");
+    expect(text).toContain("Auf dem Konto „Geschäftskonto“ ordnet Haben");
+    expect(text).not.toContain("„Altkonto“");
+    expect(text).toMatch(/ohne Klick.*Zahlungseingang in Euro/);
+    expect(text).toMatch(/ohne Klick.*schon gemeldet.*bleibt .*Vorschlag/);
+    expect(text).toMatch(/ohne Klick.*IBAN des Zahlers.*nicht am Kontakt/);
+    expect(text).toMatch(/ohne Klick.*stillgelegt/);
+  });
+
+  it("beschreibt die Zuordnung ohne Klick am Zahlungsdienstleister nur, wenn sie dort eingeschaltet ist (#3714)", async () => {
+    expect(await erfassungMitAutomatik()).not.toContain("Zahlungsdienstleisters");
+    await sql`insert into bank_accounts (name, purpose, provider, ledger_index, auto_allocation_enabled)
+      values ('PayPal', 'zahlungsdienstleister', 'paypal', 1, true)`;
+    const text = doku
+      .buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now)
+      .abschnitte.find((a) => a.titel.startsWith("2."))!
+      .absaetze.join("\n");
+    expect(text).toMatch(/Auf den Konten .*„PayPal“.* ordnet Haben eindeutige Zahlungseingänge ohne Klick/);
+    expect(text).toMatch(/nur Zahlungen von Kunden.*vollen Betrag.*Gebühr bleibt.*eigener Umsatz.*ganzen Bestellnummer.*externe Referenz.*keiner anderen/);
+    expect(text).toMatch(/Erstattungen, Rückbuchungen, Auszahlungen, von Hand eingetragene Umsätze und .*GBP, PLN oder SEK.*bucht dieses Verfahren nicht/);
+  });
+
+  it("beschreibt das Buchen der PayPal-Gebühren getrennt von der Zuordnung der Zahlungseingänge", async () => {
+    await seed();
+    await sql`delete from bank_accounts`;
+    await sql`insert into bank_accounts (name, purpose, provider, ledger_index, auto_fee_booking_enabled)
+      values ('PayPal', 'zahlungsdienstleister', 'paypal', 1, true)`;
+    const text = doku
+      .buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now)
+      .abschnitte.find((a) => a.titel.startsWith("2."))!
+      .absaetze.join("\n");
+    expect(text).toMatch(/Auf dem Konto „PayPal“ bucht Haben die Gebühren ohne Klick.*Nebenkosten des Geldverkehrs.*system:bank-zuordnung/);
+    expect(text).not.toContain("ordnet Haben eindeutige Zahlungseingänge");
   });
 
   it("nennt bei einem Postfach in Microsoft 365 den Dienst statt eines Servers", async () => {
@@ -131,6 +313,69 @@ describe.skipIf(!testDatabaseUrl)("Verfahrensdokumentation aus der Instanz (Post
     const document = doku.buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now);
     const ausgaben = [JSON.stringify(document), await doku.procedureMarkdown(now)];
     for (const ausgabe of ausgaben) for (const geheim of Object.values(GEHEIMNISSE)) expect(ausgabe).not.toContain(geheim);
+  });
+
+  describe("Angabe zur Kasse (#3378)", () => {
+    const KASSE = "Erika Mustermann führt die Kasse, Max Mustermann vertritt; gezählt wird freitags.";
+    const LUECKE = "Kassenführung (wer führt und vertritt, wo das Geld liegt, wie oft gezählt wird, was bei einer Differenz geschieht)";
+
+    async function kassenbuchBeginnen() {
+      await seed();
+      const { createCashEntry } = await import("../bank/index.ts");
+      await createCashEntry("inhaber-1", { kind: "einlage", date: "2026-11-02", amount: 10_000 }, "2026-11-16");
+    }
+
+    it("ändert ohne Kassenbuch nichts am Dokument, auch wenn eine Angabe gespeichert ist", async () => {
+      await seed();
+      const stand = await doku.readInstanzStand(now);
+      const ohneAngabe = doku.buildProcedureDocument(stand, { ...DETAILS }, now);
+      expect(ohneAngabe.vollstaendig).toBe(true);
+      expect(JSON.stringify(ohneAngabe)).not.toContain("Kassenführung");
+      expect(doku.buildProcedureDocument(stand, { ...DETAILS, kasse: KASSE }, now)).toEqual(ohneAngabe);
+      expect(await doku.hatKassenbuch()).toBe(false);
+    });
+
+    it("nennt mit Kassenbuch die fehlende Angabe als Lücke im Abschnitt mit dem Kassenbuch", async () => {
+      await kassenbuchBeginnen();
+      await doku.saveProcedureDetails("inhaber-1", { ...DETAILS });
+      const document = await doku.procedureDocument(now);
+      expect(await doku.hatKassenbuch()).toBe(true);
+      expect(document.abschnitte.find((a) => a.titel.startsWith("2."))!.luecken).toEqual([LUECKE]);
+      expect(document.luecken).toBe(1);
+    });
+
+    it("stellt die Angabe direkt hinter den Absatz zum Kassenbuch", async () => {
+      await kassenbuchBeginnen();
+      await doku.saveProcedureDetails("inhaber-1", { ...DETAILS, kasse: KASSE });
+      const document = await doku.procedureDocument(now);
+      const { absaetze } = document.abschnitte.find((a) => a.titel.startsWith("2."))!;
+      expect(absaetze[absaetze.findIndex((a) => a.startsWith("Das Kassenbuch führt")) + 1]).toBe(`Kasse: ${KASSE}`);
+      expect(document.vollstaendig).toBe(true);
+      expect(await doku.procedureMarkdown(now)).toContain("Erika Mustermann führt die Kasse");
+    });
+
+    it("hält eine Änderung mit altem und neuem Wert fest und lässt die Ergänzungen, wie sie sind", async () => {
+      const ergaenzungen = "Kasse: Max zählt monatlich.";
+      await doku.saveProcedureDetails("inhaber-1", { ...DETAILS, ergaenzungen, kasse: "Alt" });
+      await doku.saveProcedureDetails("inhaber-1", { ...DETAILS, ergaenzungen, kasse: KASSE });
+      const [eintrag] = await sql`
+        select actor, old_value ->> 'kasse' as old, new_value ->> 'kasse' as neu
+        from audit_log where table_name = 'procedure_details' order by seq desc limit 1`;
+      expect(eintrag).toEqual({ actor: "inhaber-1", old: "Alt", neu: KASSE });
+      expect((await doku.loadProcedureDetails()).ergaenzungen).toBe(ergaenzungen);
+    });
+
+    it("behält die Angabe, wenn das Formular sie nicht zeigt und nicht mitschickt", async () => {
+      await doku.saveProcedureDetails("inhaber-1", { ...DETAILS, kasse: KASSE });
+      await doku.saveProcedureDetails("inhaber-1", { ...DETAILS, datensicherung: "Neu" });
+      expect(await doku.loadProcedureDetails()).toMatchObject({ kasse: KASSE, datensicherung: "Neu" });
+      await doku.saveProcedureDetails("inhaber-1", { ...DETAILS, kasse: " " });
+      expect((await doku.loadProcedureDetails()).kasse).toBe("");
+    });
+
+    it("lehnt eine zu lange Angabe ab", async () => {
+      await expect(doku.saveProcedureDetails("inhaber-1", { ...DETAILS, kasse: "x".repeat(5001) })).rejects.toThrow(/Kasse: höchstens 5000/);
+    });
   });
 
   it("speichert die Angaben mit Änderungsprotokoll und dem Konto als Akteur", async () => {
@@ -186,5 +431,35 @@ describe.skipIf(!testDatabaseUrl)("Verfahrensdokumentation aus der Instanz (Post
     expect(md).toContain(DETAILS.serverbetrieb);
     expect(new TextDecoder().decode(files["pruefsummen.sha256"])).toContain("verfahrensdokumentation.md");
     expect(new TextDecoder().decode(files["LIESMICH.txt"])).toContain("verfahrensdokumentation.md");
+  });
+
+  // Aktualisierte Installation: Die Migration zu den Dokumenten (0480) hat den Bestand als Format 0 überführt und das in der
+  // Kette vermerkt; die Verfahrensdokumentation erklärt, was dessen Dokument belegt (Review #3096, GoBD Rz. 142)
+  it("erklärt die Umstellung vorhandener Siegel auf Format 0 nur, wenn es sie gab", async () => {
+    await seed();
+    const ohne = doku.buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now);
+    expect(JSON.stringify(ohne)).not.toContain("Format 0");
+    await sql`insert into audit_log (actor, table_name, row_id, action, old_value, new_value)
+      values ('system:migration', 'seal_documents', null, 'INSERT', null, ${JSON.stringify({ anzahl: 26, hinweis: "Siegel vom Schema gelöst (#2780)" })}::jsonb)`;
+    const mit = doku.buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now);
+    const system = mit.abschnitte.find((a) => a.titel.startsWith("3."))!.absaetze.join("\n");
+    // Den Zeitpunkt setzt die Kette selbst
+    expect(system).toMatch(/Bei der Umstellung am \d{2}\.\d{2}\.\d{4} behielten die 26 vorhandenen Siegel ihren ursprünglichen Hash/);
+    expect(system).toContain("als Format 0 abgelegt");
+    expect(system).toContain("belegt das Dokument nur den Stand bei der Umstellung");
+  });
+
+  // Belegdateien verschlüsselt im Dateisystem (#3434): Der Absatz aus dem GoBD-Kern steht nur mit STORAGE_ENCRYPTION_KEY da
+  it("beschreibt verschlüsselte Belegdateien nur mit STORAGE_ENCRYPTION_KEY", async () => {
+    await seed();
+    const stand = await doku.readInstanzStand(now);
+    expect(stand.belegeVerschluesselt).toBe(false);
+    const text = (verschluesselt: boolean) =>
+      JSON.stringify(doku.buildProcedureDocument({ ...stand, belegeVerschluesselt: verschluesselt }, { ...DETAILS }, now));
+    expect(text(false)).not.toContain(KERN_TEXTE.dateienVerschluesselt);
+    expect(text(true)).toContain(KERN_TEXTE.dateienVerschluesselt);
+    expect(text(true)).toContain(KERN_TEXTE.dateienImDateisystem);
+    // Verschlüsselt liegt kein Beleg unter seinem SHA-256; der Text der Anwenderdokumentation sagt das auch nicht
+    expect(text(true)).not.toContain("unter ihrem SHA-256 gespeichert");
   });
 });

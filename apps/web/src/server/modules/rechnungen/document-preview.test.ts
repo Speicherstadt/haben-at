@@ -1,4 +1,5 @@
 import { computeInvoice } from "@haben/core";
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setupTestDb, testDatabaseUrl } from "../../test-db.ts";
 
@@ -58,6 +59,36 @@ describe.skipIf(!testDatabaseUrl)("Vorschau aus dem Formular (Postgres)", () => 
     expect(text(result.text)).toContain("[Kunde wählen]");
     expect(text(result.text)).toContain("Vielen Dank");
     expect(text(result.text)).toContain("B-1 Beratung");
+  });
+
+  it("zeigt PDF-Briefpapier auch in der Vorschau einer neuen Rechnung", async () => {
+    const { renderInvoicePdf } = await import("@haben/dokumente");
+    const { sampleDocument } = await import("../../../../../../packages/dokumente/src/samples.ts");
+    const { removeBackground, saveBackground } = await import("../stammdaten/background.ts");
+    await removeBackground("test-user");
+    const ohneBriefpapier = await preview.documentPreview(input());
+    try {
+      await saveBackground("test-user", renderInvoicePdf(sampleDocument()));
+      const mitBriefpapier = await preview.documentPreview(input());
+      expect(mitBriefpapier.svg).not.toBe(ohneBriefpapier.svg);
+      expect(mitBriefpapier.svg).toContain("data:image/png;base64,");
+    } finally {
+      await removeBackground("test-user");
+    }
+  });
+
+  it("zeigt das PDF/A-Briefpapier aus dem Supportfall in der Vorschau", async () => {
+    const { backgroundInfo, removeBackground, saveBackground } = await import("../stammdaten/background.ts");
+    await removeBackground("test-user");
+    try {
+      const pdf = new Uint8Array(await readFile(new URL("../stammdaten/test-fixtures/briefpapier-a4.pdf", import.meta.url)));
+      await saveBackground("test-user", pdf);
+      expect((await backgroundInfo())?.format).toBe("pdf");
+      const result = await preview.documentPreview(input());
+      expect(result.svg).toContain("data:image/png;base64,");
+    } finally {
+      await removeBackground("test-user");
+    }
   });
 
   it("rechnet Summen wie beim Speichern", async () => {
@@ -134,6 +165,18 @@ describe.skipIf(!testDatabaseUrl)("Vorschau aus dem Formular (Postgres)", () => 
     expect(text(result.text)).toContain("1.190,00");
   });
 
+  it("zeigt die Textzeile einer Rechnung nach ihrer Position (#1210)", async () => {
+    const position = { quantity: 1000, unit: "Psch.", unitPrice: 8000, taxRate: 1900 };
+    const lines = [
+      { ...position, description: "Wartung", textAfter: "Termin *nach* Absprache" },
+      { ...position, description: "Anfahrt" },
+    ];
+    const blatt = text((await preview.documentPreview(input({ lines }))).text);
+    const stellen = ["Wartung", "Termin nach Absprache", "Anfahrt"].map((wort) => blatt.indexOf(wort));
+    expect(stellen).not.toContain(-1);
+    expect(stellen).toEqual([...stellen].sort((a, b) => a - b));
+  });
+
   it("setzt im Angebot Überschrift, Zwischensumme und ausgeblendete Preise wie im PDF (#2084)", async () => {
     const result = text(
       (
@@ -142,7 +185,16 @@ describe.skipIf(!testDatabaseUrl)("Vorschau aus dem Formular (Postgres)", () => 
             kind: "angebot",
             validUntil: "2026-12-02",
             lines: [
-              { description: "Konzept", quantity: 1000, unit: "Psch.", unitPrice: 80000, taxRate: 1900, heading: "Paket Website", hidePrice: true },
+              {
+                description: "Konzept",
+                quantity: 1000,
+                unit: "Psch.",
+                unitPrice: 80000,
+                taxRate: 1900,
+                heading: "Paket Website",
+                textAfter: "inkl. *Workshop*",
+                hidePrice: true,
+              },
               { description: "Gestaltung", quantity: 1000, unit: "Psch.", unitPrice: 120000, taxRate: 1900, hidePrice: true, subtotalAfter: true },
               { description: "Schulung", quantity: 5000, unit: "Std.", unitPrice: 9000, taxRate: 1900, heading: "Zusätzlich" },
             ],
@@ -152,6 +204,7 @@ describe.skipIf(!testDatabaseUrl)("Vorschau aus dem Formular (Postgres)", () => 
     );
     expect(result).toContain("Paket Website");
     expect(result).toContain("Zusätzlich");
+    expect(result).toContain("inkl. Workshop");
     expect(result).toMatch(/Zwischensumme: 2\.000,00\s€/);
     // Einzelpreis und Betrag der ausgeblendeten Positionen stehen nicht auf dem Blatt
     expect(result).not.toContain("1.200,00");

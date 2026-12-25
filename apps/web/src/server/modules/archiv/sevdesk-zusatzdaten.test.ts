@@ -35,6 +35,10 @@ describe.skipIf(!testDatabaseUrl)("sevDesk: Tags, Kontaktfelder und Verlauf (Pos
       "/ContactCustomField": () => customFieldFixture.ContactCustomField.objects,
       "/ContactCustomFieldSetting": () => customFieldFixture.ContactCustomFieldSetting.objects,
       "/Feed": () => feed,
+      "/DocumentFolder": () => [],
+      "/ContactTimeTracking": () => [],
+      "/TextTemplate": () => [],
+      "/Email": () => [],
     };
     sevdesk.setSevdeskClientFactory(
       (o) =>
@@ -64,12 +68,24 @@ describe.skipIf(!testDatabaseUrl)("sevDesk: Tags, Kontaktfelder und Verlauf (Pos
   const decode = (content: unknown) => new TextDecoder().decode(content as Uint8Array);
 
   it("endet still, wenn sevDesk die Endpunkte nicht kennt (404)", async () => {
-    for (const path of ["/Tag", "/TagRelation", "/ContactCustomField", "/ContactCustomFieldSetting", "/Feed"]) status[path] = 404;
+    // /Contact braucht schon der erste Schritt; sein Stand kommt leer ins Archiv
+    for (const path of [
+      "/Tag",
+      "/TagRelation",
+      "/ContactCustomField",
+      "/ContactCustomFieldSetting",
+      "/DocumentFolder",
+      "/ContactTimeTracking",
+      "/TextTemplate",
+      "/Email",
+      "/Feed",
+    ])
+      status[path] = 404;
     await sevdesk.startSevdeskImport("test-user", { wait: true });
     const latest = (await sevdesk.latestSevdeskImport())!;
     expect(latest.status).toBe("fertig");
     expect(latest.progress.failed).toEqual([]);
-    expect(await sql`select 1 from sevdesk_list_snapshots`).toHaveLength(0);
+    expect(await sql`select 1 from sevdesk_list_snapshots where endpoint <> 'Contact'`).toHaveLength(0);
     expect(await feedRows()).toEqual([]);
     for (const path of Object.keys(status)) delete status[path];
   });
@@ -80,7 +96,17 @@ describe.skipIf(!testDatabaseUrl)("sevDesk: Tags, Kontaktfelder und Verlauf (Pos
     const latest = (await sevdesk.latestSevdeskImport())!;
     expect(latest.status).toBe("fertig");
     expect(latest.progress.failed.map((f) => f.number)).toEqual(["Verlauf"]);
-    expect(latest.progress.sevdeskLists).toEqual({ Tag: 4, TagRelation: 5, ContactCustomField: 3, ContactCustomFieldSetting: 2 });
+    expect(latest.progress.sevdeskLists).toEqual({
+      Tag: 4,
+      TagRelation: 5,
+      ContactCustomField: 3,
+      ContactCustomFieldSetting: 2,
+      Contact: 0,
+      DocumentFolder: 0,
+      ContactTimeTracking: 0,
+      TextTemplate: 0,
+      Email: 0,
+    });
     expect(await feedRows()).toEqual([]);
     delete status["/Feed"];
   });
@@ -170,6 +196,17 @@ describe.skipIf(!testDatabaseUrl)("sevDesk: Tags, Kontaktfelder und Verlauf (Pos
       const csv = (await files(2019)).get("sevdesk/kontaktfelder.csv")!;
       expect(csv).toContain("Nordwerk GmbH;1001;<anon>;<anon>;8001;");
       expect(csv).toContain(";;Feld 459;<anon>;8002;");
+    });
+
+    it("nennt einen gelöschten Kontakt weiter mit seinem letzten Namen, einen neu übernommenen mit dem heutigen (#3830)", async () => {
+      const { deleteContact } = await import("../stammdaten/index.ts");
+      const [alt] = await sql`insert into contacts (name, sevdesk_id, kundennummer) values ('Altwerk GmbH', '8002', '1002') returning id`;
+      await sql`update contacts set name = 'Altwerk AG' where id = ${alt!.id}`;
+      await deleteContact("test-user", alt!.id);
+      expect((await files(2019)).get("sevdesk/kontaktfelder.csv")).toContain(`Altwerk AG;1002;Feld 459;<anon>;8002;${alt!.id}`);
+
+      const [neu] = await sql`insert into contacts (name, sevdesk_id, kundennummer) values ('Altwerk SE', '8002', '1002') returning id`;
+      expect((await files(2019)).get("sevdesk/kontaktfelder.csv")).toContain(`Altwerk SE;1002;Feld 459;<anon>;8002;${neu!.id}`);
     });
 
     it("schreibt die Tags in die Belegliste und zeigt sie am archivierten Beleg", async () => {

@@ -3,7 +3,10 @@ import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { protokollEintragen } from "../../db/test-protokoll.ts";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+import { beimSendenBeendet } from "../elster/test-abbruch.ts";
+import { klaeren } from "../finanzamt/test-klaeren.ts";
 import { kleinunternehmerStand } from "../auswertungen/test-umsatz-stand.ts";
+import { mitKontierung } from "../belege/test-kontierung.ts";
 
 function dkbCsv(rows: string[][]) {
   const header = `"Girokonto";"DE12 1203 0000 1234 5678 90"\n""\n"Kontostand vom 31.12.2025:";"10.000,00 €"\n""\n`;
@@ -30,7 +33,11 @@ const row = (date: string, party: string, purpose: string, amount: string) => [
 const TODAY = "2026-10-02";
 
 describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
-  let annual: typeof import("./annual.ts");
+  let annual: typeof import("./index.ts");
+  let erklaerungXml: typeof import("./erklaerung-xml.ts");
+  let ustErklaerung: typeof import("./ust-erklaerung.ts");
+  let euerHinweise: typeof import("./euer-hinweise.ts");
+  let erklaerungHinweise: typeof import("./erklaerung-hinweise.ts");
   let assets: typeof import("../buchhaltung/assets.ts");
   let bank: typeof import("../bank/index.ts");
   let cashInvoice: typeof import("../bank/cash-invoice.ts");
@@ -46,7 +53,11 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
 
   beforeAll(async () => {
     sql = await setupTestDb();
-    annual = await import("./annual.ts");
+    annual = await import("./index.ts");
+    erklaerungXml = await import("./erklaerung-xml.ts");
+    ustErklaerung = await import("./ust-erklaerung.ts");
+    euerHinweise = await import("./euer-hinweise.ts");
+    erklaerungHinweise = await import("./erklaerung-hinweise.ts");
     assets = await import("../buchhaltung/assets.ts");
     bank = await import("../bank/index.ts");
     cashInvoice = await import("../bank/cash-invoice.ts");
@@ -97,17 +108,21 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     },
   ) {
     const { id } = await documents.uploadDocument(actor, { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, marker]), filename: `beleg-${marker}.jpg` });
-    await documents.updateDocument(actor, id, {
-      supplierName: fields.supplierName,
-      supplierUstId: "",
-      invoiceNumber: `B-${marker}`,
-      documentDate: fields.documentDate,
-      dueDate: null,
-      category: fields.category,
-      payment: fields.payment,
-      note: "",
-      amounts: [{ taxRate: 1900, net: fields.net, tax: fields.tax }],
-    });
+    await documents.updateDocument(
+      actor,
+      id,
+      mitKontierung({
+        supplierName: fields.supplierName,
+        supplierUstId: "",
+        invoiceNumber: `B-${marker}`,
+        documentDate: fields.documentDate,
+        dueDate: null,
+        category: fields.category,
+        payment: fields.payment,
+        note: "",
+        amounts: [{ taxRate: 1900, net: fields.net, tax: fields.tax }],
+      }),
+    );
     await documents.bookDocument(actor, id);
     return id;
   }
@@ -115,18 +130,22 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
   /** §-13b-Beleg als Leistungsempfänger: Steuer und Vorsteuer rechnet der Server aus dem Netto */
   async function reverseCharge(marker: number, kind: "eu" | "drittland", documentDate: string, net: number) {
     const { id } = await documents.uploadDocument(actor, { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, marker]), filename: `rc-${marker}.jpg` });
-    await documents.updateDocument(actor, id, {
-      supplierName: kind === "eu" ? "Google Cloud EMEA Ltd" : "Example Software Inc.",
-      supplierUstId: kind === "eu" ? "IE6388047V" : "",
-      invoiceNumber: `RC-${marker}`,
-      documentDate,
-      dueDate: null,
-      category: "software",
-      payment: "bank",
-      note: "",
-      reverseCharge: kind,
-      amounts: [{ taxRate: 1900, net, tax: Math.round(net * 0.19) }],
-    } as Parameters<typeof documents.updateDocument>[2]);
+    await documents.updateDocument(
+      actor,
+      id,
+      mitKontierung({
+        supplierName: kind === "eu" ? "Google Cloud EMEA Ltd" : "Example Software Inc.",
+        supplierUstId: kind === "eu" ? "IE6388047V" : "",
+        invoiceNumber: `RC-${marker}`,
+        documentDate,
+        dueDate: null,
+        category: "software",
+        payment: "bank",
+        note: "",
+        reverseCharge: kind,
+        amounts: [{ taxRate: 1900, net, tax: Math.round(net * 0.19) }],
+      } as never),
+    );
     await documents.bookDocument(actor, id);
     return id;
   }
@@ -198,7 +217,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
 
   it("Umsatzsteuererklärung: Summe der Monate, Vorauszahlungen aus den gesendeten Voranmeldungen", async () => {
     await year2025();
-    let ust = await annual.ustYear(2025);
+    let ust = await ustErklaerung.ustYear(2025);
     // 4.000 € Rechnung (Ist: bezahlt im Oktober) und 12 × 471,20 € Privatnutzung, auf volle Euro
     expect(ust.figures.base19).toBe(400_000 + 565_400);
     expect(ust.figures.tax19).toBe(183_426);
@@ -210,7 +229,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     // Je Monat zählt die zuletzt gesendete Anmeldung
     await sql`insert into vat_returns (year, month, kz81, kz66, kz83, status, sent_at)
       values (2025, 10, 400000, 0, 70000, 'sent', '2025-11-10'), (2025, 10, 400000, 0, 76000, 'sent', '2025-11-20'), (2025, 9, 0, 0, 1000, 'sent', '2025-10-10')`;
-    ust = await annual.ustYear(2025);
+    ust = await ustErklaerung.ustYear(2025);
     expect(ust.figures.vorauszahlungen).toBe(77_000);
     expect(ust.missingMonths).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 11, 12]);
     expect(ust.abschluss).toBe(183_426 - 923 - 77_000);
@@ -230,7 +249,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     expect((await annual.annualOverview(2025, TODAY)).ust.geschuldet).toBe(true);
     // Die Texte je nach Jahr: ab 2024 keine Erklärung, für 2023 noch eine (übers ELSTER-Portal)
     const issue = (ku: boolean, year: number) =>
-      annual
+      ustErklaerung
         .ustIssues(ku, ust, year)
         .map((i) => i.text)
         .join(" ");
@@ -255,7 +274,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
       expect(ust2023.geschuldet).toBe(true);
       expect((await annual.annualOverview(2024, TODAY)).ust.geschuldet).toBe(false);
     } finally {
-      await leeren(sql)`truncate audit_log`;
+      await leeren(sql)`truncate audit_log cascade`;
     }
   });
 
@@ -269,36 +288,44 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
       await reverseCharge(11, "eu", "2025-03-10", 10_099);
       await reverseCharge(12, "drittland", "2025-04-10", 5_000);
       const { id: erwerbId } = await documents.uploadDocument(actor, { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 13]), filename: "erwerb-13.jpg" });
-      await documents.updateDocument(actor, erwerbId, {
-        supplierName: "Hollandse Hardware B.V.",
-        supplierUstId: "NL123456789B01",
-        invoiceNumber: "NL-13",
-        documentDate: "2025-05-15",
-        dueDate: null,
-        category: "wareneinkauf",
-        payment: "bank",
-        note: "",
-        reverseCharge: "ig_erwerb",
-        // Belegsteuer 19,19 € zu 100,99 € netto: centgenau abweichend von der Steuer auf volle Euro
-        amounts: [{ taxRate: 1900, net: 10_099, tax: 1_919 }],
-      } as Parameters<typeof documents.updateDocument>[2]);
+      await documents.updateDocument(
+        actor,
+        erwerbId,
+        mitKontierung({
+          supplierName: "Hollandse Hardware B.V.",
+          supplierUstId: "NL123456789B01",
+          invoiceNumber: "NL-13",
+          documentDate: "2025-05-15",
+          dueDate: null,
+          category: "wareneinkauf",
+          payment: "bank",
+          note: "",
+          reverseCharge: "ig_erwerb",
+          // Belegsteuer 19,19 € zu 100,99 € netto: centgenau abweichend von der Steuer auf volle Euro
+          amounts: [{ taxRate: 1900, net: 10_099, tax: 1_919 }],
+        } as never),
+      );
       await documents.bookDocument(actor, erwerbId);
       const { id: zollId } = await documents.uploadDocument(actor, { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 14]), filename: "zoll-14.jpg" });
-      await documents.updateDocument(actor, zollId, {
-        supplierName: "Hauptzollamt Regensburg",
-        supplierUstId: "",
-        invoiceNumber: "ATB-14",
-        documentDate: "2025-06-20",
-        dueDate: null,
-        category: "einfuhrumsatzsteuer",
-        payment: "bank",
-        note: "",
-        reverseCharge: null,
-        amounts: [{ taxRate: 0, net: 3_800, tax: 0 }],
-      } as Parameters<typeof documents.updateDocument>[2]);
+      await documents.updateDocument(
+        actor,
+        zollId,
+        mitKontierung({
+          supplierName: "Hauptzollamt Regensburg",
+          supplierUstId: "",
+          invoiceNumber: "ATB-14",
+          documentDate: "2025-06-20",
+          dueDate: null,
+          category: "einfuhrumsatzsteuer",
+          payment: "bank",
+          note: "",
+          reverseCharge: null,
+          amounts: [{ taxRate: 0, net: 3_800, tax: 0 }],
+        } as never),
+      );
       await documents.bookDocument(actor, zollId);
 
-      const ust = await annual.ustYear(2025);
+      const ust = await ustErklaerung.ustYear(2025);
       expect(ust.figures).toMatchObject({
         // Bemessungsgrundlage in vollen Euro (10.099 Cent → 100 €), die Steuer bleibt centgenau
         kz46: 10_000,
@@ -316,7 +343,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
       // Steuer 1.919 + 950 + 1.900, Vorsteuer 2.869 + 1.919 + 3.800
       expect(ust.steuer).toBe(1_919 + 950 + 1_900 - (2_869 + 1_919 + 3_800));
       // Keine Sperre mehr: Diese Kennzahlen gehen jetzt in die Erklärung
-      expect(annual.ustIssues(false, ust, 2025).every((i) => i.tone !== "fehler")).toBe(true);
+      expect(ustErklaerung.ustIssues(false, ust, 2025).every((i) => i.tone !== "fehler")).toBe(true);
       // Mein ELSTER bekommt dieselben Feldkennungen wie das E50-XML
       const mein = await import("./mein-elster.ts");
       const werte = await mein.meinElsterWerte("ust", 2025, TODAY);
@@ -349,15 +376,17 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
       kz48Gesperrt: [] as { quelle: string; text: string; betrag: number; grund: "nummer" | "hilfsumsatz" }[],
       missingMonths: [] as number[],
       lastFilingPeriod: null,
+      berichtigung15a: null as Awaited<ReturnType<typeof ustErklaerung.ustYear>>["berichtigung15a"],
+      kz64Voranmeldungen: 0,
     };
     expect(
-      annual
+      ustErklaerung
         .ustIssues(false, { ...basis, figures: { ...basis.figures, kz47: 1_900, kz67: 1_900 }, missingMonths: [1, 2] }, 2025)
         .every((i) => i.tone !== "fehler"),
     ).toBe(true);
     // Die Zeilen 46 und 47 gehen in die Erklärung, ohne gesperrte Anteile gibt es keine Sperre
     expect(
-      annual
+      ustErklaerung
         .ustIssues(false, { ...basis, figures: { ...basis.figures, kz48Zeile46: 50_000, kz48Zeile47: 30_000, kz48Zeile47Nummern: "21" } }, 2025)
         .every((i) => i.tone !== "fehler"),
     ).toBe(true);
@@ -365,13 +394,13 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     // Mit Vermerk liegt das Vorauszahlungssoll aus dem Protokoll vor; der Hinweis auf fehlende Voranmeldungen
     // würde dem erklärten Soll widersprechen (#1077)
     const hinweis = (vermerkt: boolean) =>
-      annual
+      ustErklaerung
         .ustIssues(false, { ...basis, missingMonths: [1, 2] }, 2025, { vermerkt })
         .map((i) => i.text)
         .join(" | ");
-    expect(hinweis(false)).toContain("fehlt eine in Haben gesendete Voranmeldung");
-    expect(hinweis(true)).not.toContain("fehlt eine in Haben gesendete Voranmeldung");
-    const gesperrt = annual.ustIssues(
+    expect(hinweis(false)).toContain("Im Vorauszahlungssoll fehl");
+    expect(hinweis(true)).not.toContain("Im Vorauszahlungssoll fehl");
+    const gesperrt = ustErklaerung.ustIssues(
       false,
       {
         ...basis,
@@ -386,10 +415,34 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     expect(gesperrt.some((i) => i.tone === "fehler" && /Nr\. 21 UStG/.test(i.text) && /Kasse/.test(i.text))).toBe(true);
     expect(gesperrt.some((i) => i.tone === "fehler" && /Hilfsumsatz/.test(i.text))).toBe(true);
     // Ein Jahr nur mit ergänzenden Angaben gilt nicht als Nullerklärung
-    expect(annual.ustIssues(false, { ...basis, figures: { ...basis.figures, kz45: 5_000 } }, 2025).some((i) => /Nullerklärung/.test(i.text))).toBe(false);
-    expect(annual.ustIssues(false, basis, 2025).some((i) => /Nullerklärung/.test(i.text))).toBe(true);
+    expect(ustErklaerung.ustIssues(false, { ...basis, figures: { ...basis.figures, kz45: 5_000 } }, 2025).some((i) => /Nullerklärung/.test(i.text))).toBe(
+      false,
+    );
+    expect(ustErklaerung.ustIssues(false, basis, 2025).some((i) => /Nullerklärung/.test(i.text))).toBe(true);
     // Der Vermerk „außerhalb abgegeben“ unterdrückt die Nullerklärungs-Meldung auch mit unserer Prüfung
-    expect(annual.ustIssues(false, basis, 2025, { vermerkt: true }).some((i) => /Nullerklärung/.test(i.text))).toBe(false);
+    expect(ustErklaerung.ustIssues(false, basis, 2025, { vermerkt: true }).some((i) => /Nullerklärung/.test(i.text))).toBe(false);
+
+    // In die Erklärung gehören alle Berichtigungen nach § 15a des Jahres, auch die aus den Voranmeldungen (§ 18 Abs. 3 UStG, #3144)
+    const hinweis15a = (data: Partial<typeof basis>, vermerkt = false) =>
+      ustErklaerung.ustIssues(false, { ...basis, ...data }, 2025, { vermerkt }).find((i) => /§ 15a/.test(i.text));
+    expect(hinweis15a({ kz64Voranmeldungen: -22_250_00 })?.tone).toBe("hinweis");
+    // In Worten statt mit Vorzeichen: Die Erklärung kennt kein Minus für zurückzuzahlende Vorsteuer (design-pruefen)
+    expect(hinweis15a({ kz64Voranmeldungen: -22_250_00 })?.text.replace(/\s/g, " ")).toContain("zusammen 22.250,00 € zurückzuzahlen");
+    expect(hinweis15a({})).toBeUndefined();
+    expect(hinweis15a({ kz64Voranmeldungen: -22_250_00 }, true)).toBeUndefined();
+    const eingetragen = {
+      grundstueckeAbziehbar: 0,
+      grundstueckeZurueck: 22_250_00,
+      andereAbziehbar: 0,
+      andereZurueck: 0,
+      einmaligAbziehbar: 0,
+      einmaligZurueck: 0,
+      gruende: ["vermietung" as const],
+      begruendung: null,
+      notiz: "Berechnung der Steuerberatung",
+      geaendertAm: new Date(),
+    };
+    expect(hinweis15a({ kz64Voranmeldungen: -22_250_00, berichtigung15a: eingetragen })).toBeUndefined();
   });
 
   it.each([
@@ -444,7 +497,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
         "2025-12-31",
       );
 
-      const ust = await annual.ustYear(2025);
+      const ust = await ustErklaerung.ustYear(2025);
       expect(ust.figures.kz48Zeile46).toBe(50_000);
       expect(ust.figures.kz48Zeile47).toBe(50_000);
       expect(ust.figures.kz48Zeile47Nummern).toBe("14, 21");
@@ -453,7 +506,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
         { quelle: "Kasse", text: "Basar", betrag: 8_000, grund: "nummer" },
         { quelle: hilfsumsatz.number, text: "Steuerfrei nach § 4 Nr. 8 a UStG", betrag: 10_000, grund: "hilfsumsatz" },
       ]);
-      const texte = annual
+      const texte = ustErklaerung
         .ustIssues(false, ust, 2025)
         .map((i) => i.text)
         .join(" ");
@@ -467,22 +520,23 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
   );
 
   it("Link zu fehlenden Voranmeldungen nennt den letzten Zeitraum des betroffenen Jahres (#869)", async () => {
-    const hinweis = (data: Awaited<ReturnType<typeof annual.ustYear>>) => annual.ustIssues(false, data, 2025).find((i) => i.link === "/umsatzsteuer");
+    const hinweis = (data: Awaited<ReturnType<typeof ustErklaerung.ustYear>>) =>
+      ustErklaerung.ustIssues(false, data, 2025).find((i) => i.link === "/umsatzsteuer");
 
     // Vierteljährlich: das vierte Quartal des Jahres, nicht der laufende Zeitraum
     await sql`insert into vat_frequencies (year, from_month, frequency) values (2025, 1, 'vierteljaehrlich')`;
-    const quartal = await annual.ustYear(2025);
+    const quartal = await ustErklaerung.ustYear(2025);
     expect(hinweis(quartal)).toMatchObject({ zeitraum: "2025-Q4" });
 
     // Monatlich: der Dezember
     await sql`update vat_frequencies set frequency = 'monatlich' where year = 2025`;
-    expect(hinweis(await annual.ustYear(2025))).toMatchObject({ zeitraum: "2025-12" });
+    expect(hinweis(await ustErklaerung.ustYear(2025))).toMatchObject({ zeitraum: "2025-12" });
 
     // Der letzte Zeitraum nach der Einstellung: ein Jahr ohne eigene Einstellung übernimmt die des Vorjahres, ein
     // Wechsel zum 1. Oktober macht den Dezember zum letzten Zeitraum
-    expect(annual.lastFilingPeriodKey([{ year: 2025, fromMonth: 1, frequency: "vierteljaehrlich" }], 2026)).toBe("2026-Q4");
+    expect(ustErklaerung.lastFilingPeriodKey([{ year: 2025, fromMonth: 1, frequency: "vierteljaehrlich" }], 2026)).toBe("2026-Q4");
     expect(
-      annual.lastFilingPeriodKey(
+      ustErklaerung.lastFilingPeriodKey(
         [
           { year: 2025, fromMonth: 1, frequency: "vierteljaehrlich" },
           { year: 2025, fromMonth: 10, frequency: "monatlich" },
@@ -491,7 +545,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
       ),
     ).toBe("2025-12");
     // Ohne Voranmeldung gibt es keinen Zeitraum für den Link
-    expect(annual.lastFilingPeriodKey([{ year: 2025, fromMonth: 1, frequency: "keine" }], 2025)).toBeNull();
+    expect(ustErklaerung.lastFilingPeriodKey([{ year: 2025, fromMonth: 1, frequency: "keine" }], 2025)).toBeNull();
   });
 
   it("Firmendaten: ein Hinweis mit Link für alle leeren Felder statt einer Zeile je Feld", async () => {
@@ -515,16 +569,16 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     // Eine Steuernummer, die nicht passt, ist kein leeres Feld: ein eigener Satz mit dem Grund
     const company = { ...(await loadCompany()), name: "Muster", strasse: "Weg 1", plz: "20095", ort: "Hamburg", bundesland: "HH" as const, steuernummer: "1" };
     // Der Link springt ins erste leere Feld, bei der Steuernummer, die nicht passt, in sie
-    expect(annual.companyDataIssues(company, ["einkunftsart"]).map(({ text, feld }) => ({ text, feld }))).toEqual([
+    expect(erklaerungHinweise.companyDataIssues(company, ["einkunftsart"]).map(({ text, feld }) => ({ text, feld }))).toEqual([
       { text: "In den Firmendaten fehlt Einkunftsart.", feld: "einkunftsart" },
       { text: expect.stringMatching(/^Steuernummer in den Firmendaten: /), feld: "steuernummer" },
     ]);
   });
 
   it("Meldungen zu Habens leerem Jahr treten hinter dem Vermerk zurück (#869)", async () => {
-    const ust = await annual.ustYear(2025);
+    const ust = await ustErklaerung.ustYear(2025);
     const euer = await annual.euerYear(2025);
-    const ohneVermerk = [...annual.ustIssues(false, ust, 2025), ...annual.euerIssues(euer)].map((i) => i.text);
+    const ohneVermerk = [...ustErklaerung.ustIssues(false, ust, 2025), ...euerHinweise.euerIssues(euer)].map((i) => i.text);
     expect(ohneVermerk).toContain("Keine Umsätze und keine Vorsteuer: eine Nullerklärung geht über das ELSTER-Portal.");
     expect(ohneVermerk).toContain("Keine Betriebseinnahmen und -ausgaben im Jahr.");
 
@@ -544,11 +598,16 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     const { car } = await year2025();
     let euer = await annual.euerYear(2025);
     expect(euer.pendingAssets).toBe(1);
-    expect((await annual.annualOverview(2025, TODAY)).euer.issues.some((i) => i.link === "/anlagen")).toBe(true);
+    const offen = await annual.annualOverview(2025, TODAY);
+    expect(offen.euer.issues.some((i) => i.link === "/anlagen")).toBe(true);
+    // Der Fehler trägt den Knopf „AfA 2025 buchen“ mit dem Stand für die Rückfrage (#2884)
+    expect(offen.euer.issues.find((i) => i.link === "/anlagen")?.aktion).toBe("afa-buchen");
+    expect(offen.euer.afaBuchen).toMatchObject({ jahr: 2025, anlagen: 1, buchbar: true });
 
     await assets.bookDepreciation(actor, 2025, TODAY);
     euer = await annual.euerYear(2025);
     expect(euer.pendingAssets).toBe(0);
+    expect((await annual.annualOverview(2025, TODAY)).euer.afaBuchen).toBeNull();
     const report = await reports.euerForYear(2025);
     expect(euer.einnahmen).toBe(report.totalEinnahmen);
     expect(euer.ausgaben).toBe(report.totalAusgaben);
@@ -556,7 +615,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     expect(euer.figures).toMatchObject({
       steuerpflichtig: 400_000,
       vereinnahmteUst: 76_000 + 12 * 8_953,
-      privateKfz: 12 * 14_725,
+      privateKfz: 12 * 14_700,
       telekommunikation: 3857,
       arbeitsmittel: 1000,
       uebrige: 990,
@@ -564,7 +623,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
       vorsteuer: 923,
       gezahlteUst: 50_000,
       // Privatüberweisung, Privatnutzung mit Umsatzsteuer; Einlage: privat bezahlter Beleg
-      entnahmen: 300_000 + 12 * (14_725 + 8_953),
+      entnahmen: 300_000 + 12 * (14_700 + 8_953),
       einlagen: 1_190,
     });
     expect(euer.anlagen).toEqual([
@@ -585,7 +644,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
 
     // Wechsel auf SKR04 zum neuen Jahr: Entnahmen und Einlagen des Vorjahres zählen in dessen Kontenrahmen weiter
     await sql`update company set kontenrahmen = 'SKR04'`;
-    expect((await annual.euerYear(2025)).figures).toMatchObject({ entnahmen: 300_000 + 12 * (14_725 + 8_953), einlagen: 1_190 });
+    expect((await annual.euerYear(2025)).figures).toMatchObject({ entnahmen: 300_000 + 12 * (14_700 + 8_953), einlagen: 1_190 });
     await sql`update company set kontenrahmen = 'SKR03'`;
 
     await sql`update company set einkunftsart = null`;
@@ -597,14 +656,14 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     await year2025();
     const euer = await annual.euerYear(2025);
     const texte = (data: typeof euer) =>
-      annual
+      euerHinweise
         .euerIssues(data)
         .map((i) => i.text)
         .join(" ");
     // Der Grund muss tone fehler tragen: checkAnnual bricht nur darauf ab und würde sonst weiter senden.
     // euerIssues meldet auch anderes (Anlagen, Kontenrahmen), deshalb grenzt der Filter auf Zeile 18 und 58 ein.
-    const fehler = (data: typeof euer) => annual.euerIssues(data).filter((i) => i.tone === "fehler" && /Zeile (58|18) \(Kz/.test(i.text));
-    const hinweis = (data: typeof euer) => annual.euerIssues(data).filter((i) => i.tone === "hinweis" && /Zeile (58|18) \(Kz/.test(i.text));
+    const fehler = (data: typeof euer) => euerHinweise.euerIssues(data).filter((i) => i.tone === "fehler" && /Zeile (58|18) \(Kz/.test(i.text));
+    const hinweis = (data: typeof euer) => euerHinweise.euerIssues(data).filter((i) => i.tone === "hinweis" && /Zeile (58|18) \(Kz/.test(i.text));
     // Ein negativer Saldo wird umgegliedert statt mit Vorzeichen gesendet: Hinweis, kein Fehler (#933)
     const umgliederung = [
       "In Zeile 58 (Kz E6005101, „An das Finanzamt gezahlte und ggf. verrechnete Umsatzsteuer“) standen 190,00: im Jahr wurde mehr Umsatzsteuer erstattet als gezahlt. Der Gewinn bleibt gleich, gebuchte Daten ändern sich nicht.",
@@ -620,95 +679,38 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     expect(fehler(euer)).toHaveLength(0);
   });
 
-  // § 4 Abs. 5 Satz 1 Nr. 6c Satz 3 EStG: Beide Beträge dürfen gebucht sein, abgezogen wird nur einer. Ohne den
-  // Satz wundert man sich über die Differenz zwischen gebuchter Tagespauschale und Summe (#2391).
-  it("Anlage EÜR: Arbeitszimmer neben der Tagespauschale wird als Hinweis erklärt (#2391)", async () => {
-    await year2025();
-    const euer = await annual.euerYear(2025);
-    const hinweise = (data: typeof euer) => annual.euerIssues(data).filter((i) => i.tone === "hinweis" && /Tagespauschale/.test(i.text));
-    expect(hinweise(euer)).toHaveLength(0);
-    // Der Betrag auf dem Arbeitszimmer kommt hier aus Belegen: keine Pauschale gebucht, also kein Monatsvergleich
-    const [belege] = hinweise({ ...euer, figures: { ...euer.figures, arbeitszimmer: 60_000, tagespauschale: 126_000 } });
-    expect(belege?.text).toContain("600,00");
-    expect(belege?.text).toContain("1.260,00");
-    expect(belege?.text).toContain("Nr. 6c Satz 3");
-    expect(belege?.text).toContain("aus Belegen");
-    expect(belege?.text).toContain("lässt sich aus ihnen nicht ablesen");
-    expect(belege?.link).toBe("/pauschalen");
-    // Mit gebuchter Jahrespauschale und ohne Überschneidung steht jede Pauschale für sich
-    const [pauschale] = hinweise({
-      ...euer,
-      jahrespauschale: 126_000,
-      tagespauschaleAusschluss: { betrag: 0, monate: [] },
-      figures: { ...euer.figures, arbeitszimmer: 126_000, tagespauschale: 72_000 },
-    });
-    expect(pauschale?.text).toContain("in verschiedenen Monaten");
-    expect(pauschale?.text).toContain("jede der beiden Pauschalen");
-    // Mit Überschneidung nennt er die Monate und den Betrag
-    const [treffer] = hinweise({
-      ...euer,
-      jahrespauschale: 126_000,
-      tagespauschaleAusschluss: { betrag: 7_200, monate: [9] },
-      figures: { ...euer.figures, arbeitszimmer: 126_000, tagespauschale: 72_000 },
-    });
-    expect(treffer?.text).toContain("Betroffen sind September");
-    expect(treffer?.text).toContain("72,00");
-    // Einzeln gebucht gibt es nichts zu erklären
-    expect(hinweise({ ...euer, figures: { ...euer.figures, arbeitszimmer: 60_000 } })).toHaveLength(0);
-    expect(hinweise({ ...euer, figures: { ...euer.figures, tagespauschale: 126_000 } })).toHaveLength(0);
-  });
-
-  // Nr. 6b Satz 3: Die Jahrespauschale tritt „anstelle der Aufwendungen“. Die Anleitung zur Anlage EÜR 2025, Zeile 65,
-  // verlangt die tatsächlichen Aufwendungen dann als nicht abziehbar; Haben übermittelt sie als abziehbar und sperrt
-  // deshalb, bis eine der beiden Buchungen aufgehoben ist (#2391).
-  it("Anlage EÜR: Belege auf dem Arbeitszimmer neben der Jahrespauschale sperren die Übermittlung (#2391)", async () => {
-    await year2025();
-    const euer = await annual.euerYear(2025);
-    const doppelt = (data: typeof euer) => annual.euerIssues(data).filter((i) => /anstelle der tatsächlichen Aufwendungen/.test(i.text));
-    const [fehler] = doppelt({ ...euer, jahrespauschale: 126_000, figures: { ...euer.figures, arbeitszimmer: 186_000 } });
-    expect(fehler?.tone).toBe("fehler");
-    expect(fehler?.text).toContain("600,00");
-    expect(fehler?.text).toContain("1.260,00");
-    expect(fehler?.text).toContain("Anlage EÜR 2025 (Zeile 65)");
-    // 2023 stand E6003101 in Zeile 63; Zeile 65 war dort der Leasing-Anteil. Die Meldung nennt deshalb das Jahr.
-    const [alt] = doppelt({ ...euer, year: 2023, jahrespauschale: 126_000, figures: { ...euer.figures, arbeitszimmer: 186_000 } });
-    expect(alt?.text).toContain("Anlage EÜR 2023 (Zeile 63)");
-    expect(fehler?.text).toContain("Hebe eine der beiden Buchungen auf");
-    // Nur die Pauschale oder nur Belege: nichts zu sperren
-    expect(doppelt({ ...euer, jahrespauschale: 126_000, figures: { ...euer.figures, arbeitszimmer: 126_000 } })).toHaveLength(0);
-    expect(doppelt({ ...euer, jahrespauschale: 0, figures: { ...euer.figures, arbeitszimmer: 60_000 } })).toHaveLength(0);
-  });
-
-  // Entscheidung des Maintainers zu #2391: Belege auf dem Arbeitszimmer und die Jahrespauschale im selben Jahr sperren die
-  // Übermittlung. Auch eine Erstattung (Gutschrift über Nebenkosten) ist ein Beleg auf dem Arbeitszimmer: Neben der
-  // Pauschale ist sie so wenig abziehbar wie eine Rechnung (Nr. 6b Satz 3 „anstelle der Aufwendungen“), sonst minderte sie
-  // still die Pauschale in E6003101. Gerechnet: 1.260,00 € Pauschale − 150,00 € Erstattung = 1.110,00 € in E6003101.
+  // Nr. 6b Satz 3 EStG gibt die Pauschale nur „anstelle der Aufwendungen“. Die Anleitung zur Anlage EÜR 2025, Zeile 65, will die
+  // tatsächlichen Aufwendungen dann in der Spalte „nicht abziehbar“: E6005102 statt E6003101 und nicht in der Summe. Eine
+  // Erstattung (Gutschrift über Nebenkosten) mindert dort, nicht die Pauschale. Von Hand: E6003101 trägt immer 1.260,00 €.
   it.each([
-    ["SKR03", "ist"],
-    ["SKR04", "soll"],
-  ] as const)("%s, %s: eine Erstattung auf dem Arbeitszimmer neben der Jahrespauschale sperrt ebenso (#2391)", async (kontenrahmen, versteuerung) => {
-    await sql`update company set kontenrahmen = ${kontenrahmen}, versteuerung = ${versteuerung}`;
-    await year2025();
-    const pauschalen = await import("../buchhaltung/pauschalen.ts");
-    await pauschalen.createPauschale(actor, { art: "arbeitszimmer", jahr: 2025, monate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }, TODAY);
-    await bookedDocument(41, {
-      supplierName: "Stadtwerke",
-      documentDate: "2025-06-10",
-      category: "arbeitszimmer",
-      payment: "privat",
-      net: -12_605,
-      tax: -2_395,
-    });
-    const euer = await annual.euerYear(2025);
-    expect(euer.jahrespauschale).toBe(126_000);
-    expect(euer.figures.arbeitszimmer).toBe(126_000 - 12_605);
-    const fehler = annual.euerIssues(euer).filter((i) => i.tone === "fehler" && /Jahrespauschale/.test(i.text));
-    expect(fehler).toHaveLength(1);
-    // Die Meldung nennt die Erstattung als solche, nicht als negativen Betrag „aus Belegen“
-    expect(fehler[0]?.text).toMatch(
-      /^Auf dem Arbeitszimmer liegt eine Erstattung von 126,05\u00a0€ aus Belegen und zusätzlich die Jahrespauschale von 1.260,00\u00a0€\./,
-    );
-  });
+    ["SKR03", "ist", 30_000, 5_700, "300,00"],
+    ["SKR04", "soll", 30_000, 5_700, "300,00"],
+    ["SKR03", "soll", -12_605, -2_395, "-126,05"],
+  ] as const)(
+    "%s, %s: Belege von %i Cent neben der Jahrespauschale stehen als nicht abziehbar und sperren nicht (#2944)",
+    async (kontenrahmen, versteuerung, net, tax, imXml) => {
+      await sql`update company set kontenrahmen = ${kontenrahmen}, versteuerung = ${versteuerung}`;
+      await year2025();
+      const pauschalen = await import("../buchhaltung/pauschalen.ts");
+      const { loadCompany } = await import("../stammdaten/index.ts");
+      await pauschalen.createPauschale(actor, { art: "arbeitszimmer", jahr: 2025, monate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }, TODAY);
+      const nurPauschale = await annual.euerYear(2025);
+      await bookedDocument(41, { supplierName: "Stadtwerke", documentDate: "2025-06-10", category: "arbeitszimmer", payment: "privat", net, tax });
+      const euer = await annual.euerYear(2025);
+      expect(euer.jahrespauschale).toBe(126_000);
+      expect(euer.figures).toMatchObject({ arbeitszimmer: 126_000, arbeitszimmerNichtAbziehbar: net });
+      // Der Beleg ändert den Gewinn nur um seine Vorsteuer (§ 15 Abs. 1a UStG nimmt Nr. 6b nicht aus)
+      expect(euer.gewinn).toBe(nurPauschale.gewinn - tax);
+      const hinweise = euerHinweise.euerIssues(euer).filter((i) => /Jahrespauschale/.test(i.text));
+      expect(hinweise.map((i) => i.tone)).toEqual(["hinweis"]);
+      const { xml } = await erklaerungXml.annualXml("euer", 2025, { company: await loadCompany(), data: euer }, true, "00000");
+      expect(xml).toMatch(/<E6003101>1260,00<\/E6003101>/);
+      expect(xml).toContain(`<E6005102>${imXml}</E6005102>`);
+      const summe = /<E6005301>([^<]*)</.exec(xml)?.[1];
+      expect(summe).toBe(elster.elsterDecimal(euer.ausgaben));
+    },
+    30_000,
+  );
 
   // Der Hinweis allein reicht nicht: Der Ausschluss muss auch in die Summe und in die Übermittlung gehen.
   // Ohne diesen Test bliebe `euerTotals(figures, ausschluss.betrag)` in annual.ts und der durchgereichte Betrag
@@ -727,9 +729,8 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     expect(euer.tagespauschaleAusschluss).toMatchObject({ betrag: 7_200, monate: [9] });
     expect(euer.figures.tagespauschale).toBe(13_200);
     expect(euer.figures.arbeitszimmer).toBe(63_000);
-    // jahrespauschaleBetrag() liest die gebuchten Zeilen und rechnet das Storno heraus. Ohne diesen Wert bliebe die
-    // Sperre in euerIssues (data.jahrespauschale > 0 und ein Beleganteil > 0) ungetestet: Die Fälle dort setzen ihn
-    // als Literal, und keine Zusicherung las bisher, was die Datenbank liefert.
+    // jahrespauschaleBetrag() liest die gebuchten Zeilen und rechnet das Storno heraus. Die Fälle in
+    // arbeitszimmer-hinweise.test.ts setzen den Wert als Literal; hier steht, was die Datenbank liefert.
     expect(euer.jahrespauschale).toBe(63_000);
     // Ein Jahr ohne gebuchte Jahrespauschale trägt 0, nicht den Betrag des Nachbarjahres
     expect((await annual.euerYear(2024)).jahrespauschale).toBe(0);
@@ -738,7 +739,7 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     expect(euer.ausgaben).not.toBe(elster.euerTotals(euer.figures).ausgaben);
 
     // Und die Übermittlung trägt den verbliebenen März, nicht die gebuchten 132 € und nicht 0
-    const { xml } = await annual.annualXml("euer", 2025, { company: await loadCompany(), data: euer }, true, "00000");
+    const { xml } = await erklaerungXml.annualXml("euer", 2025, { company: await loadCompany(), data: euer }, true, "00000");
     expect(xml).toMatch(/<Tagespauschale_1>\s*<E6006405>60,00<\/E6006405>/);
     expect(xml).toMatch(/<Arbeitszimmer>\s*<Sum>\s*<E6003101>630,00<\/E6003101>/);
   });
@@ -773,11 +774,11 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
       expect(euer.jahrespauschale).toBe(0);
       expect(euer.tagespauschaleAusschluss).toEqual({ betrag: 0, monate: [] });
       const company = await loadCompany();
-      const issues = annual.euerIssues(euer).filter((i) => /Arbeitszimmer|Tagespauschale/.test(i.text));
+      const issues = euerHinweise.euerIssues(euer).filter((i) => /Arbeitszimmer|Tagespauschale/.test(i.text));
       expect(issues.map((i) => i.tone)).toEqual(["hinweis"]);
       expect(issues[0]?.text).toContain("Prüfe, ob sich die Zeiträume decken");
 
-      const { xml } = await annual.annualXml("euer", 2025, { company, data: euer }, true, "00000");
+      const { xml } = await erklaerungXml.annualXml("euer", 2025, { company, data: euer }, true, "00000");
       expect(xml).toMatch(/<Arbeitszimmer>\s*<Sum>\s*<E6003101>300,00<\/E6003101>/);
       expect(xml).toMatch(/<Tagespauschale_1>\s*<E6006405>60,00<\/E6006405>/);
     },
@@ -878,6 +879,29 @@ describe.skipIf(!testDatabaseUrl)("Jahreserklärungen (Postgres)", () => {
     );
     await expect(sql`update annual_submissions set ok = false`).rejects.toThrow();
   });
+
+  it("eine geklärte Übermittlung hält die gesendeten Werte fest und sperrt eine zweite Abgabe (#2941)", async () => {
+    await year2025();
+    await assets.bookDepreciation(actor, 2025, TODAY);
+    await sql`insert into elster_certificates (filename, ciphertext) values ('test.pfx', ${crypto.encrypt(new Uint8Array([1, 2, 3]))})`;
+    const options = { kind: "send" as const, pin: "1", herstellerId: "12345", today: TODAY };
+    const { figures } = await annual.euerYear(2025);
+    const { id, xml } = await beimSendenBeendet(sql, (c) => annual.submitAnnual(actor, "euer", 2025, c, options));
+    const fake = new EricGeprueftClient();
+    const client = { validate: fake.validate.bind(fake), send: fake.send.bind(fake), fetchPostfach: fake.fetchPostfach.bind(fake) };
+    await expect(annual.submitAnnual(actor, "euer", 2025, client, options)).rejects.toThrow(/\(Anlage EÜR 2025\) angekommen ist, ist unklar/);
+    // Die Umsatzsteuererklärung desselben Jahres ist davon unabhängig
+    expect((await annual.submitAnnual(actor, "ust", 2025, client, options)).ok).toBe(true);
+    const gesendetAm = new Date("2026-05-29T10:15:00Z");
+    await sql`update elster_jobs set handed_over_at = ${gesendetAm.toISOString()} where id = ${id}`;
+    await klaeren(id, "angekommen");
+    // „Abgegeben am“ ist der Tag des Sendens, nicht der Klärung
+    expect((await annual.annualOverview(2025, TODAY)).euer.sent?.createdAt).toEqual(gesendetAm);
+    const [abgabe] = await sql`select figures, request_xml from annual_submissions where form = 'euer' and kind = 'send'`;
+    expect(abgabe!.request_xml).toBe(xml);
+    expect(abgabe!.figures).toMatchObject(JSON.parse(JSON.stringify(figures)));
+    await expect(annual.submitAnnual(actor, "euer", 2025, client, options)).rejects.toThrow("schon übermittelt");
+  }, 30_000);
 
   it("prüft eine IAB-Berichtigung erst nach einer erfolgreichen EÜR-Abgabe", async () => {
     await year2025();

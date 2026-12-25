@@ -2,10 +2,25 @@ import { isEinzelunternehmen } from "./rechtsform.ts";
 import type { Cents } from "./money.ts";
 import { LOHN_KONTEN } from "./lohn-buchung.ts";
 import { isKapitalgesellschaft, ownerLabels, type Rechtsform } from "./rechtsform.ts";
-import { ACCOUNTS, ownerAccount, type Kontenrahmen } from "./kontenplan.ts";
+import { ownerAccount } from "./inhaberkonto.ts";
+import { ACCOUNTS, type Kontenrahmen } from "./kontenplan.ts";
 import { side, type PostingLine } from "./posting.ts";
 
 /* Buchungen ohne Rechnung oder Beleg: Bankumsätze, Zahlungen über ein privates Konto, Kassenbuchungen. Teil von posting.ts. */
+
+/** Höchstlänge der Notiz zu einer Direktbuchung (#2438), wie der Check an `allocation_notes` */
+export const NOTIZ_MAX_ZEICHEN = 200;
+
+/** Eine Notiz (#2438) gibt es nur an Zuordnungen ohne Rechnung, Beleg und Voranmeldung, nicht an Kursdifferenz und Gegenzeile */
+export function istDirektbuchung(a: {
+  kind: string;
+  invoiceId?: string | null;
+  documentId?: string | null;
+  vatReturnId?: string | null;
+  reversesId?: string | null;
+}): boolean {
+  return !a.invoiceId && !a.documentId && !a.vatReturnId && !a.reversesId && a.kind !== "kursdifferenz";
+}
 
 /** Bankumsätze ohne Rechnung oder Beleg */
 export const DIRECT_BOOKINGS = {
@@ -13,8 +28,8 @@ export const DIRECT_BOOKINGS = {
   // Entnahme auf ein eigenes Privatkonto, damit die Summe für die Sonderausgaben (§ 10b EStG) im Journal steht
   spende: "Spende (privat, Sonderausgabe)",
   geldtransit: "Geldtransit (eigenes Konto)",
-  ustVorauszahlung: "Umsatzsteuer an das Finanzamt",
-  sondervorauszahlung: "Sondervorauszahlung (Dauerfristverlängerung)",
+  ustVorauszahlung: "Umsatzsteuer-Voranmeldung (Zahlung oder Erstattung)",
+  sondervorauszahlung: "Sondervorauszahlung bei Dauerfristverlängerung (Zahlung oder Erstattung)",
   gebuehren: "Kontoführung und Bankgebühren",
   mahnerloes: "Mahngebühren und Verzugszinsen (vom Kunden)",
   // Gezahlt an einen Lieferanten: Aufwand ohne Vorsteuer, getrennt von den Erlösen „vom Kunden“; die Zinsen eigens, weil sie
@@ -26,7 +41,7 @@ export const DIRECT_BOOKINGS = {
   kapest: "Kapitalertragsteuer an das Finanzamt (Ausschüttung)",
   // Zahlungen aus der Lohnabrechnung, gegen die Verbindlichkeiten ihrer Buchung (lohn-buchung.ts)
   lohn: "Lohn/Gehalt an Mitarbeiter",
-  lohnsteuer: "Lohnsteuer an das Finanzamt",
+  lohnsteuer: "Lohnsteuer-Anmeldung (Zahlung oder Erstattung)",
   sozialversicherung: "SV-Beiträge an Krankenkasse oder Minijob-Zentrale",
 } as const;
 
@@ -44,6 +59,11 @@ export function lohnZahlungKonto(kind: LohnZahlung, kontenrahmen: Kontenrahmen):
 }
 
 export type DirectBooking = keyof typeof DIRECT_BOOKINGS;
+
+/** Direktbuchungen mit einem Aufwands- oder Ertragskonto im Bankabgleich. */
+export function direktMitKostenstelle(kind: string): boolean {
+  return ["kategorie", "gebuehren", "mahnerloes", "mahngebuehrGezahlt", "verzugszinsGezahlt", "zinsertrag"].includes(kind);
+}
 
 /** Bezeichnung einer Buchung ohne Beleg; „privat“ heißt in GmbH und UG Gesellschafter-Verrechnungskonto */
 export function directBookingLabel(kind: DirectBooking, rechtsform: Rechtsform): string {

@@ -21,6 +21,8 @@ export interface Beleg13b {
   bis?: string | null;
   netto?: number;
   payment?: "bank" | "kasse" | "privat";
+  /** „Bezahlt am“ bei privat bezahlt (#3625) */
+  paidAt?: string;
   privatanteil?: number;
   vorsteuerAnteil?: number | null;
   /** Fremdwährung: Netto in der Währung des Belegs, umgerechnet mit dem Kurs */
@@ -31,6 +33,13 @@ export interface Beleg13b {
   aufteilung?: { category: "software" | "edv" | "werbung"; net: number }[];
   /** Nur speichern, nicht buchen */
   entwurf?: boolean;
+}
+
+/** Software zu 19 %; ein Privatanteil ist eine Entnahme mit dem privaten Teil des Nettos (die Steuer rechnet Haben selbst) */
+function softwareMitPrivatanteil(netto: number, prozent: number) {
+  const privat = Math.round((netto * prozent) / 100);
+  const software = { category: "software" as const, taxRate: 1900 as const, net: netto - privat };
+  return privat === 0 ? [software] : [software, { category: "privatentnahme" as const, taxRate: 1900 as const, net: privat, parentId: 1 }];
 }
 
 export function faelle13b(sql: postgres.Sql, actor: string) {
@@ -62,11 +71,10 @@ export function faelle13b(sql: postgres.Sql, actor: string) {
       dueDate: null,
       serviceFrom: input.von === undefined ? "2026-12-01" : input.von,
       serviceTo: input.bis === undefined ? "2026-12-31" : input.bis,
-      category: input.aufteilung ? null : "software",
-      splits: input.aufteilung?.map((z) => ({ ...z, taxRate: 1900 as const })) ?? [],
+      positions: input.aufteilung?.map((z) => ({ ...z, taxRate: 1900 as const })) ?? softwareMitPrivatanteil(netto, input.privatanteil ?? 0),
       teilleistungen13b: input.teilleistungen ?? false,
-      privateShare: input.privatanteil ?? 0,
       payment: input.payment ?? "bank",
+      paidAt: input.paidAt ?? null,
       note: "",
       reverseCharge: input.rc ?? "eu",
       vorsteuerAnteil: input.vorsteuerAnteil ?? null,

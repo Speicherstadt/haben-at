@@ -5,6 +5,7 @@ import { gleichgestellteKonten, heutigesKonto } from "./kontenaenderungen.ts";
 import { bankSachkonten, istBankSachkonto } from "./bank-sachkonto.ts";
 import { ACCOUNTS, EXPENSE_CATEGORIES, paymentProviderAccount, type Kontenrahmen, type PostingLine } from "./posting.ts";
 import { isKapitalgesellschaft, type Rechtsform } from "./rechtsform.ts";
+import { bilanziert, type Gewinnermittlungsart } from "./gewinnermittlung.ts";
 import { carriesForward } from "./vortrag.ts";
 
 /**
@@ -113,7 +114,7 @@ export function ledgerManagedAccounts(kontenrahmen: Kontenrahmen): Map<string, s
     ].map((account): [string, string] => [account, "Umsatzsteuer"]),
     [a.ustVorauszahlung, "Umsatzsteuer"],
     [a.sondervorauszahlung, "Umsatzsteuer"],
-    ...[...Object.values(a.erloese), ...Object.values(a.erloeseSonder)].map((account): [string, string] => [account, "Rechnungen (Erlöse)"]),
+    ...[...Object.values(a.erloese), a.erloeseNullsatz, ...Object.values(a.erloeseSonder)].map((account): [string, string] => [account, "Rechnungen (Erlöse)"]),
     ...[
       ...Object.values(assets.anlage),
       assets.gwg,
@@ -168,6 +169,7 @@ function openingAccounts(kontenrahmen: Kontenrahmen): Set<string> {
   return new Set([
     ...bankSachkonten(kontenrahmen),
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => paymentProviderAccount(kontenrahmen, i)),
+    a.kreditkartenabrechnung,
     a.saldenvortrag,
     lohn.verbLohn,
     lohn.verbLohnsteuer,
@@ -224,11 +226,15 @@ export function manualPostingFindings(
   kontenrahmen: Kontenrahmen,
   rechtsform: Rechtsform,
   kind: ManualKind = "umbuchung",
+  gewinnermittlung: Gewinnermittlungsart = bilanziert(rechtsform) ? "bilanz" : "euer",
+  /** Ob eine Kreditkarte auf die Kreditkartenabrechnung bucht (#2615): Dann führt „Bank“ das Konto, sonst bleibt es frei */
+  karteAufAbrechnung = false,
 ): ManualFinding[] {
   const findings: ManualFinding[] = [];
   if (lines.length < 2) findings.push({ text: "Mindestens zwei Zeilen, eine im Soll und eine im Haben" });
   if (lines.length > MANUAL_MAX_LINES) findings.push({ text: `Höchstens ${MANUAL_MAX_LINES} Zeilen` });
   const managed = ledgerManagedAccounts(kontenrahmen);
+  if (karteAufAbrechnung) managed.set(ACCOUNTS[kontenrahmen].kreditkartenabrechnung, "Bank (Kreditkarte)");
   const opening = kind === "eroeffnung" ? openingAccounts(kontenrahmen) : new Set<string>();
   for (const [row, line] of lines.entries()) {
     const konto = accountFinding(line, kontenrahmen, rechtsform, kind, managed, opening);
@@ -244,7 +250,7 @@ export function manualPostingFindings(
   if (lines.length >= 2 && accounts.size === 1) findings.push({ text: "Soll und Haben auf demselben Konto ändern nichts", folge: true });
   if (
     // Einzelunternehmen und GbR (#639) ermitteln den Gewinn mit EÜR
-    !isKapitalgesellschaft(rechtsform) &&
+    gewinnermittlung === "euer" &&
     kind === "umbuchung" &&
     lines.some(({ account }) => istBankSachkonto(kontenrahmen, account) || /^900\d$/.test(account))
   ) {
@@ -261,8 +267,10 @@ export function manualPostingIssues(
   kontenrahmen: Kontenrahmen,
   rechtsform: Rechtsform,
   kind: ManualKind = "umbuchung",
+  gewinnermittlung: Gewinnermittlungsart = bilanziert(rechtsform) ? "bilanz" : "euer",
+  karteAufAbrechnung = false,
 ): string[] {
-  return manualFindingTexts(manualPostingFindings(lines, kontenrahmen, rechtsform, kind));
+  return manualFindingTexts(manualPostingFindings(lines, kontenrahmen, rechtsform, kind, gewinnermittlung, karteAufAbrechnung));
 }
 
 /** Buchungszeilen einer geprüften manuellen Buchung ohne Steuerschlüssel; mit Steuerschlüssel siehe freieBuchungPosting */
@@ -273,10 +281,9 @@ export function manualPosting(lines: readonly ManualLine[]): PostingLine[] {
 /** Gegenbuchung: Soll und Haben getauscht, Steuerschlüssel bleibt, die Bemessungsgrundlage dreht ihr Vorzeichen (#542) */
 export function reverseManualPosting(lines: readonly PostingLine[]): PostingLine[] {
   return lines.map((l) => ({
-    account: l.account,
+    ...l,
     debit: l.credit,
     credit: l.debit,
-    taxCode: l.taxCode,
     ...(l.basis != null ? { basis: -l.basis } : {}),
   }));
 }

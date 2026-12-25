@@ -1,0 +1,13 @@
+<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:soapenc="http://www.w3.org/2003/05/soap-encoding" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+   <env:Header/>
+   <env:Body>
+      <env:Fault>
+         <Code xmlns="http://www.w3.org/2003/05/soap-envelope">
+            <Value>env:Receiver</Value>
+         </Code>
+         <Reason xmlns="http://www.w3.org/2003/05/soap-envelope">
+            <env:Text xml:lang="en">Der Suchbereich ist ungültig!</env:Text>
+         </Reason>
+      </env:Fault>
+   </env:Body>
+</env:Envelope>

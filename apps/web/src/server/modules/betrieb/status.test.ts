@@ -35,7 +35,8 @@ describe.skipIf(!testDatabaseUrl)("haben status (Postgres)", () => {
 
   beforeEach(async () => {
     await sql`delete from backup_status`;
-    await leeren(sql)`truncate company_logo, company cascade`;
+    await sql`delete from file_checks`;
+    await leeren(sql)`truncate letterhead_profiles, company cascade`;
   });
 
   async function run(kind: "backup" | "restore_check", ok: boolean, at: string) {
@@ -52,14 +53,25 @@ describe.skipIf(!testDatabaseUrl)("haben status (Postgres)", () => {
     const s = await status.betriebsStatus({ now, ericHome: null, ericFromEnv: false, commit: null, belegeVerzeichnis: belege });
     expect(s).toEqual({
       schema: 1,
+      readonly: false,
       version: VERSION,
       commit: null,
       eric: { source: null, version: null },
       backup: { state: "keins", overdue: false, lastBackup: null, failed: [] },
-      speicher: { datenbankBytes: expect.any(Number), belegeBytes: 0 },
+      speicher: { datenbankBytes: expect.any(Number), belegeBytes: 0, verwaist: null },
       summary: { eric: "fehlt", backup: "keine", speicher: expect.stringMatching(/^Datenbank .+, Belege 0 B$/) },
       zeichen: { farbe: null, logo: null },
     });
+  });
+
+  it("meldet den eingeschalteten Nur-Lese-Modus in JSON und Text (#947)", () => {
+    const env = { ...process.env, HABEN_READONLY: "true" };
+    const json = spawnSync(process.execPath, [CLI, "status", "--json"], { encoding: "utf8", timeout: 20_000, env });
+    expect(json.status, json.stderr).toBe(0);
+    expect(JSON.parse(json.stdout).readonly).toBe(true);
+    const text = spawnSync(process.execPath, [CLI, "status"], { encoding: "utf8", timeout: 20_000, env });
+    expect(text.status, text.stderr).toBe(0);
+    expect(text.stdout).toMatch(/Zugriff: +nur lesbar/);
   });
 
   it("nennt den Speicher der Datenbank wie pg_database_size", async () => {
@@ -114,6 +126,29 @@ describe.skipIf(!testDatabaseUrl)("haben status (Postgres)", () => {
   it("zeigt den Speicher im Text in einer Zeile", async () => {
     const s = await status.betriebsStatus({ now, ericHome: null, ericFromEnv: false, belegeVerzeichnis: belege });
     expect(status.statusAlsText(s)).toMatch(/\nSpeicher: {9}Datenbank \d+(,\d)? (KB|MB|GB), Belege 0 B$/);
+  });
+
+  it("nennt Anzahl, Größe und Stand der verwaisten Dateien aus der letzten Vollprüfung (#2834)", async () => {
+    await sql`insert into file_checks (at, files, problem_count, problems, orphan_count, orphan_bytes) values
+      ('2026-10-19T01:15Z', 5, 0, '[]', 1, 200),
+      ('2026-10-20T01:15Z', 5, 0, '[]', 2, 1536),
+      ('2099-01-01T01:15Z', 0, 0, '[]', 0, 0)`;
+    const s = await status.betriebsStatus({ now, ericHome: null, ericFromEnv: false, belegeVerzeichnis: belege });
+    expect(s.speicher.verwaist).toEqual({ dateien: 2, bytes: 1536, stand: "2026-10-20T01:15:00.000Z" });
+    expect(status.statusAlsText(s)).toContain("2 verwaiste Dateien (2 KB, Stand 2026-10-20 03:15)");
+  });
+
+  it("unterscheidet eine ältere Prüfung ohne Zählung von null verwaisten Dateien", async () => {
+    const options = { now, ericHome: null, ericFromEnv: false, belegeVerzeichnis: belege };
+    await sql`insert into file_checks (at, files, problem_count, problems) values ('2026-10-19T01:15Z', 1, 0, '[]')`;
+    const alt = await status.betriebsStatus(options);
+    expect(alt.speicher.verwaist).toBeNull();
+    expect(status.statusAlsText(alt)).not.toContain("verwaist");
+    await sql`insert into file_checks (at, files, problem_count, problems, orphan_count, orphan_bytes)
+      values ('2026-10-20T01:15Z', 1, 0, '[]', 0, 0)`;
+    const neu = await status.betriebsStatus(options);
+    expect(neu.speicher.verwaist).toMatchObject({ dateien: 0, bytes: 0 });
+    expect(status.statusAlsText(neu)).toContain("0 verwaiste Dateien (0 B");
   });
 
   it("mit erfolgreicher Sicherung und heruntergeladenem ERiC: Zeitpunkt in deutscher Zeit und ERiC-Version", async () => {
@@ -193,7 +228,7 @@ describe.skipIf(!testDatabaseUrl)("haben status (Postgres)", () => {
       expect(r.status, r.stderr).toBe(0);
       const s = JSON.parse(r.stdout);
       expect(s.schema).toBe(1);
-      expect(s.speicher).toEqual({ datenbankBytes: expect.any(Number), belegeBytes: 4321 });
+      expect(s.speicher).toEqual({ datenbankBytes: expect.any(Number), belegeBytes: 4321, verwaist: null });
     } finally {
       rmSync(join(belege, "datei"));
     }

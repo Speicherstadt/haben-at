@@ -1,3 +1,4 @@
+import { schreibsperre } from "./nur-lesen.ts";
 import { isAPIError } from "better-auth/api";
 import { darf, type Rolle, type Zugriff } from "../lib/rollen.ts";
 import { sitzungMitPasskey } from "./anmeldung.ts";
@@ -6,8 +7,7 @@ import { effectiveRole, ssoOnly, type SessionProof } from "./sso-policy.ts";
 
 /*
  * Rechte der Zugänge an einer Stelle. Jede Server Function und jede API-Route mit Sitzung sagt, welchen Zugriff sie
- * braucht: „inhaber“ (Vorgabe, alles Schreibende, Einstellungen, Geheimnisse) oder „lesen“ (Auswertungen, Journal,
- * Kontenblätter, Belege und Rechnungen ansehen, Exporte). Die Steuerberatung hat nur „lesen“.
+ * braucht: „inhaber“ (Vorgabe), „lesen“, „verkauf“ oder „verkauf-lesen“ (lib/rollen.ts).
  */
 
 export { darf, type Zugriff };
@@ -70,6 +70,7 @@ export async function pruefeZugriff(request: Request, zugriff: Zugriff): Promise
   const user = await sessionUser(request.headers);
   if (!user) return new Response("Nicht angemeldet", { status: 401 });
   if (!darf(user.role, zugriff)) return new Response("Nur für den Inhaber", { status: 403 });
+  if (request.method !== "GET" && request.method !== "HEAD") return schreibsperre() ?? user;
   return user;
 }
 
@@ -78,6 +79,6 @@ export async function pruefeZugriff(request: Request, zugriff: Zugriff): Promise
  * Mit `instanceof Response` prüft die Route, was zurückkam. Was auch die Steuerberatung abruft, steht in `lesend`
  * (lese-route.ts), damit es im Nur-Lesen-Rahmen läuft.
  */
-export function requireUser(request: Request, zugriff: "inhaber"): Promise<SessionUser | Response> {
+export function requireUser(request: Request, zugriff: "inhaber" | "verkauf"): Promise<SessionUser | Response> {
   return pruefeZugriff(request, zugriff);
 }

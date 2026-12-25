@@ -1,11 +1,14 @@
+import { jahresarchiveFehlen } from "../lib/backup-jahresarchive.ts";
 import { RCLONE_CONFIG, zielHerkunft } from "../lib/backup-ziel.ts";
 import { formatDateTime, formatSize } from "../lib/format.ts";
 import type { getBackupStatus } from "../server/functions/backup.ts";
+import { NewTabLink } from "./NewTabLink.tsx";
 
 type Status = Awaited<ReturnType<typeof getBackupStatus>>;
 
 export const BACKUP_DOCS = "https://haben.app/installation-backup.html#backup-und-wiederherstellen";
 const ZWEITES_SYSTEM_DOCS = "https://haben.app/installation-backup.html#repository-auf-einem-zweiten-system";
+const JAHRESARCHIVE_DOCS = "https://haben.app/installation-backup.html#jahresarchive-ohne-haben-lesen";
 
 const ART = { backup: "Backup", restore_check: "Test-Restore" } as const;
 
@@ -50,9 +53,7 @@ export function BackupCard({ status }: { status: Status }) {
       {state === "keins" && (
         <div className="banner banner-info">
           Noch kein Backup eingetragen. Ohne Backup-Container (oder mit einem anderen Backup) bleibt das so.{" "}
-          <a href={BACKUP_DOCS} target="_blank" rel="noreferrer">
-            Backup einrichten
-          </a>
+          <NewTabLink href={BACKUP_DOCS}>Backup einrichten</NewTabLink>
         </div>
       )}
       {overdue && (
@@ -67,6 +68,14 @@ export function BackupCard({ status }: { status: Status }) {
           {ART[kind]} am {formatDateTime(run.at)} fehlgeschlagen{run.message ? `: ${run.message}` : "."}
         </div>
       ))}
+      {jahresarchiveFehlen(lastBackup) && (
+        <div className="banner banner-warn" role="status">
+          <span>
+            Im letzten Backup fehlt mindestens ein Jahresarchiv. Datenbank und Belege sind gesichert.{" "}
+            <NewTabLink href={JAHRESARCHIVE_DOCS}>Ursache finden</NewTabLink>
+          </span>
+        </div>
+      )}
       {state !== "keins" && (
         <dl className="small" style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", gap: "4px 16px" }}>
           <dt className="muted">Speicherort</dt>
@@ -77,9 +86,7 @@ export function BackupCard({ status }: { status: Status }) {
                 {target.local && (
                   <div className="muted">
                     Liegt das Verzeichnis auf demselben Server, schützt das Backup nicht vor dessen Ausfall.{" "}
-                    <a href={ZWEITES_SYSTEM_DOCS} target="_blank" rel="noreferrer">
-                      Zweites System einrichten
-                    </a>
+                    <NewTabLink href={ZWEITES_SYSTEM_DOCS}>Zweites System einrichten</NewTabLink>
                   </div>
                 )}
               </>

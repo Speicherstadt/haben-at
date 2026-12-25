@@ -1,8 +1,9 @@
-import { DUNNING_LEVELS, type DunningLevel, formatCurrency, formatEuro } from "@haben/core";
+import { belegartWorte, DUNNING_LEVELS, type DunningLevel, formatCurrency, formatEuro } from "@haben/core";
 import type { IconName } from "../components/Icon.tsx";
 import { type Aktion, BEFEHLE, type Befehl, seiteDerAktion } from "./aktionen.ts";
 import { buildStufe2Sections } from "./befehlspalette-stufe2.ts";
 import { searchOptions } from "./combobox.ts";
+import { belegZustand, istVorlagegrundlage } from "./belegliste.ts";
 import { formatDate } from "./format.ts";
 import type { SichtbareSeite } from "./navigation.ts";
 import type { CommandPaletteResult } from "../server/functions/search.ts";
@@ -76,7 +77,7 @@ export interface PaletteSection {
 }
 
 export function buildPageSection(pages: readonly SichtbareSeite[], query: string): PaletteSection | null {
-  const { hits } = searchOptions(pages, query, (p) => [p.label, p.group, p.settingsArea ? (p.keywords ?? "") : p.to], 5);
+  const { hits } = searchOptions(pages, query, (p) => [p.label, p.group, p.keywords ?? p.to], 5);
   if (hits.length === 0) return null;
   return {
     id: "seiten",
@@ -120,7 +121,7 @@ export function buildActionSection(aktionen: readonly Aktion[], query: string): 
   };
 }
 
-const INVOICE_KIND = { rechnung: "Rechnung", storno: "Storno", korrektur: "Korrektur" } as const;
+const CORRECTION_KIND = { storno: "Storno", korrektur: "Korrektur" } as const;
 
 export function buildRemoteSections(remote: CommandPaletteResult, inhaber: boolean): PaletteSection[] {
   const sections: PaletteSection[] = [];
@@ -142,7 +143,7 @@ export function buildRemoteSections(remote: CommandPaletteResult, inhaber: boole
     const items: PaletteItem[] = remote.invoices.hits.map((inv) => ({
       id: `invoice-${inv.id}`,
       kind: "invoice",
-      title: inv.number ? `${INVOICE_KIND[inv.kind]} ${inv.number}` : "Rechnungsentwurf",
+      title: inv.number ? `${inv.kind === "rechnung" ? belegartWorte(inv.documentType).wort : CORRECTION_KIND[inv.kind]} ${inv.number}` : "Rechnungsentwurf",
       meta: [
         inv.customer,
         formatDate(inv.issueDate),
@@ -183,7 +184,7 @@ export function buildRemoteSections(remote: CommandPaletteResult, inhaber: boole
       meta: [doc.invoiceNumber || (doc.supplierName ? doc.filename : ""), doc.documentDate ? formatDate(doc.documentDate) : "", doc.fundstelle]
         .filter(Boolean)
         .join(" · "),
-      amount: doc.gross === null ? undefined : formatEuro(doc.gross),
+      amount: doc.gross === null || istVorlagegrundlage(belegZustand(doc)) ? undefined : formatEuro(doc.gross),
       document: doc,
       icon: "receipt",
       to: "/belege/$id",

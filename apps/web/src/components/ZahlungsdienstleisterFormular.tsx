@@ -1,6 +1,7 @@
 import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { beiEingabe } from "../lib/bei-eingabe.ts";
 import { errorMessage, fehlerFelder } from "../lib/format.ts";
 import { useAction } from "../lib/use-action.ts";
 import { datumFehler, useSubmitCheck } from "../lib/use-submit-check.ts";
@@ -9,6 +10,7 @@ import { NoticeBanner } from "./NoticeBanner.tsx";
 import { ZahlungsdienstleisterOAuth } from "./ZahlungsdienstleisterOAuth.tsx";
 import { type getPspSettings, savePspConnectionFn } from "../server/functions/zahlungsdienstleister.ts";
 import { DatumFeld } from "./DatumFeld.tsx";
+import { NewTabLink } from "./NewTabLink.tsx";
 
 export type PspDaten = Awaited<ReturnType<typeof getPspSettings>>;
 export type PspVerbindung = PspDaten["verbindungen"][number];
@@ -156,7 +158,7 @@ export function VerbindungFormular({
         zugangFehler.form.current = element;
       }}
       onSubmit={onSubmit}
-      onInput={zugangFehler.zuruecksetzen}
+      {...beiEingabe(zugangFehler.zuruecksetzen)}
       noValidate
       aria-label={`Verbindung ${verbindung.name} bearbeiten`}
     >
@@ -189,10 +191,7 @@ export function VerbindungFormular({
 export function AnbieterHinweis({ anbieter }: { anbieter: PspAnbieter }) {
   return (
     <p className="small muted" style={{ margin: 0 }}>
-      {anbieter.beschreibung}{" "}
-      <a href={anbieter.link.url} target="_blank" rel="noreferrer">
-        {anbieter.link.text}
-      </a>
+      {anbieter.beschreibung} <NewTabLink href={anbieter.link.url}>{anbieter.link.text}</NewTabLink>
     </p>
   );
 }

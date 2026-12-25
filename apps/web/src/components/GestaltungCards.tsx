@@ -3,26 +3,29 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import type { BackgroundPages, LetterheadDesign } from "@haben/core";
 import { useAction } from "../lib/use-action.ts";
-import { deleteBackground, getBackground, saveLetterheadDesign, uploadBackground } from "../server/functions/logo.ts";
+import { deleteBackground, getBackground, inspectBackground, saveLetterheadDesign, uploadBackground } from "../server/functions/logo.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { DesignOptionFields, useDesignDraft } from "./DesignPanel.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { ImageUpload } from "./ImageUpload.tsx";
 import { layoutHint, LayoutHintText, layoutHintId, type LayoutHints } from "./LayoutHint.tsx";
 import { LogoUpload } from "./LogoUpload.tsx";
+import { profilAdresse, useMarkenprofil } from "./markenprofil-kontext.ts";
 import { NoticeBanner } from "./NoticeBanner.tsx";
+import { FieldGroup } from "./FieldGroup.tsx";
 
 /** Größe und Stelle des Logos und die Schalter, auch ohne einen Beleg geöffnet zu haben */
 export function LetterheadOptionsCard({ design, logo, hints }: { design: LetterheadDesign; logo: string | null; hints?: LayoutHints | undefined }) {
   const draft = useDesignDraft(design);
   const router = useRouter();
   const save = useServerFn(saveLetterheadDesign);
+  const profil = useMarkenprofil();
   const { busy, notice, run } = useAction();
 
   const onSave = () =>
     run(async () => {
       const sent = draft.changes;
-      await save({ data: sent });
+      await save({ data: { ...sent, profil } });
       draft.commit(sent);
       await router.invalidate();
     }, "Gespeichert. Gilt für alles, was ab jetzt erzeugt wird.");
@@ -92,14 +95,16 @@ export function LetterheadBackgroundCard({
   const router = useRouter();
   const save = useServerFn(saveLetterheadDesign);
   const upload = useServerFn(uploadBackground);
+  const inspect = useServerFn(inspectBackground);
   const remove = useServerFn(deleteBackground);
   const load = useServerFn(getBackground);
+  const profil = useMarkenprofil();
   const { busy, notice, run } = useAction();
 
   const onSave = () =>
     run(async () => {
       const sent = draft.changes;
-      await save({ data: sent });
+      await save({ data: { ...sent, profil } });
       draft.commit(sent);
       await router.invalidate();
     }, "Gespeichert. Gilt für alles, was ab jetzt erzeugt wird.");
@@ -108,18 +113,19 @@ export function LetterheadBackgroundCard({
     <section className="card design-card" aria-labelledby="briefpapier-heading">
       <h2 id="briefpapier-heading">Briefpapier</h2>
       <p className="small muted" style={{ margin: 0 }}>
-        Bild hinter dem Beleg, im Format A4 hochkant (mindestens 1240 × 1754 Pixel), als PNG, JPEG oder PDF bis 2 MB. Von einem PDF nimmt Haben die erste Seite
-        als Bild. Dein hochgeladenes Logo liegt über dem Briefpapier; hat dein Briefbogen schon eins, entferne es unter „Logo und Blatt“. Schon festgeschriebene
-        Belege behalten ihr PDF.
+        Briefpapier im Format A4 hochkant (mindestens 1240 × 1754 Pixel), als PNG, JPEG oder PDF bis 2 MB. Geeignete PDF-Dateien behalten Text, Links und
+        Vektoren; bei anderen PDFs erklärt Haben vor dem Speichern, dass sie nur als Bild eingebunden werden. Dein hochgeladenes Logo liegt über dem
+        Briefpapier; hat dein Briefbogen schon eins, entferne es unter „Logo und Blatt“. Schon festgeschriebene Belege behalten ihr PDF.
       </p>
       <ImageUpload
         sha256={background}
-        url="/api/briefpapier"
+        url={profilAdresse("/api/briefpapier", profil)}
         maxBytes={2 * 1024 * 1024}
         texts={BACKGROUND_TEXTS}
-        upload={upload}
-        remove={() => remove()}
-        load={() => load()}
+        upload={({ data }) => upload({ data: { ...data, profil } })}
+        prepareUpload={inspect}
+        remove={() => remove({ data: { profil } })}
+        load={() => load({ data: { profil } })}
         accept="image/png,image/jpeg,application/pdf"
         disabled={backgroundHint?.aus}
         describedBy={layoutHintId("background", backgroundHint)}
@@ -127,14 +133,13 @@ export function LetterheadBackgroundCard({
           // Ohne Briefpapier gilt der Fuß wieder; ein neues Bild soll ihn nicht unbemerkt abschalten
           if (sha256 === null) {
             draft.set({ footerHidden: false });
-            if (design.footerHidden) await save({ data: { footerHidden: false } });
+            if (design.footerHidden) await save({ data: { footerHidden: false, profil } });
           }
           await router.invalidate();
         }}
       />
       <LayoutHintText option="background" hint={backgroundHint} />
-      <fieldset className="field">
-        <legend>Seiten mit Briefpapier</legend>
+      <FieldGroup label="Seiten mit Briefpapier">
         <Segmented
           label="Seiten mit Briefpapier"
           options={BACKGROUND_PAGE_OPTIONS}
@@ -143,7 +148,7 @@ export function LetterheadBackgroundCard({
           disabled={pagesHint?.aus}
           describedBy={layoutHintId("backgroundPages", pagesHint)}
         />
-      </fieldset>
+      </FieldGroup>
       <LayoutHintText option="backgroundPages" hint={pagesHint} />
       <label className="checkbox">
         <input

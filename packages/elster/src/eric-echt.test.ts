@@ -1,17 +1,18 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildBankverbindungXml, isValidIdnr } from "./bankverbindung.ts";
-import { buildEuerXml, type AveuerAnlage } from "./euer-erklaerung.ts";
+import { buildEuerXml, EUER_BETRIEBSANGABEN_AB, type AveuerAnlage } from "./euer-erklaerung.ts";
 import { buildUstErklaerungXml } from "./ust-erklaerung.ts";
 import type { EuerFigures } from "./euer-felder.ts";
-import { checkFormats, ericMeldungen } from "./formatprobe.ts";
+import { checkFormats } from "./formatprobe.ts";
 import { ericHomeIn } from "./install.ts";
 import { buildNachrichtXml } from "./nachricht.ts";
 import { buildVorauszahlungXml } from "./vorauszahlung.ts";
 import { EricProcessClient } from "./process-client.ts";
 import { parseWorkerCommand } from "./factory.ts";
+import { ericMeldungen } from "./rueckgabepuffer.ts";
 import { ericTestTimeout } from "../test-fixtures/eric-zeit.ts";
-import { computeUstva } from "@haben/core";
+import { ART_DES_BETRIEBS_MAX, computeUstva } from "@haben/core";
 import { buildUstvaXml, datenartVersionFromXml, type UstvaXmlInput } from "./xml.ts";
 import { hatJahresPlugin } from "./eric-plugins.ts";
 import { buildDauerfristXml } from "./dauerfrist.ts";
@@ -72,6 +73,8 @@ const alleKennzahlen: Omit<UstvaXmlInput["figures"], "kz83"> = {
   kz81: 1_000_000,
   kz66: 30_000,
   kz86: 100_000,
+  // 0 % nach § 12 Abs. 3 UStG (Photovoltaik, #3407), ohne Steuer
+  kz87: 500_000,
   kz21: 200_000,
   kz45: 50_000,
   kz48: 40_000,
@@ -223,6 +226,9 @@ const alleEuerFelder: EuerFigures = {
   bewirtung: 21_000,
   bewirtungNichtAbziehbar: 9_000,
   geschenkeNichtAbziehbar: 11_900,
+  // Tatsächliche Aufwendungen neben der Jahrespauschale, Spalte „nicht abziehbar“ (#2944)
+  arbeitszimmer: 126_000,
+  arbeitszimmerNichtAbziehbar: 30_000,
   // Gewerbesteuer samt Nebenleistungen, Spalte „nicht abziehbar“ (§ 4 Abs. 5b EStG)
   gewerbesteuerNichtAbziehbar: 154_300,
   verpflegung: 4_200,
@@ -296,6 +302,10 @@ const faelle: [string, () => string][] = [
   ["UStVA 2025 einfach", ustva(2025, { kz81: 100_000, kz86: 50_000, kz66: 1_745 })],
   ["UStVA 2026 alle Kennzahlen", ustva(2026, alleKennzahlen)],
   ["UStVA 2025 alle Kennzahlen", ustva(2025, alleKennzahlen)],
+  // Berichtigung nach § 15a (#3144): nachträglich abziehbar positiv, zurückzuzahlen negativ
+  ["UStVA 2026 Kz 64 abziehbar", ustva(2026, { kz81: 100_000, kz86: 0, kz66: 1_745, kz64: 30_000 })],
+  ["UStVA 2026 Kz 64 zurückzuzahlen", ustva(2026, { kz81: 100_000, kz86: 0, kz66: 1_745, kz64: -2_225_000 })],
+  ["UStVA 2027 Kz 64 zurückzuzahlen", ustva(2027, { kz81: 100_000, kz86: 0, kz66: 1_745, kz64: -2_225_000 })],
   ["UStVA § 13b als Leistungsempfänger", ustva(2026, { kz81: 0, kz86: 0, kz66: 0, kz46: 12_345, kz47: 2_345, kz84: 5_000, kz85: 950, kz67: 3_295 })],
   ["UStVA § 13b unter 1 € mit Steuer (#2456)", ustva(2026, { kz81: 0, kz86: 0, kz66: 0, kz46: 50, kz47: 10, kz84: 99, kz85: 19, kz67: 29 })],
   ["UStVA 2027 § 13b unter 1 € mit Steuer (#2456)", ustva(2027, { kz81: 0, kz86: 0, kz66: 0, kz46: 50, kz47: 10, kz84: 99, kz85: 19, kz67: 29 })],
@@ -309,6 +319,7 @@ const faelle: [string, () => string][] = [
   ["UStVA Erstattung", ustva(2026, { kz81: 0, kz86: 0, kz66: 1_200 })],
   ["UStVA Einfuhrumsatzsteuer", ustva(2026, { kz81: 100_000, kz86: 0, kz66: 1_900, kz62: 38_000 })],
   ["UStVA Forderungsausfall (Kz 50, #1267)", ustva(2026, { kz81: -100_000, kz86: -50_000, kz66: 0, kz50: 150_000 })],
+  ["UStVA Forderungsausfall zu 0 % (Kz 87 negativ, #3407)", ustva(2026, { kz81: 0, kz86: 0, kz66: 0, kz87: -500_000, kz50: 500_000 })],
   ["UStVA Nullmeldung", ustva(2026, { kz81: 0, kz86: 0, kz66: 0 })],
   ["UStVA berichtigt", ustva(2026, { kz81: 100_000, kz86: 0, kz66: 1_745 }, { berichtigt: true })],
   ["UStVA Dezember", ustva(2026, { kz81: 100_000, kz86: 0, kz66: 0 }, { period: { year: 2026, month: 12 } })],
@@ -398,6 +409,16 @@ const faelle: [string, () => string][] = [
         }),
     ],
     [
+      // 0 % nach § 12 Abs. 3 UStG (Photovoltaik, #3407): Zeile „Umsätze zu 0 %“ (E3002801), ohne Steuer
+      `USt-Erklärung ${year} Photovoltaik zu 0 %`,
+      () =>
+        buildUstErklaerungXml({
+          ...envelope(year),
+          versteuerung: "soll",
+          figures: { base19: 100_000, tax19: 19_000, base7: 0, tax7: 0, base0: 1_450_000, vorsteuer: 0, vorauszahlungen: 19_000 },
+        }),
+    ],
+    [
       `USt-Erklärung ${year} Forderungsausfall, Umsätze heben sich auf`,
       () =>
         buildUstErklaerungXml({
@@ -423,6 +444,59 @@ const faelle: [string, () => string][] = [
             kz47: 9_500,
             kz46: 50_000,
             vorauszahlungen: 9_500,
+          },
+        }),
+    ],
+    [
+      // Berichtigung nach § 15a (#3144): alle drei Arten, beide Seiten, Gründe samt Nutzungsänderung mit Begründung
+      `USt-Erklärung ${year} Berichtigung nach § 15a`,
+      () =>
+        buildUstErklaerungXml({
+          ...envelope(year),
+          versteuerung: "ist",
+          figures: {
+            base19: 1_000_000,
+            tax19: 190_000,
+            base7: 0,
+            tax7: 0,
+            vorsteuer: 40_000,
+            vorauszahlungen: 120_000,
+            ber15a: {
+              grundstueckeAbziehbar: 0,
+              grundstueckeZurueck: 2_225_000,
+              andereAbziehbar: 30_000,
+              andereZurueck: 0,
+              einmaligAbziehbar: 12_345,
+              einmaligZurueck: 5_000,
+              gruende: ["veraeusserung", "besteuerungsform", "vermietung", "andere"],
+              begruendung: "Teil des Büros seit Juli steuerfrei vermietet",
+            },
+          },
+        }),
+    ],
+    [
+      // Nur § 15a zurückzuzahlen, sonst nichts: Ergebnis E3010601 ohne verbleibenden Betrag (USt_30909, USt_30634)
+      `USt-Erklärung ${year} nur § 15a zurückzuzahlen`,
+      () =>
+        buildUstErklaerungXml({
+          ...envelope(year),
+          versteuerung: "soll",
+          figures: {
+            base19: 0,
+            tax19: 0,
+            base7: 0,
+            tax7: 0,
+            vorsteuer: 0,
+            vorauszahlungen: 0,
+            ber15a: {
+              grundstueckeAbziehbar: 0,
+              grundstueckeZurueck: 0,
+              andereAbziehbar: 0,
+              andereZurueck: 80_000,
+              einmaligAbziehbar: 0,
+              einmaligZurueck: 0,
+              gruende: ["kleinunternehmer"],
+            },
           },
         }),
     ],
@@ -487,6 +561,8 @@ const faelle: [string, () => string][] = [
             kz48Zeile46: 50_000,
             kz48Zeile47: 130_000,
             kz48Zeile47Nummern: "8 i, 14, 21",
+            kz48Zeile49: 10_000,
+            kz48Zeile49Vorschrift: "4 Nr. 8 a",
           },
         }),
     ],
@@ -500,6 +576,17 @@ const faelle: [string, () => string][] = [
         buildEuerXml({
           ...envelope(year),
           allgemein: { artDesBetriebs: "Handel", einkunftsart: "gewerbe" },
+          figures: { steuerpflichtig: 1_000_000, vereinnahmteUst: 190_000, uebrige: 50_000 },
+          anlagen: [],
+        }),
+    ],
+    [
+      // Die Art des Betriebs darf genau ART_DES_BETRIEBS_MAX Zeichen haben (#3715)
+      `Anlage EÜR ${year} Art des Betriebs mit ${ART_DES_BETRIEBS_MAX} Zeichen`,
+      () =>
+        buildEuerXml({
+          ...envelope(year),
+          allgemein: { artDesBetriebs: "Beratung für Übersetzer A", einkunftsart: "selbstaendig" },
           figures: { steuerpflichtig: 1_000_000, vereinnahmteUst: 190_000, uebrige: 50_000 },
           anlagen: [],
         }),
@@ -540,7 +627,44 @@ const faelle: [string, () => string][] = [
           anlagen: [],
         }),
     ],
+    // Mehrere Betriebe (#484): je Betrieb eine Anlage, alle unter derselben Steuernummer, unterschieden durch Art des Betriebs, Rechtsform und Einkunftsart
+    [
+      `Anlage EÜR ${year} Betrieb Beratung (selbständig) unter der gemeinsamen Steuernummer`,
+      () =>
+        buildEuerXml({
+          ...envelope(year),
+          allgemein: { artDesBetriebs: "Beratung", einkunftsart: "selbstaendig" },
+          figures: { steuerpflichtig: 1_000_000, vereinnahmteUst: 190_000, edv: 50_000 },
+          anlagen: [],
+        }),
+    ],
+    [
+      `Anlage EÜR ${year} Betrieb Photovoltaik (gewerblich) unter derselben Steuernummer mit Anlagen`,
+      () =>
+        buildEuerXml({
+          ...envelope(year),
+          allgemein: { artDesBetriebs: "Photovoltaik", einkunftsart: "gewerbe" },
+          figures: alleEuerFelder,
+          anlagen: anlagen(year),
+        }),
+    ],
   ]),
+  // W-IdNr und Leitsteuernummer kennt die Anlage EÜR erst ab 2025 (EUER_BETRIEBSANGABEN_AB)
+  ...jahre
+    .filter((year) => year >= EUER_BETRIEBSANGABEN_AB)
+    .map((year): [string, () => string] => [
+      // Eigene Steuernummer im Vorsatz, die Steuernummer der Einkommensteuer als Leitsteuernummer, W-IdNr mit Unterscheidungsmerkmal
+      `Anlage EÜR ${year} Betrieb mit eigener Steuernummer, Leitsteuernummer und W-IdNr`,
+      () =>
+        buildEuerXml({
+          ...envelope(year),
+          steuernummer13: "9198011310010",
+          bundesland: "BY",
+          allgemein: { artDesBetriebs: "Lehrtätigkeit", einkunftsart: "selbstaendig", wIdnr: "DE123456788-00002", leitsteuernummer13: stnr },
+          figures: { steuerpflichtig: 300_000, vereinnahmteUst: 57_000 },
+          anlagen: [],
+        }),
+    ]),
   // Zusammenfassende Meldung
   [`ZM ${zmJahr} 3. Quartal, sonstige Leistungen mit Gutschrift`, zm()],
   [
@@ -708,6 +832,20 @@ describe.skipIf(!ericHome)("Echtes ERiC: Nachrichten lokal prüfen", () => {
       const result = await client.validate(xml);
       expect(result.ok).toBe(false);
       expect(ericMeldungen(result.responseXml).join(" ")).toMatch(/korrigierte.*Gewinn/i);
+    },
+    ericTestTimeout(60_000),
+  );
+
+  it(
+    "beanstandet die W-IdNr eines Betriebs ohne gültiges Unterscheidungsmerkmal oder Prüfziffer (die Prüfung liest E6000404 wirklich)",
+    async () => {
+      const fall = faelle.find(([name]) => name.startsWith("Anlage EÜR 2025 Betrieb mit eigener Steuernummer"))!;
+      if (!vorhanden(fall[1])) return;
+      // Merkmal mit vier statt fünf Stellen und falsche Prüfziffer
+      for (const falsch of ["DE123456788-0002", "DE123456789-00002"]) {
+        const result = await client.validate(fall[1]().replace("DE123456788-00002", falsch));
+        expect(result.ok, falsch).toBe(false);
+      }
     },
     ericTestTimeout(60_000),
   );

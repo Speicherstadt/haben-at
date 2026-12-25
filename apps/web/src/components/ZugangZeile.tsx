@@ -7,7 +7,7 @@ import { ROLLEN_LABEL } from "../lib/rollen.ts";
 import { createPasswordLinkFn, revokePasswordLinkFn, type getZugaenge } from "../server/functions/zugang.ts";
 import { Field } from "./Field.tsx";
 import { type ActionMenuItem, MoreActionsMenu } from "./MoreActionsMenu.tsx";
-import { Status, Tag } from "./Status.tsx";
+import { Status, Trait } from "./Status.tsx";
 
 type Account = Extract<Awaited<ReturnType<typeof getZugaenge>>, { mode: "lokal" }>["accounts"][number];
 export type Aktion = (userId: string, action: "sperren" | "entsperren" | "entfernen" | "passwortErlauben", success: string, danach?: () => void) => void;
@@ -59,7 +59,8 @@ export function ZugangZeile({
   const [erzeugt, setErzeugt] = useState<{ url: string; expiresAt: Date } | null>(null);
   const zulassenId = useId();
   const linkId = useId();
-  const steuerberatung = account.role === "steuerberatung";
+  /** Eingeladene Zugänge lassen sich sperren, entfernen und bekommen Links; der Inhaber nicht */
+  const eingeladen = account.role !== "inhaber";
   // Sperren zieht den Link zurück; auch der eben erzeugte steht dann nicht mehr da und kommt nach dem Freigeben nicht wieder
   if (account.lockedAt && erzeugt) setErzeugt(null);
   const offen = account.lockedAt ? undefined : (erzeugt ?? link);
@@ -82,7 +83,7 @@ export function ZugangZeile({
   return (
     <div className="history-row">
       <Angaben account={account} zulassenId={zulassenId} />
-      {steuerberatung && (
+      {eingeladen && (
         <Aktionen
           account={account}
           busy={busy}
@@ -94,7 +95,7 @@ export function ZugangZeile({
           onRemove={onRemove}
         />
       )}
-      {steuerberatung && offen && (
+      {eingeladen && offen && (
         <PasswortLink
           // Je Link neu: „Kopiert“ gilt nur für den Link, der gerade dasteht
           key={erzeugt?.url ?? "offen"}
@@ -117,7 +118,7 @@ function Angaben({ account, zulassenId }: { account: Account; zulassenId: string
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0, flex: "1 1 0" }}>
       <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>
-        {account.name} {account.role && <Tag>{ROLLEN_LABEL[account.role]}</Tag>} {account.passwordLoginDisabledAt && <Tag>nur Passkey</Tag>}{" "}
+        {account.name} {account.role && <Trait>{ROLLEN_LABEL[account.role]}</Trait>} {account.passwordLoginDisabledAt && <Trait>nur Passkey</Trait>}{" "}
         {account.lockedAt && (
           <Status tone="warn" emphasis="notice" inline>
             Gesperrt
@@ -127,10 +128,11 @@ function Angaben({ account, zulassenId }: { account: Account; zulassenId: string
       <span className="small muted" style={{ overflowWrap: "anywhere" }}>
         {account.email} · {account.lastLoginAt ? `zuletzt angemeldet ${formatDateTime(account.lastLoginAt)}` : "noch nicht angemeldet"}
       </span>
-      {account.role === "steuerberatung" && account.passwordLoginDisabledAt && (
+      {account.role !== "inhaber" && account.passwordLoginDisabledAt && (
         // Zwei Knöpfe mit ähnlicher Folge: ein Satz sagt, wann welcher hilft (DESIGN.md, Knöpfe)
         <span id={zulassenId} className="small muted">
-          Passwort zulassen gibt das bisherige Passwort wieder frei; weiß die Steuerberatung es nicht mehr, schick ihr einen Link für ein neues.
+          Passwort zulassen gibt das bisherige Passwort wieder frei; weiß die {account.role === "vertrieb" ? "Person" : "Steuerberatung"} es nicht mehr, schick
+          ihr einen Link für ein neues.
         </span>
       )}
     </div>
@@ -138,7 +140,7 @@ function Angaben({ account, zulassenId }: { account: Account; zulassenId: string
 }
 
 /**
- * Menü `⋯` am Ende der Zeile eines Zugangs der Steuerberatung (Thomas, #2300): Mit Link, Passwort zulassen, Sperren und
+ * Menü `⋯` am Ende der Zeile eines eingeladenen Zugangs (Thomas, #2300): Mit Link, Passwort zulassen, Sperren und
  * Entfernen brach die Zeile auch am Laptop unter die Angaben um. Zuerst der Punkt, der „nur Passkey“ löst, „Entfernen“ nach
  * einer Linie und mit Rückfrage. Ein Punkt schließt das Menü mit dem Fokus auf dem Knopf; `beschreibung.link` ist gesetzt,
  * solange ein Link offen ist, den ein neuer ersetzen würde.

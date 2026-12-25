@@ -1,9 +1,22 @@
+import type { Belegart } from "@haben/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { KorrekturAktionen } from "./KorrekturAktionen.tsx";
 
-const render = (busy = false) => renderToStaticMarkup(createElement(KorrekturAktionen, { busy, onCancel: () => {}, onCorrect: () => {} }));
+const render = ({ busy = false, schlussrechnung = false, problem = "", art = null as Belegart } = {}) =>
+  renderToStaticMarkup(
+    createElement(KorrekturAktionen, {
+      art,
+      busy,
+      positionen: [],
+      waehrung: "EUR",
+      preise: "netto",
+      rest: schlussrechnung ? { gross: 70000, problem: problem || null } : null,
+      onCancel: () => {},
+      onCorrect: () => {},
+    }),
+  );
 
 /** Knopf mit Namen und der Text, auf den sein aria-describedby zeigt */
 function knopf(html: string, name: string) {
@@ -25,11 +38,31 @@ describe("Korrigieren einer festgeschriebenen Rechnung", () => {
     expect(knopf(html, "Stornieren").text).toMatch(/^Hebt die Rechnung ganz auf.*Korrekturen werden mit storniert/);
     // Das Papierstorno einer Schlussrechnung im Bilanzverfahren und einer Anzahlungsanforderung bucht nichts (advance-invoice.ts)
     expect(knopf(html, "Stornieren").text).not.toMatch(/gebucht/);
-    expect(knopf(html, "Rechnungskorrektur anlegen").text).toMatch(/^Mindert den Betrag: ein Entwurf mit allen Positionen negativ/);
+    expect(knopf(html, "Rechnungskorrektur anlegen").text).toMatch(/^Mindert den Betrag.*unbezahlte Rechnung ganz aufzuheben.*Storno/);
+  });
+
+  it("nennt eine erhaltene Gutschrift auch in den Erklärungen (#3744)", () => {
+    const html = render({ art: "gutschrift" });
+    expect(knopf(html, "Stornieren").text).toMatch(/^Hebt die Gutschrift ganz auf: Es entsteht eine Stornorechnung/);
+    expect(knopf(html, "Rechnungskorrektur anlegen").text).toContain("eine unbezahlte Gutschrift ganz aufzuheben");
+  });
+
+  it("erklärt vor einer Korrektur der Schlussrechnung den Rest und die Abschläge", () => {
+    const { text } = knopf(render({ schlussrechnung: true }), "Rechnungskorrektur anlegen");
+    expect(text).toContain("Die Abschläge bleiben abgezogen");
+    expect(text).toContain("gesamten Restbetrag");
+    expect(text).not.toContain("Storno");
+  });
+
+  it("erklärt die Sperre auch am Knopf, wenn der gesamte Rest nicht korrigierbar ist", () => {
+    const problem = "Ein Teil ist ausgebucht.";
+    const html = render({ schlussrechnung: true, problem });
+    expect(knopf(html, "Rechnungskorrektur anlegen").text).toContain(problem);
+    expect(html).toContain("Weitere Korrekturmöglichkeiten");
   });
 
   it("sperrt beide Knöpfe, solange etwas läuft, und lässt die Erklärung stehen", () => {
-    const html = render(true);
+    const html = render({ busy: true });
     expect(html.match(/disabled=""/g)).toHaveLength(2);
     expect(knopf(html, "Stornieren").text).toBeDefined();
   });

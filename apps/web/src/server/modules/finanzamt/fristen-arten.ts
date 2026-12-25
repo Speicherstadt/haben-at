@@ -1,8 +1,9 @@
-import { isEinzelunternehmen } from "@haben/core";
+import { isEinzelunternehmen, kalenderjahr, kalenderjahrZeitraum, wirtschaftsjahrZu } from "@haben/core";
 import {
   abgabefrist,
   dauerfristActive,
   dueDate,
+  gewinnermittlungImJahr,
   isKapitalgesellschaft,
   kapestFrist,
   lstaFrist,
@@ -20,7 +21,7 @@ import {
 import { type kleinunternehmerHistory, lastDayOfMonth, type loadCompany } from "../stammdaten/index.ts";
 import { kapestAnmeldungen } from "../ausschuettung/index.ts";
 import { lstaZeitraeume, lstbJahre } from "../lohn/index.ts";
-import { type loadDauerfrist, type loadFrequencies, zmQuartale } from "../umsatzsteuer/index.ts";
+import { type loadDauerfrist, type loadFrequencies, voranmeldungenAb, zmQuartale } from "../umsatzsteuer/index.ts";
 import { svFristen } from "../sv-meldungen/index.ts";
 import type { Frist } from "./fristen.ts";
 
@@ -52,14 +53,14 @@ export type Frequencies = Awaited<ReturnType<typeof loadFrequencies>>;
 export type Dauerfrist = Awaited<ReturnType<typeof loadDauerfrist>>;
 
 /**
- * Umsatzsteuer-Voranmeldungen: jeder Zeitraum, der zählt (`zaehlendeZeitraeume`: ab dem ersten Buchungsmonat, nicht
+ * Umsatzsteuer-Voranmeldungen: jeder Zeitraum, der zählt (`zaehlendeZeitraeume`: ab `voranmeldungenAb`, nicht
  * befreit, nicht als Kleinunternehmer), bis zum letzten mit Fälligkeit im Fenster. Dieselbe Regel nehmen /umsatzsteuer
  * und die Voranmeldung (#2103).
  */
 export function ustvaFristen(c: Kontext, sentReturns: { year: number; month: number }[], frequencies: Frequencies, dauerfrist: Dauerfrist): Frist[] {
   const fristen: Frist[] = [];
   const sent = new Set(sentReturns.map((r) => periodKey(r)));
-  const periods = zaehlendeZeitraeume(frequencies, parsePeriodKey(c.start)!, parsePeriodKey(c.bis.slice(0, 7))!, (m) =>
+  const periods = zaehlendeZeitraeume(frequencies, parsePeriodKey(voranmeldungenAb(c.company, c.start))!, parsePeriodKey(c.bis.slice(0, 7))!, (m) =>
     c.kleinunternehmerAm(lastDayOfMonth(m.year, m.month)),
   );
   for (const period of periods) {
@@ -86,9 +87,12 @@ export function sondervorauszahlungFristen(c: Kontext, frequencies: Frequencies,
   // Sondervorauszahlung: Bei monatlicher Abgabe mit Dauerfristverlängerung jedes Jahr neu, zum Termin aus
   // `sondervorauszahlungTermin` (§ 48 UStDV, #2648), im Gründungsjahr wie im Bereich Dauerfristverlängerung ab dem
   // Gründungsdatum. Erledigt, sobald sie für das Jahr eingetragen ist.
-  for (let year = Number(c.start.slice(0, 4)) + 1; year <= Number(c.bis.slice(0, 4)); year++) {
+  // Ohne Angabe zur ersten Voranmeldung (#3662) ab dem zweiten Buchungsjahr, sonst ab dem Startmonat: Dann gab es schon ein Vorjahr
+  const ab = voranmeldungenAb(c.company, c.start);
+  // Kalenderjahr: Sondervorauszahlung der Dauerfristverlängerung (Umsatzsteuer)
+  for (let year = kalenderjahr(ab) + (c.company.ersteVoranmeldung ? 0 : 1); year <= kalenderjahr(c.bis); year++) {
     const termin = sondervorauszahlungTermin(frequencies, year, c.bundesland, c.company.foundedOn);
-    if (!termin || !dauerfristActive(dauerfrist, year)) continue;
+    if (!termin || periodKey(termin.zeitraum) < ab || !dauerfristActive(dauerfrist, year)) continue;
     const datum = termin.datum;
     const erledigt = dauerfrist.some((d) => d.year === year && d.active && d.sondervorauszahlung !== null);
     if (!c.relevant(datum, !erledigt)) continue;
@@ -129,16 +133,31 @@ export async function zmFristen(c: Kontext): Promise<Frist[]> {
 /** Jahreserklärungen ohne Steuerberater */
 export function erklaerungFristen(c: Kontext, sentAnnual: { form: string; year: number }[]): Frist[] {
   const fristen: Frist[] = [];
-  // Jahreserklärungen ohne Steuerberater, ab dem ersten Buchungsjahr
+  // Jahreserklärungen ohne Steuerberater, ab der ersten aus Haben laut Firmendaten (#3662), sonst ab dem ersten Buchungsjahr
+  const ab = c.company.ersteJahreserklaerung;
   const sentForms = new Set(sentAnnual.map((s) => `${s.form}-${s.year}`));
-  for (let year = Number(c.start.slice(0, 4)); year <= Number(c.today.slice(0, 4)); year++) {
+  // Kalenderjahr: Veranlagungszeitraum der Jahreserklärungen. Erklärungen zum Gewinn erst ab dem Jahr, in dem das erste
+  // Wirtschaftsjahr endet (#2880). Mit Angabe zählt die Gründung, falls sie vor der ersten Buchung liegt: Nach einem Umzug
+  // gab es die Firma schon vorher; ohne Gründungsdatum gilt die Angabe
+  const gewinnAb = (tag: string) => wirtschaftsjahrZu(tag, { beginnMonat: c.company.wirtschaftsjahrBeginn }).jahr;
+  const { foundedOn } = c.company;
+  const buchungAb = `${c.start}-01`;
+  const erstesWirtschaftsjahr = ab === null ? gewinnAb(buchungAb) : foundedOn ? gewinnAb(foundedOn < buchungAb ? foundedOn : buchungAb) : ab;
+  for (let year = ab ?? kalenderjahr(c.start); year <= kalenderjahr(c.today); year++) {
     const datum = abgabefrist(year, c.bundesland);
     // Kleinunternehmer geben erst ab 2024 keine Umsatzsteuererklärung mehr ab (§ 18 Abs. 3 UStG); Stand im Jahr selbst
-    const ust = !c.kleinunternehmerAm(`${year}-12-31`) || year < 2024;
+    const ust = !c.kleinunternehmerAm(kalenderjahrZeitraum(year).bis) || year < 2024;
     // GmbH und UG: keine EÜR, dafür Körperschaft- und Gewerbesteuer und die E-Bilanz mit der Frist der Steuererklärung
     // (§ 5b EStG, § 149 Abs. 2 AO). Die Einkommensteuererklärung gibt man in Mein ELSTER ab; Haben führt ihre Frist nicht (#2739)
     const kapitalgesellschaft = isKapitalgesellschaft(c.company.rechtsform);
-    const forms = [...(ust ? (["ust"] as const) : []), ...(kapitalgesellschaft ? (["kst", "gewst", "ebilanz"] as const) : (["euer"] as const))];
+    const bilanz = gewinnermittlungImJahr(c.company, year) === "bilanz";
+    const gewinn = year >= erstesWirtschaftsjahr;
+    const forms = [
+      ...(ust ? (["ust"] as const) : []),
+      ...(gewinn && c.company.rechtsform === "gbr" && c.company.einkunftsart === "gewerbe" ? (["gewst"] as const) : []),
+      ...(gewinn && kapitalgesellschaft ? (["kst", "gewst"] as const) : []),
+      ...(!gewinn ? [] : bilanz ? (["ebilanz"] as const) : (["euer"] as const)),
+    ];
     for (const form of forms) {
       const erledigt = sentForms.has(`${form}-${year}`);
       if (!c.relevant(datum, !erledigt)) continue;
@@ -162,7 +181,8 @@ export function vorauszahlungFristen(c: Kontext): Frist[] {
   // Einkommensteuer-Vorauszahlungen; ob welche festgesetzt sind, steht im Bescheid. Wer keine zahlt, schaltet die
   // Hinweise in den Einstellungen ab (#1240) und bekommt dann auch keinen Kalendereintrag
   if (c.company.taxpayer.a && isEinzelunternehmen(c.company.rechtsform) && !c.company.taxpayer.keineVorauszahlungen) {
-    for (const year of [Number(c.today.slice(0, 4)), Number(c.today.slice(0, 4)) + 1]) {
+    // Kalenderjahr: Vorauszahlungstermine
+    for (const year of [kalenderjahr(c.today), kalenderjahr(c.today) + 1]) {
       for (const [index, datum] of vorauszahlungstermine(year, c.bundesland).entries()) {
         if (datum < c.today || datum > c.bis) continue;
         fristen.push({
@@ -195,7 +215,8 @@ export async function kapestFristen(c: Kontext): Promise<Frist[]> {
         titel: `Kapitalertragsteuer-Anmeldung (Zufluss ${d.zufluss.split("-").reverse().join(".")})`,
         detail: "Anmeldung und Zahlung der einbehaltenen Kapitalertragsteuer, Soli und Kirchensteuer",
         status: d.angemeldet ? "erledigt" : "offen",
-        link: `/ausschuettungen?jahr=${d.zufluss.slice(0, 4)}`,
+        // Die Seite zeigt die Ausschüttungen eines Wirtschaftsjahres (#2880)
+        link: `/ausschuettungen?jahr=${wirtschaftsjahrZu(d.zufluss, { beginnMonat: c.company.wirtschaftsjahrBeginn }).jahr}`,
       });
     }
   }

@@ -1,9 +1,11 @@
+import { tabTitel } from "../../../lib/tab-titel.ts";
 import { formatEuro, parsePeriodKey, periodKey, periodLabel, type VatPeriod, ZM_ART_LABEL, zmEuro } from "@haben/core";
 import { Link, createFileRoute, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ElsterSubmit } from "../../../components/ElsterSubmit.tsx";
-import { type HistoryEntry, HistoryList, outcomeError, outcomeStatus } from "../../../components/HistoryList.tsx";
-import { Tag } from "../../../components/Status.tsx";
+import { ERST_KLAEREN, UebermittlungKlaeren } from "../../../components/UebermittlungKlaeren.tsx";
+import { type HistoryEntry, HistoryList, outcomeError, outcomeStatus, outcomeTicket } from "../../../components/HistoryList.tsx";
+import { Trait } from "../../../components/Status.tsx";
 import { Icon } from "../../../components/Icon.tsx";
 import { EricHinweis } from "../../../components/EricHinweis.tsx";
 import { ELSTER_KIND_LABEL, elsterNotice, type ElsterKind } from "../../../lib/elster.ts";
@@ -13,7 +15,7 @@ import { getZm, submitZmMeldung } from "../../../server/functions/zm.ts";
 import { ZmVermerkAbschnitt } from "../../../components/umsatzsteuer/ZmAbgabeVermerken.tsx";
 import { ZmBestaetigung } from "../../../components/umsatzsteuer/ZmBestaetigung.tsx";
 import { ZeitraumAuswahl, Zeitraumwahl } from "../../../components/Zeitraumwahl.tsx";
-import { zeitraumSchritt } from "../../../lib/jahre.ts";
+import { IM_KALENDERJAHR, zeitraumSchritt } from "../../../lib/jahre.ts";
 import { useElsterAuftrag } from "../../../lib/use-elster-auftrag.ts";
 
 export const Route = createFileRoute("/_app/umsatzsteuer/zm/$quartal")({
@@ -22,7 +24,7 @@ export const Route = createFileRoute("/_app/umsatzsteuer/zm/$quartal")({
     if (!period || period.month < 41) throw notFound();
     return getZm({ data: period });
   },
-  head: ({ loaderData }) => ({ meta: [{ title: `Zusammenfassende Meldung ${loaderData ? periodLabel(loaderData.period) : ""} · Haben` }] }),
+  head: ({ loaderData }) => ({ meta: [{ title: tabTitel(`Zusammenfassende Meldung ${loaderData ? periodLabel(loaderData.period) : ""}`) }] }),
   component: ZmPage,
 });
 
@@ -33,8 +35,8 @@ type Zeile = Data["zeilen"][number];
 function QuartalImKopf({ period, quartale }: { period: VatPeriod; quartale: VatPeriod[] }) {
   const navigate = useNavigate();
   const zeitraum = { jahr: period.year, code: period.month };
-  const zurueck = zeitraumSchritt(zeitraum, -1);
-  const vor = zeitraumSchritt(zeitraum, 1);
+  const zurueck = zeitraumSchritt(zeitraum, -1, IM_KALENDERJAHR);
+  const vor = zeitraumSchritt(zeitraum, 1, IM_KALENDERJAHR);
   const ziel = (z: { jahr: number; code: number }) => periodKey({ year: z.jahr, month: z.code });
   return (
     <Zeitraumwahl
@@ -186,6 +188,7 @@ function ZmSenden({ data }: { data: Data }) {
 
   return (
     <div className="stack">
+      <UebermittlungKlaeren unklar={data.unklar} beim="beim Bundeszentralamt für Steuern" />
       {data.sent && (
         <section className="card" aria-labelledby="zm-status-heading">
           <h2 id="zm-status-heading">{data.vermerk && data.submissions.every((s) => s.kind !== "send" || !s.ok) ? "Abgegeben" : "Übermittelt"}</h2>
@@ -204,18 +207,21 @@ function ZmSenden({ data }: { data: Data }) {
           ready={!fehler && !nichtsZuSenden}
           busy={action.busy}
           notice={action.notice}
-          confirmTitle={`${naechste.berichtigt ? "Berichtigung" : "Meldung"} an das BZSt verbindlich senden?`}
-          confirmFacts={[
-            { label: "Meldung", value: "Zusammenfassende Meldung" },
-            { label: "Zeitraum", value: periodLabel(data.period) },
-          ]}
-          confirmText={`Die ${naechste.berichtigt ? "Berichtigung" : "Meldung"} geht an das Bundeszentralamt für Steuern und lässt sich danach nur noch berichtigen.`}
+          lockedHint={data.unklar ? ERST_KLAEREN : undefined}
+          bestaetigung={{
+            titel: `${naechste.berichtigt ? "Berichtigung" : "Meldung"} an das BZSt verbindlich senden?`,
+            text: `Die ${naechste.berichtigt ? "Berichtigung" : "Meldung"} geht an das Bundeszentralamt für Steuern und lässt sich danach nur noch berichtigen.`,
+            fakten: [
+              { label: "Meldung", value: "Zusammenfassende Meldung" },
+              { label: "Zeitraum", value: periodLabel(data.period) },
+            ],
+          }}
           footer="Zusammenfassende Meldung (Datenart ZMDO) über ERiC. Das Übertragungsprotokoll wird als PDF abgelegt."
           onSubmit={onSubmit}
         />
       )}
-      {!data.sent && data.zeilen.length > 0 && (
-        <ZmVermerkAbschnitt period={data.period} zeilen={data.zeilen} today={data.today} gesperrt={fehler || !data.herstellerIdConfigured} />
+      {!data.sent && !data.unklar && data.zeilen.length > 0 && (
+        <ZmVermerkAbschnitt period={data.period} zeilen={data.zeilen} gesperrt={fehler || !data.herstellerIdConfigured} />
       )}
       {(data.submissions.length > 0 || data.vermerk) && (
         <section className="card" aria-labelledby="zm-verlauf-heading">
@@ -235,7 +241,7 @@ function zmHistory(data: Data): HistoryEntry[] {
     (entry): HistoryEntry => ({
       id: entry.id,
       title: `${ELSTER_KIND_LABEL[entry.kind]}${entry.berichtigt ? " (Berichtigung)" : ""}`,
-      facts: [zeilenZahl(entry.zeilen.length), entry.transferTicket && `Ticket ${entry.transferTicket}`],
+      facts: [zeilenZahl(entry.zeilen.length), outcomeTicket(entry)],
       error: outcomeError(entry),
       protocolHref: entry.hasPdf ? `/api/protokoll/${entry.id}` : undefined,
       status: outcomeStatus(entry.ok, entry.createdAt),
@@ -246,7 +252,7 @@ function zmHistory(data: Data): HistoryEntry[] {
     id: data.vermerk.id,
     title: (
       <>
-        Abgabe vermerkt <Tag>außerhalb von Haben</Tag>
+        Abgabe vermerkt <Trait>außerhalb von Haben</Trait>
       </>
     ),
     facts: [zeilenZahl(data.vermerk.zeilen.length), `Kennung ${data.vermerk.kennung}`],

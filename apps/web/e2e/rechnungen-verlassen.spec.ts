@@ -9,15 +9,18 @@ import {
   ueberSchnellsuche,
   weitereAngabenOeffnen,
 } from "./einrichtung.ts";
-import type { Durchlauf } from "./durchlaeufe.ts";
+import { testClient } from "../src/server/test-db-client.ts";
+import { databaseUrlFuer, type Durchlauf } from "./durchlaeufe.ts";
 import { abzugEinspielen } from "./abzug.ts";
+import { editorAbschnittOeffnen } from "./editor-abschnitte.ts";
 import { bezeichnungFeld } from "./positionen.ts";
-import { gehe, warteAufSeite } from "./warten.ts";
+import { pickOption } from "./pick-option.ts";
+import { gehe, warteAufHydrierung, warteAufSeite } from "./warten.ts";
 
 /**
  * Abschnitt von rechnungen mit eigenem Server und eigener Datenbank (e2e/durchlaeufe.ts): Rückfrage „Ohne Speichern
- * verlassen?“ im Rechnungs- und Angebotseditor und im Kontaktformular (#2550). Beginnt mit dem Abzug nach der
- * Einrichtung mit drei Kunden (e2e/abzug.ts).
+ * verlassen?“ im Rechnungs- und Angebotseditor und im Kontaktformular (#2550), dazu das Festschreiben nach einer Änderung in
+ * einem zweiten Tab. Beginnt mit dem Abzug nach der Einrichtung mit drei Kunden (e2e/abzug.ts).
  */
 
 const DURCHLAUF = "rechnungen-verlassen" satisfies Durchlauf;
@@ -168,6 +171,18 @@ test("Kontaktformular: ohne Eingaben keine Rückfrage, mit Eingaben Abbrechen un
   await page.waitForURL(/\/rechnungen$/);
 });
 
+test("Kontaktformular: Eine Auswahl als erste Änderung bleibt stehen und zählt (#3857)", async () => {
+  await go("/kontakte/neu");
+  await weitereAngabenOeffnen(page);
+  // Mit einer Taste statt selectOption: Nur bei einer echten Eingabe zeichnet Redact zwischen input und change neu
+  const format = page.getByLabel("Standardformat für Rechnungen");
+  await format.press("X");
+  await expect(format).toHaveValue("xrechnung-cii");
+  await navigation("Rechnungen").click();
+  await bestaetigen(page, "Ohne Speichern verlassen");
+  await page.waitForURL(/\/rechnungen$/);
+});
+
 test("Kontaktformular: Land und Skontostufen zählen als Änderung, Anlegen und Speichern nicht", async () => {
   await go("/kontakte/neu");
   await landWaehlen(page, "AT");
@@ -214,6 +229,36 @@ test("Kontaktformular: Land und Skontostufen zählen als Änderung, Anlegen und 
   await rueckfrage().getByRole("button", { name: "Abbrechen" }).click();
 });
 
+test("Kontaktformular: „Nummer vergeben“ zählt als Änderung und vergibt auch am vorhandenen Kontakt, Rolle hin und zurück ändert nichts (#1439)", async () => {
+  await go("/kontakte/neu");
+  await page.getByLabel("Name oder Firma").fill("Nummer Verlassen GmbH");
+  await page.getByLabel("Lieferant", { exact: true }).check();
+  await page.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await page.waitForURL(/\/kontakte\/[0-9a-f-]{36}/);
+  await expect(page.getByRole("heading", { name: "Versionen" })).toBeVisible();
+  await warteAufSeite(page);
+  // Nach dem Umschalten steht die Rolle wieder wie gespeichert
+  await page.getByLabel("Lieferant", { exact: true }).uncheck();
+  await page.getByLabel("Lieferant", { exact: true }).check();
+  await ohneRueckfrageNach("Rechnungen", /\/rechnungen$/);
+
+  await page.goBack();
+  await page.waitForURL(/\/kontakte\/[0-9a-f-]{36}/);
+  await weitereAngabenOeffnen(page);
+  const kreditor = page.getByLabel("DATEV-Kreditor", { exact: true });
+  await expect(kreditor).toHaveAttribute("placeholder", /^nächste freie: 7\d{4}$/);
+  const vorschlag = (await kreditor.getAttribute("placeholder"))!.replace(/\D/g, "");
+  await page.getByRole("button", { name: "Nummer vergeben: Kreditor" }).click();
+  await navigation("Rechnungen").click();
+  await expect(rueckfrage()).toBeVisible();
+  await rueckfrage().getByRole("button", { name: "Abbrechen" }).click();
+  await expect(kreditor).toHaveValue(vorschlag);
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(page.getByText("Gespeichert.")).toBeVisible();
+  await expect(page.locator("details.weitere-angaben > summary")).toContainText(`DATEV-Kreditor ${vorschlag}`);
+  await ohneRueckfrageNach("Rechnungen", /\/rechnungen$/);
+});
+
 // Der Browser fragt, wenn die Seite beforeunload abbricht; Chromium zeigt den Dialog in einem Test nicht verlässlich, das Abbrechen schon
 const haeltAuf = () =>
   page.evaluate(() => {
@@ -242,6 +287,105 @@ test("Kontakt im Dialog des Editors: das Formular darin hält die Seite nicht zu
   expect(await haeltAuf()).toBe(false);
 });
 
+test("Festschreiben nach Änderung in einem zweiten Tab: der Entwurf bleibt, mit Hinweis", async () => {
+  await go("/rechnungen/neu");
+  await kundeWaehlen(page);
+  await bezeichnungFeld(page, 1).fill("Beratung zwei Tabs");
+  await page.getByLabel("Menge Position 1").fill("2");
+  await page.getByLabel(/Einzelpreis (netto|brutto) Position 1/).fill("150");
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await page.waitForURL(/rechnungen\/[0-9a-f-]{36}$/);
+  await warteAufSeite(page);
+
+  // Zweiter Tab: andere Menge speichern, während der erste den alten Stand zeigt
+  const zweiter = await page.context().newPage();
+  await gehe(zweiter, new URL(page.url()).pathname);
+  await zweiter.getByLabel("Menge Position 1").fill("3");
+  await zweiter.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(zweiter.getByText("Entwurf gespeichert.")).toBeVisible();
+  await zweiter.close();
+
+  await page.getByRole("button", { name: "Festschreiben" }).click();
+  await bestaetigen(page, "Festschreiben");
+  await expect(page.getByText(/zwischenzeitlich geändert/)).toBeVisible();
+  await expect(page.getByText(/Festgeschrieben/)).toHaveCount(0);
+  // Neu geladen zeigt der Editor den Stand des zweiten Tabs, und der lässt sich festschreiben
+  await page.reload();
+  await warteAufSeite(page);
+  await expect(page.getByLabel("Menge Position 1")).toHaveValue("3");
+  await page.getByRole("button", { name: "Festschreiben" }).click();
+  await bestaetigen(page, "Festschreiben");
+  await expect(page.getByText(/Festgeschrieben/).first()).toBeVisible({ timeout: 30_000 });
+});
+
 test("Keine Fehler im Browser", async () => {
   expect(pageErrors).toEqual([]);
+});
+
+test("Rechnungspositionen übernehmen die Vorbelegung und behalten eine Abweichung (#2521)", async () => {
+  const sql = testClient(databaseUrlFuer(DURCHLAUF), { max: 1 });
+  try {
+    await sql.begin(async (tx) => {
+      await tx`select set_config('haben.actor', 'e2e-rechnung-kost', true)`;
+      await tx`insert into cost_centers (dimension, code, name, created_by)
+        values ('kost1', 'PROJEKT', 'Standardprojekt', 'e2e-rechnung-kost'),
+          ('kost1', 'ABWEICHEND', 'Sonderleistung', 'e2e-rechnung-kost'),
+          ('kost2', 'NORD', 'Standort Nord', 'e2e-rechnung-kost')`;
+      await tx`insert into articles (description, unit, unit_price, tax_rate)
+        values ('Beratung vom Katalog', 'Std.', 6000, 1900)`;
+    });
+  } finally {
+    await sql.end();
+  }
+  await go("/rechnungen/neu");
+  await kundeWaehlen(page);
+  const abschnitt = page.getByRole("heading", { name: "Kostenstellen", exact: true });
+  const kost1 = (i: number) => page.getByLabel(`KOST1 Position ${i}`, { exact: true });
+  const kost2 = (i: number) => page.getByLabel(`KOST2 Position ${i}`, { exact: true });
+  await expect(kost1(1)).toBeHidden();
+  await abschnitt.click();
+  await expect(page.getByRole("combobox", { name: "KOST1 für neue Positionen", exact: true })).toHaveAttribute("aria-haspopup", "listbox");
+
+  await pickOption(kost1(1), "PROJEKT Standardprojekt");
+  await editorAbschnittOeffnen(page, "Rechnungsart, E-Rechnung und Sprache");
+  const rechnungsart = page.getByLabel("Rechnungsart", { exact: true });
+  await pickOption(rechnungsart, "Abschlagsrechnung");
+  await kost1(1).press("Alt+ArrowDown");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await expect(kost1(1)).toHaveText("Ohne Kostenstelle");
+  await expect(kost1(1)).toBeFocused();
+  await pickOption(rechnungsart, "Rechnung");
+  await pickOption(page.getByLabel("KOST1 für neue Positionen", { exact: true }), "PROJEKT Standardprojekt");
+  await pickOption(page.getByLabel("KOST2 für neue Positionen", { exact: true }), "NORD Standort Nord");
+  await page.getByRole("button", { name: "Positionen ohne Zuordnung vorbelegen", exact: true }).click();
+  await pickOption(kost1(1), "ABWEICHEND Sonderleistung");
+  await pickOption(kost2(1), "Ohne Kostenstelle");
+  await page.getByLabel("Aus dem Artikelkatalog einfügen").fill("Beratung vom Katalog");
+  await page.getByRole("option", { name: /Beratung vom Katalog/ }).click();
+  await expect(bezeichnungFeld(page, 1)).toHaveValue("Beratung vom Katalog");
+  await expect(kost1(1)).toHaveText("ABWEICHEND Sonderleistung");
+  await expect(kost2(1)).toHaveText("Ohne Kostenstelle");
+  await pickOption(kost1(1), "PROJEKT Standardprojekt");
+  await pickOption(kost2(1), "NORD Standort Nord");
+
+  await page.getByRole("button", { name: "Position hinzufügen", exact: true }).click();
+  await bezeichnungFeld(page, 2).fill("Einrichtung");
+  await page.getByLabel(/Einzelpreis (netto|brutto) Position 2/).fill("40,00");
+  await expect(kost1(2)).toHaveText("PROJEKT Standardprojekt");
+  await pickOption(kost1(2), "ABWEICHEND Sonderleistung");
+  await pickOption(kost2(2), "Ohne Kostenstelle");
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await page.waitForURL(/\/rechnungen\/[0-9a-f-]{36}$/);
+
+  await page.reload();
+  await warteAufHydrierung(page);
+  await abschnitt.click();
+  await expect(kost1(1)).toHaveText("PROJEKT Standardprojekt");
+  await expect(kost2(1)).toHaveText("NORD Standort Nord");
+  await expect(kost1(2)).toHaveText("ABWEICHEND Sonderleistung");
+  await expect(kost2(2)).toHaveText("Ohne Kostenstelle");
+  await page.getByRole("button", { name: "Position hinzufügen", exact: true }).click();
+  await expect(kost1(3)).toHaveText("PROJEKT Standardprojekt");
+  await expect(kost2(3)).toHaveText("NORD Standort Nord");
 });

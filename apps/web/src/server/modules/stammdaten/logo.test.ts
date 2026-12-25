@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+import { pdfOf } from "../../test-erzeugtes-pdf.ts";
 
 describe.skipIf(!testDatabaseUrl)("Firmenlogo (Postgres)", () => {
   let logo: typeof import("./logo.ts");
   let quotes: typeof import("../rechnungen/quotes.ts");
+  let quoteDrafts: typeof import("../rechnungen/quote-drafts.ts");
   let contacts: typeof import("./contacts.ts");
   let sql: postgres.Sql;
   const actor = "test-user";
@@ -16,6 +18,7 @@ describe.skipIf(!testDatabaseUrl)("Firmenlogo (Postgres)", () => {
     sql = await setupTestDb({ echtePdf: true });
     logo = await import("./logo.ts");
     quotes = await import("../rechnungen/quotes.ts");
+    quoteDrafts = await import("../rechnungen/quote-drafts.ts");
     contacts = await import("./contacts.ts");
   }, 30_000);
 
@@ -24,7 +27,7 @@ describe.skipIf(!testDatabaseUrl)("Firmenlogo (Postgres)", () => {
   });
 
   beforeEach(async () => {
-    await leeren(sql)`truncate company_logo, quote_lines, quotes, quote_number_counters, contact_versions, contacts, company cascade`;
+    await leeren(sql)`truncate letterhead_profiles, quote_lines, quotes, quote_number_counters, contact_versions, contacts, company cascade`;
     await sql`insert into company (id, name, strasse, plz, ort, email, steuernummer, bundesland, iban)
       values (1, 'Testfirma', 'Musterstraße 1', '93047', 'Regensburg', 'rechnung@example.com', '198/113/10010', 'BY', 'DE89370400440532013000')`;
   });
@@ -37,10 +40,11 @@ describe.skipIf(!testDatabaseUrl)("Firmenlogo (Postgres)", () => {
     await logo.saveLogo(actor, png);
     expect((await logo.loadLogo())?.format).toBe("png");
     expect((await logo.logoInfo())?.sha256).toMatch(/^[0-9a-f]{64}$/);
-    const log = await sql`select action, new_value from audit_log where table_name = 'company_logo' order by id`;
-    expect(log.map((r) => r.action)).toEqual(["INSERT", "UPDATE"]);
-    expect(log[0]!.new_value).not.toHaveProperty("logo");
-    expect(log[0]!.new_value).toHaveProperty("sha256");
+    const log = await sql`select action, new_value from audit_log where table_name = 'letterhead_profiles' order by id`;
+    // Das erste Logo legt das Standardprofil an (#245), jedes Speichern ändert es
+    expect(log.map((r) => r.action)).toEqual(["INSERT", "UPDATE", "UPDATE"]);
+    expect(log[1]!.new_value).not.toHaveProperty("logo");
+    expect(log[1]!.new_value).toHaveProperty("logo_sha256");
     await logo.removeLogo(actor);
     expect(await logo.logoInfo()).toBeNull();
   });
@@ -60,7 +64,7 @@ describe.skipIf(!testDatabaseUrl)("Firmenlogo (Postgres)", () => {
       defaultFormat: null,
     });
     const draft = () =>
-      quotes.createQuoteDraft(actor, {
+      quoteDrafts.createQuoteDraft(actor, {
         contactId: contact.id,
         issueDate: "2026-10-01",
         validUntil: "2026-10-31",
@@ -72,7 +76,7 @@ describe.skipIf(!testDatabaseUrl)("Firmenlogo (Postgres)", () => {
     const ohne = await quotes.finalizeQuote(actor, (await draft()).id);
     await logo.saveLogo(actor, png);
     const mit = await quotes.finalizeQuote(actor, (await draft()).id);
-    expect(pdfText(ohne.pdf)).not.toContain("/Subtype /Image");
-    expect(pdfText(mit.pdf)).toContain("/Subtype /Image");
+    expect(pdfText(await pdfOf(ohne))).not.toContain("/Subtype /Image");
+    expect(pdfText(await pdfOf(mit))).toContain("/Subtype /Image");
   });
 });

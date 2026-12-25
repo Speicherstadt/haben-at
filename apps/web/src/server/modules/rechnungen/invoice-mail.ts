@@ -1,42 +1,31 @@
-import {
-  DUNNING_LEVELS,
-  formatEuro,
-  formatPercent,
-  invoiceTemplateKind,
-  joinEmails,
-  type MAIL_PLACEHOLDERS,
-  MAX_EMAIL_RECIPIENTS,
-  skontoFristen,
-  splitEmails,
-  legalInfo,
-  type DunningLevel,
-  type MailTemplateKind,
-} from "@haben/core";
-import { invoiceFilename, invoiceKindTitle, legalLines, texts, type Language } from "@haben/dokumente";
+import { invoiceTemplateKind, joinEmails, MAX_EMAIL_RECIPIENTS, splitEmails, legalInfo, type DunningLevel, type MailTemplateKind } from "@haben/core";
+import { invoiceFilename, legalLines, texts, type Language } from "@haben/dokumente";
 import { and, desc, eq, or } from "drizzle-orm";
 import { z } from "zod";
-import { loadCompany, type Company } from "../stammdaten/index.ts";
+import type { Company } from "../stammdaten/index.ts";
 import { db, schema } from "../../db/index.ts";
 import { MAX_INVOICE_ATTACHMENTS } from "./attachment-limit.ts";
+import { dunningFilename } from "./dunning.ts";
 import { attachmentsForMail, listInvoiceAttachments } from "./attachments.ts";
 import { listQuoteAttachments, quoteAttachmentsForMail } from "./quote-attachments.ts";
-import { invoiceDocumentTotals } from "./invoice-taxes.ts";
-import { invoiceTitle, withCurrentBuyer } from "./invoice-document.ts";
-import { escapeHtml, loadMailSettings, MailError, send } from "../mail/index.ts";
-import { fillTemplate, kundenNamen } from "./beleg-platzhalter.ts";
-import { mailChoices } from "./mail-vorlagen.ts";
+import { withCurrentBuyer } from "./invoice-document.ts";
+import { copyAddress, escapeHtml, MailError, send } from "../mail/index.ts";
+import { fillTemplate } from "./beleg-platzhalter.ts";
+import { belegVersand, mailChoices, markenAbsender } from "./mail-vorlagen.ts";
+import { displayGross, dunningValues, invoiceValues, quoteValues } from "./mail-werte.ts";
+import { replacedByNumber } from "./quote-revision.ts";
+import { quoteFilename } from "./quotes.ts";
 import { ansprechpartnerEmailOf, empfaengerMitQuelle } from "./mail-empfaenger.ts";
+import { generatedPdf, generatedPdfAttachment } from "../../erzeugtes-pdf.ts";
 
 /**
  * Rechnungen, Angebote und Mahnungen per E-Mail: Empfänger aus der Rechnung bzw. dem Kontakt, Betreff und Text aus
  * der Vorlage der Art in der Sprache des Belegs oder einer benannten zur Wahl (mailTemplateChoices in @haben/core), PDF und bei XRechnung das XML im
- * Anhang. Jeder Versand steht im Mail-Protokoll.
+ * Anhang. Absender und Vorlagen kommen zuerst aus dem Markenprofil des Belegs (#245, belegVersand). Jeder Versand steht im Mail-Protokoll.
  */
 
 // Dieselbe Ersetzung wie in Einleitung und Hinweis der Belege (#1334)
 export { fillTemplate };
-
-const germanDate = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 
 /** Text in einfaches HTML: Absätze und Zeilenumbrüche, alles escaped */
 export function textToHtml(text: string): string {
@@ -100,6 +89,11 @@ export const invoiceMailSchema = outgoingMailSchema.extend({
 
 export type InvoiceMail = z.input<typeof invoiceMailSchema>;
 
+function blindCopy({ copyToMe }: { copyToMe: boolean }, settings: Parameters<typeof copyAddress>[0]) {
+  const bcc = copyToMe ? copyAddress(settings) : "";
+  return bcc ? { bcc } : {};
+}
+
 /** Zusätzliche Anhänge zur Auswahl im Formular */
 const choosable = (list: { id: string; filename: string; size: number }[]) => list.map(({ id, filename, size }) => ({ id, filename, size }));
 
@@ -110,58 +104,11 @@ async function loadInvoice(id: string) {
   return { ...invoice, number: invoice.number };
 }
 
-/** Betrag für die E-Mail in der Währung der Rechnung, wie auf dem PDF */
-async function displayGross(invoice: typeof schema.invoices.$inferSelect): Promise<string> {
-  const gross = invoice.currency === "EUR" ? invoice.gross : (await invoiceDocumentTotals(invoice.id)).gross;
-  return texts(invoice.language, invoice.currency).money(gross);
-}
-
-/** Skontostufen der Rechnung für {zahlbar}: Frist und Satz, ohne Betrag */
-function skontoTerms(invoice: typeof schema.invoices.$inferSelect) {
-  return invoice.kind === "rechnung" ? skontoFristen(invoice.skonto, invoice.issueDate, invoice.gross) : [];
-}
-
-/** Werte aus dem Beleg. Den Absender ergänzt mailChoices für alle Vorlagen aus der Sitzung. */
-type MailValues<G extends keyof typeof MAIL_PLACEHOLDERS> = Record<Exclude<keyof (typeof MAIL_PLACEHOLDERS)[G], "absender">, string>;
-
-function invoiceValues(invoice: typeof schema.invoices.$inferSelect, firma: string, betrag: string, language = invoice.language): MailValues<"rechnung"> {
-  const skonto = skontoTerms(invoice);
-  // #2635: Lastschriften und bereits bezahlte Rechnungen dürfen keine weitere Zahlung anfordern.
-  const zahlbar = invoice.kind === "rechnung" && invoice.gross > 0 && invoice.paymentMethod === "ueberweisung";
-  if (language === "en") {
-    const t = texts("en");
-    const discounts = skonto.map((s) => ` or by ${t.date(s.until)} less ${t.percent(s.percent)} cash discount`).join("");
-    return {
-      art: invoiceKindTitle(t, invoice),
-      nummer: invoice.number ?? "",
-      datum: t.date(invoice.issueDate),
-      betrag,
-      faellig: t.date(invoice.dueDate),
-      zahlbar: zahlbar ? `, payable by ${t.date(invoice.dueDate)}${discounts ? ` without deduction${discounts}` : ""}` : "",
-      ...kundenNamen(invoice.buyer),
-      firma,
-    };
-  }
-  return {
-    art: invoiceTitle(invoice),
-    nummer: invoice.number ?? "",
-    datum: germanDate(invoice.issueDate),
-    betrag,
-    faellig: germanDate(invoice.dueDate),
-    zahlbar: zahlbar ? `, zahlbar bis zum ${germanDate(invoice.dueDate)}${skonto.length > 0 ? ` ohne Abzug${germanDiscounts(skonto)}` : ""}` : "",
-    ...kundenNamen(invoice.buyer),
-    firma,
-  };
-}
-
-function germanDiscounts(skonto: ReturnType<typeof skontoTerms>): string {
-  return skonto.map((s) => ` oder bis zum ${germanDate(s.until)} abzüglich ${formatPercent(s.percent)} Skonto`).join("");
-}
-
 /** PDF und bei XRechnung das XML; nur für festgeschriebene Rechnungen (loadInvoice), die eine Nummer haben */
-function invoiceAttachments(invoice: typeof schema.invoices.$inferSelect & { number: string }) {
+async function invoiceAttachments(invoice: typeof schema.invoices.$inferSelect & { number: string }) {
   const attachments: { filename: string; content: Buffer | string; contentType: string }[] = [];
-  if (invoice.pdf) attachments.push({ filename: invoiceFilename(invoice, "pdf"), content: Buffer.from(invoice.pdf), contentType: "application/pdf" });
+  const pdf = await generatedPdf(invoice.pdf, invoice.pdfSha256);
+  if (pdf) attachments.push({ filename: invoiceFilename(invoice, "pdf"), content: pdf, contentType: "application/pdf" });
   // ZUGFeRD trägt das XML im PDF; XRechnung braucht es als eigene Datei
   if (invoice.xml && invoice.format !== "zugferd") {
     attachments.push({ filename: invoiceFilename(invoice, "xml"), content: invoice.xml, contentType: "application/xml" });
@@ -171,9 +118,11 @@ function invoiceAttachments(invoice: typeof schema.invoices.$inferSelect & { num
 
 /** Vorschlag für das Formular: Empfänger, Betreff und Text aus der Vorlage */
 export async function invoiceMailDraft(invoiceId: string, senderName = "") {
-  const [invoice, company, settings] = await Promise.all([loadInvoice(invoiceId), loadCompany(), loadMailSettings()]);
-  const values = invoiceValues(invoice, company.name, await displayGross(invoice));
-  const templates = mailChoices(settings, invoiceTemplateKind(invoice), invoice.language, values, senderName);
+  const invoice = await loadInvoice(invoiceId);
+  const versand = await belegVersand(invoice);
+  const { company, settings } = versand;
+  const values = invoiceValues(invoice, await displayGross(invoice));
+  const templates = mailChoices(versand, invoiceTemplateKind(invoice), invoice.language, values, senderName);
   const empfaenger = await empfaengerMitQuelle(invoice);
   return {
     to: empfaenger.to,
@@ -183,27 +132,31 @@ export async function invoiceMailDraft(invoiceId: string, senderName = "") {
     templates,
     ansprechpartnerEmail: ansprechpartnerEmailOf(invoice.buyer),
     signature: legalSignature(company, invoice.language),
-    attachments: invoiceAttachments(invoice).map((a) => a.filename),
+    attachments: (await invoiceAttachments(invoice)).map((a) => a.filename),
     /** Zusätzliche Anhänge an der Rechnung zur Auswahl */
     extraAttachments: choosable(await listInvoiceAttachments(invoiceId)),
+    absender: markenAbsender(versand),
     configured: Boolean(settings),
+    copyPossible: copyAddress(settings) !== "",
   };
 }
 
 /** Versand mit PDF (und bei XRechnung XML) und den ausgewählten Zusatzanhängen; das Protokoll nennt alle Dateinamen */
 export async function sendInvoiceMail(actor: string, invoiceId: string, input: InvoiceMail) {
   const mail = invoiceMailSchema.parse(input);
-  const [invoice, settings, company] = await Promise.all([loadInvoice(invoiceId), loadMailSettings(), loadCompany()]);
+  const invoice = await loadInvoice(invoiceId);
+  const { settings, company, marke } = await belegVersand(invoice);
   if (!settings) throw new MailError("Es ist kein E-Mail-Zugang eingerichtet (Einstellungen › E-Mail-Versand).");
   const extra = await attachmentsForMail(invoiceId, mail.attachmentIds);
   return send(actor, {
     kind: "rechnung",
     to: mail.to,
     ...(mail.ansprechpartnerCopy && ansprechpartnerEmailOf(invoice.buyer) ? { cc: ansprechpartnerEmailOf(invoice.buyer) } : {}),
-    ...(mail.copyToMe ? { bcc: settings.fromAddress } : {}),
+    ...blindCopy(mail, settings),
+    ...(marke ? { absender: marke } : {}),
     subject: mail.subject,
     ...mailBody(mail.body, legalSignature(company, invoice.language)),
-    attachments: [...invoiceAttachments(invoice), ...extra],
+    attachments: [...(await invoiceAttachments(invoice)), ...extra],
     invoiceId,
   });
 }
@@ -224,24 +177,13 @@ async function loadDunning(id: string) {
   return { dunning, invoice: invoice.buyer ? { ...invoice, buyer: await withCurrentBuyer(db, invoice.buyer, invoice.contactId) } : invoice };
 }
 
-/** Mahnungen sind deutsch (auch das PDF), also auch Datum und Art in der Mail, selbst bei einer englischen Rechnung */
-function dunningValues(dunning: typeof schema.dunnings.$inferSelect, invoice: typeof schema.invoices.$inferSelect, firma: string): MailValues<"mahnung"> {
-  return {
-    ...invoiceValues(invoice, firma, formatEuro(dunning.total), "de"),
-    stufe: DUNNING_LEVELS[dunning.level as DunningLevel].label,
-    betrag: formatEuro(dunning.total),
-    frist: germanDate(dunning.dueDate),
-  };
-}
-
-/** Wie beim Download: Zahlungserinnerung-2026-001.pdf */
-const dunningFilename = (dunning: typeof schema.dunnings.$inferSelect, number: string) =>
-  `${DUNNING_LEVELS[dunning.level as DunningLevel].title.replace(/ /g, "-")}-${number}.pdf`;
-
 export async function dunningMailDraft(dunningId: string, senderName = "") {
-  const [{ dunning, invoice }, company, settings] = await Promise.all([loadDunning(dunningId), loadCompany(), loadMailSettings()]);
-  const values = dunningValues(dunning, invoice, company.name);
-  const templates = mailChoices(settings, `mahnung-${dunning.level as DunningLevel}` satisfies MailTemplateKind, "de", values, senderName);
+  const { dunning, invoice } = await loadDunning(dunningId);
+  const versand = await belegVersand(invoice);
+  const { company, settings } = versand;
+  const values = dunningValues(dunning, invoice);
+  const kind: MailTemplateKind = `mahnung-${dunning.level as DunningLevel}`;
+  const templates = mailChoices(versand, kind, "de", values, senderName, invoice.documentType);
   const empfaenger = await empfaengerMitQuelle(invoice, "mahnung");
   return {
     to: empfaenger.to,
@@ -251,23 +193,27 @@ export async function dunningMailDraft(dunningId: string, senderName = "") {
     templates,
     ansprechpartnerEmail: ansprechpartnerEmailOf(invoice.buyer),
     signature: legalSignature(company),
-    attachments: [dunningFilename(dunning, invoice.number!)],
+    attachments: [dunningFilename(dunning.level as DunningLevel, invoice.number!, company.name)],
+    absender: markenAbsender(versand),
     configured: Boolean(settings),
+    copyPossible: copyAddress(settings) !== "",
   };
 }
 
 export async function sendDunningMail(actor: string, dunningId: string, input: OutgoingMail) {
   const mail = outgoingMailSchema.parse(input);
-  const [{ dunning, invoice }, settings, company] = await Promise.all([loadDunning(dunningId), loadMailSettings(), loadCompany()]);
+  const { dunning, invoice } = await loadDunning(dunningId);
+  const { settings, company, marke } = await belegVersand(invoice);
   if (!settings) throw new MailError("Es ist kein E-Mail-Zugang eingerichtet (Einstellungen › E-Mail-Versand).");
   return send(actor, {
     kind: "mahnung",
     to: mail.to,
     ...(mail.ansprechpartnerCopy && ansprechpartnerEmailOf(invoice.buyer) ? { cc: ansprechpartnerEmailOf(invoice.buyer) } : {}),
-    ...(mail.copyToMe ? { bcc: settings.fromAddress } : {}),
+    ...blindCopy(mail, settings),
+    ...(marke ? { absender: marke } : {}),
     subject: mail.subject,
     ...mailBody(mail.body, legalSignature(company)),
-    attachments: [{ filename: dunningFilename(dunning, invoice.number!), content: Buffer.from(dunning.pdf), contentType: "application/pdf" }],
+    attachments: [await generatedPdfAttachment(dunningFilename(dunning.level as DunningLevel, invoice.number!, company.name), dunning)],
     invoiceId: invoice.id,
     dunningId,
   });
@@ -306,39 +252,20 @@ export async function invoicesSentByMail(): Promise<Set<string>> {
 async function loadQuote(id: string) {
   const [quote] = await db.select().from(schema.quotes).where(eq(schema.quotes.id, id));
   if (!quote) throw new MailError("Angebot nicht gefunden.");
-  if (quote.status !== "final" || !quote.number || !quote.pdf) throw new MailError("Nur festgeschriebene Angebote lassen sich versenden.");
+  if (quote.status !== "final" || !quote.number || !(quote.pdf || quote.pdfSha256)) throw new MailError("Nur festgeschriebene Angebote lassen sich versenden.");
+  // Nur die jüngste Fassung geht hinaus, sonst bekäme der Kunde einen veralteten Preis (#1570)
+  const nachfolger = await replacedByNumber(id);
+  if (nachfolger) throw new MailError(`Das Angebot ist ersetzt durch ${nachfolger}; sende die jüngste Revision.`);
   return quote;
-}
-
-function quoteValues(quote: typeof schema.quotes.$inferSelect, firma: string): MailValues<"angebot"> {
-  // Betrag in der Währung des Angebots, wie auf dem PDF (#2063); gross steht schon darin
-  const betrag = texts(quote.language, quote.currency).money(quote.gross);
-  if (quote.language === "en") {
-    const t = texts("en");
-    return {
-      nummer: quote.number ?? "",
-      datum: t.date(quote.issueDate),
-      gueltig: t.date(quote.validUntil),
-      betrag,
-      ...kundenNamen(quote.buyer),
-      firma,
-    };
-  }
-  return {
-    nummer: quote.number ?? "",
-    datum: germanDate(quote.issueDate),
-    gueltig: germanDate(quote.validUntil),
-    betrag,
-    ...kundenNamen(quote.buyer),
-    firma,
-  };
 }
 
 /** Vorschlag für das Formular beim Angebot */
 export async function quoteMailDraft(quoteId: string, senderName = "") {
-  const [quote, company, settings] = await Promise.all([loadQuote(quoteId), loadCompany(), loadMailSettings()]);
-  const values = quoteValues(quote, company.name);
-  const templates = mailChoices(settings, "angebot", quote.language, values, senderName);
+  const quote = await loadQuote(quoteId);
+  const versand = await belegVersand(quote);
+  const { company, settings } = versand;
+  const values = quoteValues(quote);
+  const templates = mailChoices(versand, "angebot", quote.language, values, senderName);
   const empfaenger = await empfaengerMitQuelle(quote, "angebot");
   return {
     to: empfaenger.to,
@@ -347,26 +274,30 @@ export async function quoteMailDraft(quoteId: string, senderName = "") {
     body: templates[0]!.body,
     templates,
     signature: legalSignature(company, quote.language),
-    attachments: [`Angebot-${quote.number}.pdf`],
+    attachments: [quoteFilename(quote)],
     /** Zusätzliche Anhänge am Angebot zur Auswahl */
     extraAttachments: choosable(await listQuoteAttachments(quoteId)),
+    absender: markenAbsender(versand),
     configured: Boolean(settings),
+    copyPossible: copyAddress(settings) !== "",
   };
 }
 
 /** Versand mit dem PDF und den ausgewählten Zusatzanhängen; das Protokoll nennt alle Dateinamen */
 export async function sendQuoteMail(actor: string, quoteId: string, input: InvoiceMail) {
   const mail = invoiceMailSchema.parse(input);
-  const [quote, settings, company] = await Promise.all([loadQuote(quoteId), loadMailSettings(), loadCompany()]);
+  const quote = await loadQuote(quoteId);
+  const { settings, company, marke } = await belegVersand(quote);
   if (!settings) throw new MailError("Es ist kein E-Mail-Zugang eingerichtet (Einstellungen › E-Mail-Versand).");
   const extra = await quoteAttachmentsForMail(quoteId, mail.attachmentIds);
   return send(actor, {
     kind: "angebot",
     to: mail.to,
-    ...(mail.copyToMe ? { bcc: settings.fromAddress } : {}),
+    ...blindCopy(mail, settings),
+    ...(marke ? { absender: marke } : {}),
     subject: mail.subject,
     ...mailBody(mail.body, legalSignature(company, quote.language)),
-    attachments: [{ filename: `Angebot-${quote.number}.pdf`, content: Buffer.from(quote.pdf!), contentType: "application/pdf" }, ...extra],
+    attachments: [await generatedPdfAttachment(quoteFilename(quote), quote), ...extra],
     quoteId,
   });
 }

@@ -16,6 +16,14 @@ describe("Skripte im Laufzeit-Image (laufzeit.ts)", () => {
     expect(SKRIPTE).toEqual(expect.arrayContaining(pfade));
   });
 
+  it("enthält jedes Skript, das der Befehl haben startet, unter seinem Pfad aus dem Repository", () => {
+    const pfade = [...lesen("deploy/haben.sh").matchAll(/\bbun (\S+\.(?:ts|js))\b/g)].map(([, p]) => imRepo(p!));
+    expect(pfade).toContain("apps/web/.output/haben-cli.js");
+    const skripte = pfade.filter((pfad) => pfad.endsWith(".ts"));
+    expect(skripte.length).toBeGreaterThan(0);
+    expect(SKRIPTE).toEqual(expect.arrayContaining(skripte));
+  });
+
   it("enthält den ERiC-Worker und den Render-Worker aus den Pfaden im Containerfile", () => {
     const containerfile = lesen("Containerfile");
     const env = (name: string) => containerfile.match(new RegExp(`${name}=(\\S+)`))?.[1];
@@ -37,6 +45,12 @@ describe("Skripte im Laufzeit-Image (laufzeit.ts)", () => {
         .replace(/\/\*[\s\S]*?\*\//, "")
         .trim(),
     ).toBe('import "@speicherstadt/pdf/worker";');
+  });
+
+  it("enthält den isolierten Prozess für die Prüfung von PDF-Briefpapier", () => {
+    const pfad = lesen("Containerfile").match(/BRIEFPAPIER_PDF_WORKER_PATH=(\S+)/)?.[1];
+    expect(pfad).toBeTruthy();
+    expect(SKRIPTE).toContain(imRepo(pfad ?? ""));
   });
 
   it("enthält jedes Skript, das die Doku im Container starten lässt", () => {

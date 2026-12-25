@@ -1,5 +1,5 @@
 import { ACCOUNTS, type Cents, type KontoSaldo, type Kontenrahmen } from "@haben/core";
-import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, min, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 
@@ -35,6 +35,31 @@ export async function activeOpenings(q: Q = db): Promise<Eroeffnung[]> {
     .where(and(eq(e.sourceType, "eroeffnung"), isNull(e.reversesId), isNull(reversal.id)))
     .orderBy(asc(e.date));
   return rows.map((r) => ({ ...r, ausStapel: Boolean(r.ausStapel) }));
+}
+
+export interface BeginnDerBuecher {
+  /** Tag der ersten Buchung, ohne stornierte Eröffnungen; null ohne Buchung */
+  date: string | null;
+  /** Beginnen die Bücher mit einer Eröffnung? Dann bestand der Betrieb schon vorher */
+  eroeffnung: boolean;
+}
+
+/**
+ * Tag, an dem die Bücher beginnen, und ob mit einer Eröffnung. Nur dann übernimmt sie einen älteren Betrieb: nicht die
+ * Eröffnungsbilanz beim Wechsel von der EÜR zur Bilanz, sie steht nach den Buchungen, die Haben schon führt. Eine
+ * stornierte Eröffnung zählt nicht, auch nicht ihr Tag; ihre Gegenbuchung trägt dieselbe Herkunft (Review #3879).
+ */
+export async function beginnDerBuecher(q: Q = db): Promise<BeginnDerBuecher> {
+  const [[andere], [eroeffnung]] = await Promise.all([
+    q
+      .select({ date: min(e.date) })
+      .from(e)
+      .where(ne(e.sourceType, "eroeffnung")),
+    activeOpenings(q),
+  ]);
+  const ersteAndere = andere?.date ?? null;
+  if (eroeffnung && (ersteAndere === null || eroeffnung.date <= ersteAndere)) return { date: eroeffnung.date, eroeffnung: true };
+  return { date: ersteAndere, eroeffnung: false };
 }
 
 /**
@@ -129,7 +154,25 @@ export async function openingCash(q: Q = db): Promise<{ date: string; amount: Ce
     .where(and(eq(e.sourceType, "eroeffnung"), or(kasse("SKR03"), kasse("SKR04"))))
     .groupBy(e.date)
     .orderBy(asc(e.date));
-  return rows.map((r) => ({ date: r.date, amount: Number(r.amount) })).filter((r) => r.amount !== 0);
+  const result = rows.map((r) => ({ date: r.date, amount: Number(r.amount) }));
+  // Erster Tag des Wirtschaftsjahres des Wechsels, wie die Datenbank ihn rechnet (drizzle/0491)
+  const [wechsel] = await q
+    .select({ date: sql<string>`haben_wirtschaftsjahr_von(${schema.accountingTransitions.year})::text` })
+    .from(schema.accountingTransitions)
+    .limit(1);
+  if (wechsel) {
+    // Der geprüfte Anfangsbestand ersetzt die EÜR-Kasse; er ist keine weitere Bareinlage.
+    const { date } = wechsel;
+    const [bar] = await q
+      .select({ saldo: sql<string>`coalesce(sum(${schema.cashEntries.amount}),0)` })
+      .from(schema.cashEntries)
+      .where(lt(schema.cashEntries.date, date));
+    const vorher = Number(bar?.saldo ?? 0) + result.filter((r) => r.date < date).reduce((sum, r) => sum + r.amount, 0);
+    const anfang = result.find((r) => r.date === date);
+    if (anfang) anfang.amount -= vorher;
+    else if (vorher !== 0) result.push({ date, amount: -vorher });
+  }
+  return result.filter((r) => r.amount !== 0);
 }
 
 /** Gibt es nach `date` schon eine Eröffnung? Dann beginnen die Bücher dort, davor lässt sich nichts buchen */
@@ -139,5 +182,13 @@ export async function openingAfter(q: Q, date: string): Promise<string | null> {
     .from(e)
     .where(and(eq(e.sourceType, "eroeffnung"), gt(e.date, date)))
     .limit(1);
-  return row?.date ?? null;
+  if (row) return row.date;
+  // Auch eine vollständig geprüfte Null-Eröffnung beginnt Bücher, braucht aber keine künstlichen Journalzeilen.
+  const beginnt = sql<string>`haben_wirtschaftsjahr_von(${schema.accountingTransitions.year})`;
+  const [beginn] = await q
+    .select({ date: sql<string>`${beginnt}::text` })
+    .from(schema.accountingTransitions)
+    .where(and(isNull(schema.accountingTransitions.openingEntryId), sql`${beginnt} > ${date}::date`))
+    .limit(1);
+  return beginn?.date ?? null;
 }

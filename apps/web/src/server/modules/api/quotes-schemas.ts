@@ -1,12 +1,24 @@
-import { inCents, QUOTE_LINE_KINDS, QUOTE_VALID_DAYS, type QuoteListStatus } from "@haben/core";
+import { inCents, inMillis, QUOTE_LINE_KINDS, QUOTE_VALID_DAYS, type QuoteListStatus } from "@haben/core";
 import { z } from "zod";
 import { externalReferenceSchema, quoteDraftSchema } from "../rechnungen/index.ts";
-import { CENTS, invoiceSchema, isoDate, lineInputSchema, optional, page, pageQuery, requestSchemas, responseSchemas, timestamp } from "./schemas.ts";
+import {
+  CENTS,
+  invoiceSchema,
+  isoDate,
+  lineInputSchema,
+  lineSchema,
+  optional,
+  page,
+  pageQuery,
+  requestSchemas,
+  responseSchemas,
+  timestamp,
+} from "./schemas.ts";
 
 /*
  * Schemas der REST-API für Angebote (#297): lesen, Entwürfe anlegen und ändern. Positionen, Steuerangaben und Referenzen
- * beschreibt sie wie bei der Rechnung. Rabatte und Zahlungsplan setzt wie bei der Rechnung nur die Oberfläche; sie stecken
- * in net und gross, einzeln weist die API sie nicht aus.
+ * beschreibt sie wie bei der Rechnung. Rabatte und Zahlungsplan setzt nur die Oberfläche; sie stecken in net und gross,
+ * einzeln weist die API sie nicht aus.
  */
 
 const invoiceFields = invoiceSchema.shape;
@@ -51,7 +63,7 @@ const quoteDraftApiFields = {
     .describe(
       "Abweichende Lieferanschrift wie bei der Rechnung (name, adresszusatz, strasse, plz, ort, land); geht in Auftragsbestätigung, Lieferschein und Rechnung aus dem Angebot über. null = wie die Anschrift des Kunden",
     ),
-  taxTreatment: quoteFields.taxTreatment.removeDefault().describe("Umsatzsteuer des Angebots, Vorgabe aus den Firmendaten"),
+  taxTreatment: quoteFields.taxTreatment.removeDefault().describe("Umsatzsteuer des Angebots"),
   exemptionReason: quoteFields.exemptionReason.removeDefault(),
   // Die Beschreibung hängt an der Vorgabe; removeDefault gibt das Schema darunter zurück
   taxDetails: quoteFields.taxDetails.removeDefault().describe(quoteFields.taxDetails.description!),
@@ -68,6 +80,12 @@ const quoteDraftApiFields = {
 export const quoteDraftCreateSchema = z
   .object({
     ...optional(quoteDraftApiFields),
+    // Die Vorgabe vom Kunden gilt nur beim Anlegen (#2512)
+    taxTreatment: quoteDraftApiFields.taxTreatment
+      .optional()
+      .describe(
+        "Umsatzsteuer des Angebots; ohne Angabe die des Kunden (taxTreatment am Kontakt, dann mit festem Satz für alle Positionen), sonst aus den Firmendaten",
+      ),
     lines: quoteDraftApiFields.lines,
     externalSource: externalReferenceSchema.shape.externalSource.optional().describe("Quellsystem, z. B. desk; nur zusammen mit externalId"),
     externalId: externalReferenceSchema.shape.externalId.optional().describe("Vorgangs-ID im Quellsystem; mit externalSource eindeutig"),
@@ -85,7 +103,7 @@ export const quoteDraftPatchSchema = z.object(optional(quoteDraftApiFields)).str
 // ── Antworten ─────────────────────────────────────────────────────────────────
 
 /** Stand wie in der Angebotsliste von Haben; satisfies hält die Liste beim Typ aus @haben/core (lebenszyklus.ts) */
-const LIST_STATUS = ["entwurf", "offen", "abgelaufen", "angenommen", "abgelehnt", "abgerechnet"] as const satisfies readonly QuoteListStatus[];
+const LIST_STATUS = ["entwurf", "offen", "abgelaufen", "angenommen", "abgelehnt", "abgerechnet", "ersetzt"] as const satisfies readonly QuoteListStatus[];
 
 const quoteSummaryShape = {
   id: z.uuid(),
@@ -93,7 +111,7 @@ const quoteSummaryShape = {
   listStatus: z
     .enum(LIST_STATUS)
     .describe(
-      "Stand wie in der Angebotsliste von Haben; abgerechnet erst mit der nicht stornierten Rechnung über das ganze Angebot, nach Abschlägen bleibt es angenommen",
+      "Stand wie in der Angebotsliste von Haben; abgerechnet erst mit der nicht stornierten Rechnung über das ganze Angebot, nach Abschlägen bleibt es angenommen; ersetzt, sobald eine neue Revision festgeschrieben ist",
     ),
   number: z.string().nullable().describe("Angebotsnummer, erst ab dem Festschreiben"),
   contactId: z.uuid().nullable(),
@@ -115,8 +133,11 @@ const quoteSummaryShape = {
 export const quoteSummarySchema = z.object(quoteSummaryShape).register(responseSchemas, { id: "QuoteSummary" });
 export const quoteListSchema = page(quoteSummarySchema).register(responseSchemas, { id: "QuoteList" });
 
-const quoteLineSchema = invoiceFields.lines.element.extend({
+const quoteLineSchema = lineSchema.extend({
   kind: z.enum(QUOTE_LINE_KINDS).nullable().describe("optional oder alternative zur Hauptposition davor: zählt nicht zur Summe; null = normale Position"),
+});
+const answeredLineSchema = quoteLineSchema.extend({
+  confirmed: inMillis(z.number().int()).describe("Menge in Tausendsteln, die Auftragsbestätigungen zum Angebot schon bestätigen; kann über quantity liegen"),
 });
 
 export const quoteSchema = z
@@ -139,7 +160,7 @@ export const quoteSchema = z
     priceMode: invoiceFields.priceMode,
     tax: inCents(z.number().int()).describe(CENTS),
     decidedAt: timestamp.nullable().describe("Zeitpunkt, zu dem die Antwort des Kunden eingetragen wurde"),
-    lines: z.array(quoteLineSchema),
+    lines: z.array(answeredLineSchema),
     choices: z
       .array(z.number().int())
       .describe("Vom Kunden gewählte optionale und alternative Positionen (position); Rechnung und Abschläge übernehmen nur diese"),

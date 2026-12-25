@@ -1,20 +1,27 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { buchungsabruf, detailabruf, direktBuchen, filtern, listenabruf, serverAnhalten, umsatzWaehlen, wegWaehlen } from "./bank-panel.ts";
 import { databaseUrlFuer, portFuer } from "./durchlaeufe.ts";
 import { einrichten } from "./einrichtung.ts";
-import { gehe } from "./warten.ts";
+import { abgearbeitet, gehe, warteAufSeite } from "./warten.ts";
+import { pickOption } from "./pick-option.ts";
+import { testClient } from "../src/server/test-db-client.ts";
 
 /**
  * Umsätze von Hand (#1867): Auf einem Bankkonto ohne Abruf einen Umsatz eintragen, die Fundstelle nachtragen und ihn
  * stornieren. Vor dem letzten importierten Tag lehnt Haben den Eintrag ab: Ein Konto bekommt Umsätze aus einer Quelle.
- * Danach „Zahlung von Hand eintragen“ an Rechnung und Beleg: vorbelegt, eingetragen und gleich zugeordnet.
+ * Danach „Zahlung von Hand eintragen“ an Rechnung und Beleg: vorbelegt, eingetragen und gleich zugeordnet, zuletzt dasselbe
+ * auf einem Zahlungsdienstleister ohne Abruf (#2914).
  */
 
 const DURCHLAUF = "bank-von-hand";
 
 type Posten = { rechnung: string; nummer: string; beleg: string };
 
-/** Ein importierter Umsatz vom 02.10.2026, von Hand geht es danach weiter; dazu Rechnung und Beleg, beide offen */
-async function kontoAnlegen(): Promise<{ kontoId: string; posten: Posten }> {
+/**
+ * Ein importierter Umsatz vom 02.10.2026, von Hand geht es danach weiter; dazu Rechnung und Beleg, beide offen, und ein Konto
+ * „Anderer Zahlungsdienstleister“ ohne Abruf und ohne Quelle (#2914)
+ */
+async function kontoAnlegen(): Promise<{ kontoId: string; dienstleisterId: string; posten: Posten }> {
   const url = databaseUrlFuer(DURCHLAUF);
   if (!new URL(url).pathname.endsWith("bank_von_hand_e2e")) throw new Error("Eigene E2E-Datenbank fehlt.");
   Object.assign(process.env, {
@@ -31,7 +38,8 @@ async function kontoAnlegen(): Promise<{ kontoId: string; posten: Posten }> {
     const zeile = ["02.10.26", "02.10.26", "Gebucht", "Erika Beispiel", "Mustermann IT", "Rechnung 2026-041", "Eingang", "", "238,00", "", "", ""];
     const bytes = new TextEncoder().encode(`﻿${kopf}${zeile.map((c) => `"${c}"`).join(";")}\n`);
     const { accountId } = await bank.importStatement("system:bank-von-hand-e2e", { bytes, filename: "auszug-oktober.csv" }, null);
-    return { kontoId: accountId, posten: await postenAnlegen() };
+    const dienstleister = await bank.createProviderAccount("system:bank-von-hand-e2e", { name: "Broker Provisionen", provider: "sonstige" });
+    return { kontoId: accountId, dienstleisterId: dienstleister.id, posten: await postenAnlegen() };
   } finally {
     await closeDatabase();
   }
@@ -75,18 +83,27 @@ async function postenAnlegen(): Promise<Posten> {
     invoiceNumber: "L-4711",
     documentDate: "2026-10-03",
     dueDate: null,
-    category: "software",
     payment: "bank",
     note: "",
     amounts: [{ taxRate: 1900, net: 10_000, tax: 1_900 }],
+    positions: [{ category: "software", taxRate: 1900, net: 10_000 }],
   });
   await documents.bookDocument(actor, beleg);
   return { rechnung: rechnung.id, nummer: rechnung.number ?? "", beleg };
 }
 
+/** „Umsatz eintragen …“ im Menü des gewählten Kontos */
+async function umsatzEintragen(page: Page, konto: string) {
+  await page.getByRole("button", { name: `Aktionen für ${konto}` }).click();
+  await page.getByRole("menuitem", { name: "Umsatz eintragen …" }).click();
+}
+
+/** Zeile mit einer Angabe zum gewählten Umsatz */
+const angabe = (zuordnung: Locator, name: string) => zuordnung.locator(".fact-row", { has: zuordnung.page().getByText(name, { exact: true }) });
+
 test("Umsatz von Hand eintragen, Fundstelle nachtragen und stornieren", async ({ page }) => {
   await einrichten(page);
-  const { kontoId, posten } = await kontoAnlegen();
+  const { kontoId, dienstleisterId, posten } = await kontoAnlegen();
   await gehe(page, `/bank?konto=${kontoId}`);
   const umsaetze = page.getByRole("region", { name: "Umsätze", exact: true });
   const dialog = page.getByRole("dialog", { name: /Umsatz eintragen/ });
@@ -98,17 +115,9 @@ test("Umsatz von Hand eintragen, Fundstelle nachtragen und stornieren", async ({
     await dialog.getByRole("button", { name: "Eintragen" }).click();
   };
 
-  // Auch im Menü der Karte
-  await page
-    .getByRole("button", { name: /^Aktionen für / })
-    .first()
-    .click();
-  await expect(page.getByRole("menuitem", { name: "Umsatz eintragen …" })).toBeVisible();
-  await page.keyboard.press("Escape");
-
   // Leer abgeschickt: Die Meldung steht am Feld, der Fokus dort, keine Blase des Browsers (reportValidity zeigte sie
   // auch mit noValidate, HTML Standard „report validity“)
-  await umsaetze.getByRole("button", { name: "Umsatz eintragen" }).click();
+  await umsatzEintragen(page, "Girokonto");
   await page.evaluate(() => {
     const original = HTMLFormElement.prototype.reportValidity;
     const fenster = window as unknown as { blasen: number };
@@ -134,24 +143,26 @@ test("Umsatz von Hand eintragen, Fundstelle nachtragen und stornieren", async ({
   await expect(page).toHaveURL(/[?&]umsatz=[0-9a-f-]{36}/);
   const zuordnung = page.getByRole("complementary", { name: "Zuordnung" });
   await expect(zuordnung).toContainText("Büromarkt Nord");
-  await expect(zuordnung).toContainText("Von Hand eingetragen am");
-  await expect(zuordnung).toContainText("Fundstelle: noch nicht eingetragen");
+  await expect(angabe(zuordnung, "Von Hand")).toContainText(/eingetragen \d\d\.\d\d\.\d{4}/);
+  await expect(angabe(zuordnung, "Fundstelle")).toHaveCount(0);
   const zeile = umsaetze.locator(".tx-row", { hasText: "Büromarkt Nord" });
   await expect(zeile).toContainText("−49,90 €");
   await expect(zeile).toContainText("von Hand · Druckerpapier");
 
-  await zuordnung.getByRole("button", { name: "Fundstelle ändern" }).click();
+  await wegWaehlen(zuordnung, "Fundstelle eintragen");
   await zuordnung.getByLabel("Fundstelle auf dem Kontoauszug").fill("Auszug 10/2026, Position 3");
   await zuordnung.getByRole("button", { name: "Fundstelle speichern" }).click();
-  await expect(zuordnung).toContainText("Fundstelle: Auszug 10/2026, Position 3");
+  await expect(angabe(zuordnung, "Fundstelle")).toContainText("Auszug 10/2026, Position 3");
 
-  await zuordnung.getByRole("button", { name: "Stornieren" }).click();
+  await wegWaehlen(zuordnung, "Umsatz stornieren");
   const rueckfrage = page.getByRole("dialog", { name: "Umsatz stornieren?" });
   await expect(rueckfrage).toContainText("05.10.2026");
   await expect(rueckfrage).toContainText("Büromarkt Nord");
   await rueckfrage.getByRole("button", { name: "Stornieren" }).click();
-  await expect(zuordnung).toContainText("Von Hand eingetragen, storniert");
-  await expect(zuordnung.getByRole("button", { name: "Stornieren" })).toHaveCount(0);
+  await expect(angabe(zuordnung, "Von Hand")).toContainText("storniert");
+  await zuordnung.getByRole("button", { name: "Weitere Möglichkeiten" }).click();
+  await expect(zuordnung.getByRole("menuitem")).toHaveText(["Fundstelle ändern"]);
+  await page.keyboard.press("Escape");
   // Das Storno bleibt: keine Aufhebung der Verrechnung
   await expect(zuordnung).toContainText("Verrechnet");
   await expect(zuordnung.getByRole("button", { name: "Aufheben" })).toHaveCount(0);
@@ -160,8 +171,8 @@ test("Umsatz von Hand eintragen, Fundstelle nachtragen und stornieren", async ({
   const gegenzeile = umsaetze.locator(".tx-row", { hasText: "Storno: Druckerpapier" });
   await expect(gegenzeile).toContainText("+49,90 €");
   await gegenzeile.click();
-  await expect(zuordnung).toContainText("Storno, von Hand");
-  await expect(zuordnung.getByRole("button", { name: "Fundstelle ändern" })).toHaveCount(0);
+  await expect(angabe(zuordnung, "Von Hand")).toContainText("Storno");
+  await expect(zuordnung.getByRole("button", { name: "Weitere Möglichkeiten" })).toHaveCount(0);
 
   await test.step("Zahlung von Hand an der Rechnung: vorbelegt, eingetragen und zugeordnet", async () => {
     await gehe(page, `/rechnungen/${posten.rechnung}`);
@@ -176,7 +187,7 @@ test("Umsatz von Hand eintragen, Fundstelle nachtragen und stornieren", async ({
     await zahlung.getByRole("button", { name: "Eintragen und zuordnen" }).click();
     await expect(zahlung).toBeHidden();
     await expect(page).not.toHaveURL(/[?&]rechnung=/);
-    await expect(zuordnung).toContainText("Fundstelle: Auszug 12/2026, Blatt 1, Position 2");
+    await expect(angabe(zuordnung, "Fundstelle")).toContainText("Auszug 12/2026, Blatt 1, Position 2");
     await expect(zuordnung).toContainText(`Rechnung ${posten.nummer}`);
 
     await gehe(page, `/rechnungen/${posten.rechnung}`);
@@ -199,7 +210,281 @@ test("Umsatz von Hand eintragen, Fundstelle nachtragen und stornieren", async ({
 
   await test.step("Anfangsbestand (#2735): ohne Salden im Auszug rechnet Haben den Saldo aus ihm und den Umsätzen", () =>
     anfangsbestandEintragen(page, kontoId));
+
+  await test.step("Zahlungsdienstleister ohne Abruf (#2914): eintragen mit Fundstelle beim Anbieter", async () =>
+    dienstleisterEintragen(page, dienstleisterId));
+  await test.step("Kostenstellen des Kontos im Bankabgleich je Teil ändern (#2521)", () => kostenstellenBuchen(page, kontoId));
+  await test.step("Teil gebucht und gleich weitergeklickt: Das Panel zeigt den neuen Rest, nicht das alte Formular", () =>
+    teilBuchenUndWechseln(page, dienstleisterId));
+  await test.step("Zweimal auf „Buchen“ geklickt, bevor die neue Liste da ist: gebucht wird einmal", () =>
+    zweimalBuchen(page, dienstleisterId, { vorher: "15,00", nachher: "12,50" }));
+  await test.step("Dazwischen denselben Umsatz noch einmal angeklickt: gebucht wird einmal", () =>
+    zweimalBuchen(page, dienstleisterId, { vorher: "12,50", nachher: "10,00", dazwischen: (umsatz) => umsatz.click() }));
+  await test.step("Dazwischen zu einem anderen Umsatz und zurück: gebucht wird einmal", () =>
+    zweimalBuchen(page, dienstleisterId, {
+      vorher: "10,00",
+      nachher: "7,50",
+      dazwischen: async (umsatz) => {
+        await page.locator(".tx-row", { hasText: "Kontogebühr Oktober" }).click();
+        await umsatz.click();
+      },
+    }));
+  await test.step("Während die Buchung läuft, zu einem anderen Umsatz und zurück: gebucht wird einmal", () => waehrendDerBuchungZurueck(page, dienstleisterId));
+  await test.step("Nach einer Teilbuchung zurück in eine schon geladene Liste: gebucht wird einmal", () => zurueckInGeladeneListe(page, dienstleisterId));
+  await test.step("In einem zweiten Tab eine Zahlung desselben Belegs aufgehoben: Der alte Rest wird nicht ausgebucht", () =>
+    restNachAufhebung(page, kontoId, dienstleisterId, posten.beleg));
 });
+
+/** Bucht einen Teil als privat */
+async function teilBuchen(panel: Locator, betrag: string) {
+  await direktBuchen(panel);
+  await panel.getByLabel("Buchen als").selectOption("privat");
+  await panel.getByLabel("Betrag", { exact: true }).fill(betrag);
+  await panel.getByRole("button", { name: "Buchen", exact: true }).click();
+}
+
+/** Das Panel zeigt den Rest von vor der Buchung und ist bedienbar: Den Teil noch einmal zu buchen, lehnt der Server ab */
+async function nochEinmalAbgelehnt(panel: Locator, betrag: string) {
+  await teilBuchen(panel, betrag);
+  await expect(panel.getByRole("alert")).toContainText("Der offene Betrag hat sich inzwischen geändert");
+}
+
+/** Das Panel entsteht beim Zurückwechseln neu und weiß nichts von der Buchung, die noch läuft */
+async function waehrendDerBuchungZurueck(page: Page, kontoId: string) {
+  await gehe(page, `/bank?konto=${kontoId}&filter=alle`);
+  const zeile = page.locator(".tx-row", { hasText: "Provision Oktober" });
+  await expect(zeile).toContainText("noch 7,50");
+  await umsatzWaehlen(zeile);
+  const panel = page.getByRole("complementary", { name: "Zuordnung" });
+  // Nur die Buchung braucht lange, die Details der anderen Umsätze kommen sofort
+  const buchung = await serverAnhalten(page, buchungsabruf);
+  const liste = await serverAnhalten(page, listenabruf);
+  buchung.anhalten();
+  await teilBuchen(panel, "2,50");
+  await buchung.wartet();
+  await umsatzWaehlen(page.locator(".tx-row", { hasText: "Kontogebühr Oktober" }));
+  await umsatzWaehlen(zeile);
+  liste.anhalten();
+  await buchung.freigeben();
+  await liste.wartet();
+  await nochEinmalAbgelehnt(panel, "2,50");
+  await liste.freigeben();
+  await gehe(page, `/bank?konto=${kontoId}&filter=alle`);
+  await expect(zeile).toContainText("noch 5,00");
+}
+
+/** Der Router zeigt beim Zurückwechseln erst die gemerkte Liste samt Details von vor der Buchung und lädt im Hintergrund neu */
+async function zurueckInGeladeneListe(page: Page, kontoId: string) {
+  await gehe(page, `/bank?konto=${kontoId}&filter=offen`);
+  const zeile = page.locator(".tx-row", { hasText: "Kontogebühr Oktober" });
+  await expect(zeile).toContainClass("selected");
+  await filtern(page, "Alle");
+  await warteAufSeite(page);
+  await umsatzWaehlen(zeile);
+  const panel = page.getByRole("complementary", { name: "Zuordnung" });
+  await teilBuchen(panel, "0,50");
+  await expect(angabe(panel, "Noch offen")).toContainText("4,00");
+  await warteAufSeite(page);
+  const liste = await serverAnhalten(page, listenabruf);
+  liste.anhalten();
+  await filtern(page, /^Offen · /);
+  await liste.wartet();
+  await nochEinmalAbgelehnt(panel, "0,50");
+  await liste.freigeben();
+  await gehe(page, `/bank?konto=${kontoId}&filter=alle`);
+  await expect(zeile).toContainText("noch 4,00");
+}
+
+/** Vom Beleg über 119,00 sind 100,00 gezahlt, die 4,00 dieses Umsatzes ließen 15,00 Rest; nach der Aufhebung wären es 115,00 */
+async function restNachAufhebung(page: Page, kontoId: string, dienstleisterId: string, beleg: string) {
+  await gehe(page, `/bank?konto=${dienstleisterId}&filter=alle`);
+  const zeile = page.locator(".tx-row", { hasText: "Kontogebühr Oktober" });
+  await umsatzWaehlen(zeile);
+  const panel = page.getByRole("complementary", { name: "Zuordnung" });
+  await panel.getByLabel("Rechnung, Beleg oder Voranmeldung").selectOption(`document:${beleg}`);
+  await wegWaehlen(panel, "Rest ausbuchen");
+  const ausbuchen = panel.getByRole("button", { name: /^Rest 15,00\s€ als erhaltenes Skonto$/ });
+  await expect(ausbuchen).toBeVisible();
+
+  const zweiterTab = await page.context().newPage();
+  await gehe(zweiterTab, `/bank?konto=${kontoId}&filter=alle`);
+  await umsatzWaehlen(zweiterTab.locator(".tx-row", { hasText: "−100,00" }));
+  await zweiterTab.getByRole("complementary", { name: "Zuordnung" }).getByRole("button", { name: "Aufheben", exact: true }).click();
+  const rueckfrage = zweiterTab.getByRole("dialog", { name: "Zuordnung aufheben?" });
+  await rueckfrage.getByRole("button", { name: "Zuordnung aufheben" }).click();
+  await expect(rueckfrage).toBeHidden();
+  await zweiterTab.close();
+
+  await ausbuchen.click();
+  await expect(panel.getByRole("alert")).toContainText(/Auszubuchen wären jetzt 115,00\s€, nicht 15,00\s€\. Gebucht wurde nichts\./);
+  await gehe(page, `/bank?konto=${dienstleisterId}&filter=alle`);
+  await expect(zeile).toContainText("noch 4,00");
+}
+
+/**
+ * Solange der alte Rest dasteht, bleibt „Buchen“ gesperrt, auch wenn man inzwischen in die Liste klickt; sonst buchte der
+ * zweite Klick den Teil (2,50) noch einmal
+ */
+async function zweimalBuchen(
+  page: Page,
+  kontoId: string,
+  { vorher, nachher, dazwischen }: { vorher: string; nachher: string; dazwischen?: (umsatz: Locator) => Promise<void> },
+) {
+  await gehe(page, `/bank?konto=${kontoId}&filter=alle`);
+  const zeile = page.locator(".tx-row", { hasText: "Provision Oktober" });
+  await expect(zeile).toContainText(`noch ${vorher}`);
+  await umsatzWaehlen(zeile);
+  const panel = page.getByRole("complementary", { name: "Zuordnung" });
+  await direktBuchen(panel);
+  await panel.getByLabel("Buchen als").selectOption("privat");
+  await panel.getByLabel("Betrag", { exact: true }).fill("2,50");
+  const buchen = panel.getByRole("button", { name: "Buchen", exact: true });
+  const abrufe = await serverAnhalten(page, (url) => listenabruf(url) || detailabruf(url));
+  abrufe.anhalten();
+  await buchen.click();
+  await abrufe.wartet();
+  await dazwischen?.(zeile);
+  await abgearbeitet(page);
+  // Mit force: Playwright wartete sonst, bis der Knopf wieder frei ist
+  await buchen.click({ force: true });
+  await abgearbeitet(page);
+  await abrufe.freigeben();
+  await expect(angabe(panel, "Noch offen")).toContainText(nachher);
+  await gehe(page, `/bank?konto=${kontoId}&filter=alle`);
+  await expect(zeile).toContainText(`noch ${nachher}`);
+}
+
+/** Kommt die Liste nach der Buchung vor den Details des nächsten Umsatzes an, stünde sonst noch der alte Betrag zum Buchen da */
+async function teilBuchenUndWechseln(page: Page, kontoId: string) {
+  await gehe(page, `/bank?konto=${kontoId}&filter=alle`);
+  const gebucht = page.locator(".tx-row", { hasText: "Provision Oktober" });
+  const naechster = page.locator(".tx-row", { hasText: "Kontogebühr Oktober" });
+  await umsatzWaehlen(gebucht);
+  const panel = page.getByRole("complementary", { name: "Zuordnung" });
+  await direktBuchen(panel);
+  await panel.getByLabel("Buchen als").selectOption("privat");
+  await panel.getByLabel("Betrag", { exact: true }).fill("10,00");
+  const liste = await serverAnhalten(page, listenabruf);
+  const details = await serverAnhalten(page, detailabruf);
+  liste.anhalten();
+  await panel.getByRole("button", { name: "Buchen", exact: true }).click();
+  await liste.wartet();
+  details.anhalten();
+  await naechster.click();
+  await details.wartet();
+  await liste.freigeben();
+  // 25,00 − 10,00
+  await expect(gebucht).toContainText("15,00");
+  await expect(gebucht).toContainClass("selected");
+  await expect(panel).toContainText("15,00", { timeout: 3_000 });
+  await details.freigeben();
+  await expect(naechster).toContainClass("selected");
+}
+
+/** Gegenrechnung: Eingang 25,00 und Ausgang 4,50 ergeben ohne Anfangsbestand 20,50 auf der Karte des Dienstleisters */
+async function dienstleisterEintragen(page: Page, kontoId: string) {
+  await gehe(page, `/bank?konto=${kontoId}`);
+  const umsaetze = page.getByRole("region", { name: "Umsätze", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Umsatz eintragen: Broker Provisionen" });
+  for (const [richtung, betrag, zweck] of [
+    ["Eingang (Geld kommt an)", "25,00", "Provision Oktober"],
+    ["Ausgang (Geld geht ab)", "4,50", "Kontogebühr Oktober"],
+  ] as const) {
+    await umsatzEintragen(page, "Broker Provisionen");
+    await expect(dialog).toContainText("Die Kontoübersicht oder Abrechnung des Anbieters bleibt der Beleg");
+    await dialog.getByLabel(richtung).check();
+    await dialog.getByLabel("Buchungstag").fill("2026-10-06");
+    await dialog.getByLabel("Betrag in €").fill(betrag);
+    await dialog.getByLabel("Gegenpartei", { exact: true }).fill("Beispiel Broker AG");
+    await dialog.getByLabel("Verwendungszweck").fill(zweck);
+    await dialog.getByLabel("Fundstelle in der Kontoübersicht des Anbieters").fill("Abrechnung 10/2026, Zeile 2");
+    await dialog.getByRole("button", { name: "Eintragen" }).click();
+    await expect(dialog).toBeHidden();
+  }
+  await expect(umsaetze.locator(".tx-row", { hasText: "Provision Oktober" })).toContainText("von Hand · Provision Oktober");
+  const zuordnung = page.getByRole("complementary", { name: "Zuordnung" });
+  // Der zweite Umsatz ist erst mit der Antwort des Servers gewählt: Bis dahin steht die Zuordnung noch auf dem ersten, der
+  // dieselbe Fundstelle trägt, und „Fundstelle ändern“ öffnet dessen Formular, das beim Wechsel auf den neuen verschwindet
+  await expect(zuordnung).toContainText("Kontogebühr Oktober");
+  await expect(angabe(zuordnung, "Fundstelle")).toContainText("Abrechnung 10/2026, Zeile 2");
+  await wegWaehlen(zuordnung, "Fundstelle ändern");
+  await expect(zuordnung.getByLabel("Fundstelle in der Kontoübersicht des Anbieters")).toHaveValue("Abrechnung 10/2026, Zeile 2");
+  await expect(page.getByRole("navigation", { name: "Konten" }).getByRole("link", { name: /^Broker Provisionen/ })).toContainText("20,50");
+}
+
+async function kostenstellenBuchen(page: Page, kontoId: string) {
+  const sql = testClient(databaseUrlFuer(DURCHLAUF), { max: 1 });
+  try {
+    await sql.begin(async (tx) => {
+      await tx`select set_config('haben.actor', 'e2e-bank-kost', true)`;
+      await tx`insert into cost_centers (dimension, code, name, created_by)
+        values ('kost1', 'PROJEKT', 'Projekt Nord', 'e2e-bank-kost'),
+          ('kost2', 'NORD', 'Standort Nord', 'e2e-bank-kost'),
+          ('kost1', 'NEU', 'Neue Kontovorgabe', 'e2e-bank-kost')`;
+    });
+    await gehe(page, `/bank?konto=${kontoId}&filter=alle`);
+    await page.getByRole("button", { name: "Aktionen für Girokonto" }).click();
+    await page.getByRole("menuitem", { name: "Name und Zweck …" }).click();
+    const dialog = page.getByRole("dialog", { name: "Name und Zweck" });
+    await expect(dialog.getByRole("combobox", { name: "KOST1 für Direktbuchungen" })).toHaveAttribute("aria-haspopup", "listbox");
+    await pickOption(dialog.getByLabel("KOST1 für Direktbuchungen", { exact: true }), "PROJEKT Projekt Nord");
+    await pickOption(dialog.getByLabel("KOST2 für Direktbuchungen", { exact: true }), "NORD Standort Nord");
+    await dialog.getByRole("button", { name: "Speichern" }).click();
+    await expect(dialog).toBeHidden();
+
+    await page
+      .getByRole("link", { name: /Erika Beispiel/ })
+      .first()
+      .click();
+    const panel = page.getByRole("complementary", { name: "Zuordnung" });
+    await direktBuchen(panel);
+    await panel.getByLabel("Buchen als").selectOption("kategorie");
+    await expect(panel.getByLabel("KOST1", { exact: true })).toHaveText("PROJEKT Projekt Nord");
+    await expect(panel.getByLabel("KOST2", { exact: true })).toHaveText("NORD Standort Nord");
+    await wegWaehlen(panel, "Aufteilen");
+    // Der Pfeil weicht dem Formular: Der Fokus geht mit, sonst buchte das nächste Enter
+    await expect(panel.locator(":focus")).toHaveCount(1);
+    const teile = panel.locator(".split-row");
+    for (const [index, betrag] of ["119,00", "119,00"].entries()) {
+      const teil = teile.nth(index);
+      await teil.getByLabel(`Teil ${index + 1}`, { exact: true }).selectOption("kategorie");
+      await teil.getByLabel("Betrag", { exact: true }).fill(betrag);
+      await expect(teil.getByLabel("KOST1", { exact: true })).toHaveText("PROJEKT Projekt Nord");
+    }
+    await pickOption(teile.nth(1).getByLabel("KOST2", { exact: true }), "Ohne Kostenstelle");
+    await sql.begin(async (tx) => {
+      await tx`select set_config('haben.actor', 'e2e-bank-kost-zweiter-tab', true)`;
+      await tx`update bank_accounts set default_kost1_id = (select id from cost_centers where code = 'NEU') where id = ${kontoId}`;
+    });
+    await panel.getByRole("button", { name: "Aufteilen und buchen" }).click();
+    await expect(panel.getByRole("button", { name: "Aufteilen und buchen" })).toBeHidden();
+    const zuordnungen = await sql`select kost1, kost2 from journal_lines where kost1 = 'PROJEKT' order by kost2 nulls last`;
+    // Je Teil die Erlöszeile mit KOST1 und KOST2 der Wahl, dazu die Umsatzsteuerzeile mit der KOST1 des Erlöses, ohne KOST2 (#484)
+    expect(zuordnungen).toEqual([
+      { kost1: "PROJEKT", kost2: "NORD" },
+      { kost1: "PROJEKT", kost2: null },
+      { kost1: "PROJEKT", kost2: null },
+      { kost1: "PROJEKT", kost2: null },
+    ]);
+
+    await sql.begin(async (tx) => {
+      await tx`select set_config('haben.actor', 'e2e-bank-kost', true)`;
+      await tx`update cost_centers set archived_at = now() where dimension = 'kost2' and code = 'NORD'`;
+    });
+    await gehe(page, `/bank?konto=${kontoId}&filter=alle`);
+    await page.getByRole("button", { name: "Aktionen für Girokonto" }).click();
+    await page.getByRole("menuitem", { name: "Name und Zweck …" }).click();
+    const archiviert = dialog.getByRole("combobox", { name: "KOST2 für Direktbuchungen", exact: true });
+    await expect(archiviert).toHaveText("NORD Standort Nord (archiviert)");
+    await pickOption(archiviert, "Ohne Kostenstelle");
+    await expect(archiviert).toBeFocused();
+    await dialog.getByRole("button", { name: "Speichern" }).click();
+    await expect(dialog).toBeHidden();
+    expect(await sql`select default_kost2_id from bank_accounts where id = ${kontoId}`).toEqual([{ default_kost2_id: null }]);
+  } finally {
+    await sql.end();
+  }
+}
 
 /**
  * Gegenrechnung: Import +238,00, von Hand −49,90 und das Storno +49,90, die Zahlung der Rechnung +238,00 und des Belegs

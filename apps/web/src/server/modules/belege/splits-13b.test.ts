@@ -2,6 +2,7 @@ import { parseDatevBuchungsstapel } from "@haben/import";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leeren, setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+import { mitKontierung } from "./test-kontierung.ts";
 
 /*
  * § 13b mit Aufteilung (#508). Erfundene Sammelrechnung eines Zahlungsdienstleisters, alles zu 19 % nach § 13b:
@@ -36,7 +37,7 @@ const CODE = { eu: "RC13bEU", drittland: "RC13bDrittland", bau: "RC13bInland" } 
 const KZ = { eu: ["kz46", "kz47"], drittland: ["kz84", "kz85"], bau: ["kz84", "kz85"] } as const;
 
 describe.skipIf(!testDatabaseUrl)("§ 13b mit Aufteilung (Postgres)", () => {
-  let documents: typeof import("./documents.ts");
+  let documents: typeof import("./index.ts");
   let cancellation: typeof import("./cancellation.ts");
   let vat: typeof import("../umsatzsteuer/vat-figures.ts");
   let reports: typeof import("../auswertungen/reports.ts");
@@ -50,7 +51,7 @@ describe.skipIf(!testDatabaseUrl)("§ 13b mit Aufteilung (Postgres)", () => {
 
   beforeAll(async () => {
     sql = await setupTestDb();
-    documents = await import("./documents.ts");
+    documents = await import("./index.ts");
     cancellation = await import("./cancellation.ts");
     vat = await import("../umsatzsteuer/vat-figures.ts");
     reports = await import("../auswertungen/reports.ts");
@@ -77,7 +78,6 @@ describe.skipIf(!testDatabaseUrl)("§ 13b mit Aufteilung (Postgres)", () => {
     splits?: Split[];
     category?: Category;
     reverseCharge?: "eu" | "drittland" | "bau" | "ig_erwerb";
-    privateShare?: number;
     currency?: string;
     documentDate?: string;
   };
@@ -86,24 +86,27 @@ describe.skipIf(!testDatabaseUrl)("§ 13b mit Aufteilung (Postgres)", () => {
     fileSeq++;
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, fileSeq % 256, Math.floor(fileSeq / 256), 13]);
     const { id } = await documents.uploadDocument(actor, { bytes, filename: `rc-split-${fileSeq}.jpg` });
-    await documents.updateDocument(actor, id, {
-      supplierName: "Beispiel Payments Ltd.",
-      supplierUstId: options.reverseCharge === "ig_erwerb" ? "ATU12345675" : "",
-      invoiceNumber: `BP-${fileSeq}`,
-      documentDate: options.documentDate ?? "2026-09-15",
-      dueDate: null,
-      category: options.category ?? "sonstiges",
-      payment: options.payment ?? "bank",
-      note: "",
-      privateShare: options.privateShare ?? 0,
-      reverseCharge: options.reverseCharge ?? "eu",
-      currency: options.currency ?? "EUR",
-      exchangeRate: options.currency ? "1,1" : null,
-      amounts: (options.amounts ?? [{ taxRate: 1900, net: 25_000, tax: 4_750 }]).map((a) =>
-        options.currency ? { ...a, net: 0, tax: 0, originalNet: a.net, originalTax: a.tax } : a,
-      ),
-      splits: options.splits === undefined ? GEBUEHREN : options.splits,
-    });
+    await documents.updateDocument(
+      actor,
+      id,
+      mitKontierung({
+        supplierName: "Beispiel Payments Ltd.",
+        supplierUstId: options.reverseCharge === "ig_erwerb" ? "ATU12345675" : "",
+        invoiceNumber: `BP-${fileSeq}`,
+        documentDate: options.documentDate ?? "2026-09-15",
+        dueDate: null,
+        category: options.category ?? "sonstiges",
+        payment: options.payment ?? "bank",
+        note: "",
+        reverseCharge: options.reverseCharge ?? "eu",
+        currency: options.currency ?? "EUR",
+        exchangeRate: options.currency ? "1,1" : null,
+        amounts: (options.amounts ?? [{ taxRate: 1900, net: 25_000, tax: 4_750 }]).map((a) =>
+          options.currency ? { ...a, net: 0, tax: 0, originalNet: a.net, originalTax: a.tax } : a,
+        ),
+        positions: options.splits === undefined ? GEBUEHREN : options.splits,
+      }),
+    );
     return id;
   }
 
@@ -323,14 +326,28 @@ describe.skipIf(!testDatabaseUrl)("§ 13b mit Aufteilung (Postgres)", () => {
     }, 30_000);
   }
 
-  it("lehnt weiter ab: innergemeinschaftlicher Erwerb, Privatanteil und Fremdwährung mit Aufteilung, § 13b auf Wareneinkauf", async () => {
+  it("vor dem Wechsel zur Bilanz bezahlt: Die EÜR baut die Aufteilung mit § 13b nach (#3629)", async () => {
+    await reset("SKR03", "soll");
+    const id = await draft({ reverseCharge: "eu", documentDate: "2026-01-10", splits: GEBUEHREN });
+    await documents.bookDocument(actor, id);
+    await payFromBank(id, "20.12.25", "-250,00");
+    await sql.begin(async (tx) => {
+      await tx`set local session_replication_role = replica`;
+      await tx`update company set bilanz_ab_jahr = 2026, bilanz_einstieg = 'wechsel'`;
+    });
+    const euer = await reports.euerForYear(2025);
+    expect(euer.gewinn).toBe(-25_000);
+    // § 13b: gezahlt ist nur netto, Vorsteuer fließt keine
+    expect(["geldverkehr", "fremdleistung", "sonstiges", "werbung"].map((k) => ausgabe(euer, `ausgabe:${k}`))).toEqual([12_000, 6_000, 2_000, 5_000]);
+    expect(euer.ausgaben.find((l) => l.key === "vorsteuer")?.amount ?? 0).toBe(0);
+  });
+
+  it("lehnt weiter ab: innergemeinschaftlicher Erwerb und Fremdwährung mit Aufteilung, § 13b auf Wareneinkauf", async () => {
     await reset("SKR03", "soll");
     // Zwei Kategorien: Zeilen einer Kategorie sind keine Aufteilung mehr, sondern ein Beleg mit einer Kategorie (#1975)
     const zweiKategorien = GEBUEHREN.map((s, i) => ({ ...s, category: i === 0 ? ("software" as const) : ("werbung" as const) }));
     const ige = await draft({ reverseCharge: "ig_erwerb", splits: zweiKategorien });
     await expect(documents.bookDocument(actor, ige)).rejects.toThrow(/Innergemeinschaftlicher Erwerb mit Aufteilung wird nicht unterstützt/);
-    // Der Privatanteil steht nur noch als Zeile (#1975): Mit Aufteilung lehnt schon das Speichern ihn ab
-    await expect(draft({ reverseCharge: "eu", privateShare: 20 })).rejects.toThrow(/Privatanteil mit Aufteilung/);
     const usd = await draft({ reverseCharge: "drittland", currency: "USD" });
     await expect(documents.bookDocument(actor, usd)).rejects.toThrow(/Fremdwährung mit Aufteilung/);
     const ware = await draft({

@@ -51,6 +51,8 @@ function fixture() {
     mode: "simuliert",
     ustIdUngueltig: [] as { contactId: string; kontakt: string; nummer: string; meldung: string }[],
     fristenUeberfaellig: [] as { id: string; titel: string; datum: string; link: string }[],
+    /** Offene Belege für die Aufgabe „N Belege zu prüfen“ (getOverview) */
+    belegeOffen: 0,
     invoices: {
       openTotal: 0,
       openCount: 0,
@@ -164,6 +166,61 @@ describe("Übersicht: ausgeblendete Bereiche", () => {
   });
 });
 
+// Meldungen gibt die Steuerberatung ab (#3248): Die Übersicht lässt die ELSTER-Hinweise weg, Voranmeldung und Fristen bleiben
+describe("Übersicht: ELSTER-Hinweise bei Abgabe durch die Steuerberatung", () => {
+  beforeEach(() => {
+    state.data = fixture();
+    state.data.kleinunternehmer = false;
+    state.data.dueDate = "2099-01-10";
+    state.ausgeblendet = [];
+  });
+  afterEach(() => {
+    state.ausgeblendet = [];
+  });
+
+  it("zeigt ohne die Auswahl ERiC-Hinweis, Aufgabe und Zeile zum Zertifikat wie bisher", () => {
+    const html = render();
+    expect(html).toContain(hinweis);
+    expect(html).toContain("ELSTER-Zertifikat hinterlegen");
+    expect(html).toContain("ELSTER-Zertifikat: nicht hinterlegt");
+  });
+
+  it("blendet mit der Auswahl den ERiC-Hinweis aus", () => {
+    state.ausgeblendet = ["elsterhinweise"];
+    expect(render()).not.toContain(hinweis);
+  });
+
+  it("blendet mit der Auswahl die Aufgabe „ELSTER-Zertifikat hinterlegen“ aus", () => {
+    state.ausgeblendet = ["elsterhinweise"];
+    expect(render()).not.toContain("ELSTER-Zertifikat hinterlegen");
+  });
+
+  it("blendet mit der Auswahl die Zeile zum Zertifikat aus, auch mit hinterlegtem Zertifikat", () => {
+    state.ausgeblendet = ["elsterhinweise"];
+    expect(render()).not.toContain("ELSTER-Zertifikat: nicht hinterlegt");
+    state.data.certificate = { filename: "max.pfx", validUntil: "2099-06-30" };
+    expect(render()).not.toContain("ELSTER-Zertifikat: max.pfx");
+    state.ausgeblendet = [];
+    expect(render()).toContain("ELSTER-Zertifikat: max.pfx · gültig bis 30.06.2099");
+  });
+
+  it("meldet ein hinterlegtes Zertifikat, das bald abläuft, auch mit der Auswahl", () => {
+    state.ausgeblendet = ["elsterhinweise"];
+    const bald = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    state.data.certificate = { filename: "max.pfx", validUntil: bald };
+    expect(render()).toContain("ELSTER-Zertifikat läuft bald ab");
+  });
+
+  it("lässt mit der Auswahl Voranmeldung und Fristen stehen", () => {
+    state.ausgeblendet = ["elsterhinweise"];
+    (state.data.invoices as { revenuePreviousMonth: number }).revenuePreviousMonth = 100000;
+    const html = render();
+    expect(html).toContain("Voranmeldung Oktober 2026 senden");
+    expect(html).toContain("Voranmeldung fällig 10.01.2099");
+    expect(html).toContain("Letzte Voranmeldungen");
+  });
+});
+
 // Fragen zur Einrichtung (#266): Die Übersicht erinnert, solange sie fehlen oder etwas offen ist
 describe("Übersicht: Fragen zur Einrichtung", () => {
   beforeEach(() => {
@@ -215,11 +272,21 @@ describe("Übersicht: Hinweise in Klartext", () => {
   });
 
   it("AfA: Abschreibung ausgeschrieben, AfA in Klammern, Ziel bleibt das Anlagenverzeichnis", () => {
-    state.data.afaPending = [{ year: 2025, count: 2 }];
-    const html = render();
+    state.data.afaPending = [{ year: 2025, count: 2, vehicles: 0 }];
+    let html = render();
     expect(html).toContain("Abschreibung (AfA) 2025 buchen");
-    expect(html).toContain("Für 2 Anlagen im Anlagenverzeichnis ist sie noch nicht gebucht");
+    expect(html).toContain("Noch nicht gebucht für 2 Anlagen");
     expect(html).toContain('href="/anlagen"');
+    // Nur ein gemietetes oder geleastes Fahrzeug (#3085): Privatnutzung statt AfA
+    state.data.afaPending = [{ year: 2025, count: 0, vehicles: 1 }];
+    html = render();
+    expect(html).toContain("Privatnutzung 2025 buchen");
+    expect(html).toContain("Noch nicht gebucht für ein Fahrzeug");
+    // Beides offen: der Titel nennt beides, wie der Knopf im Anlagenverzeichnis (Review #3143)
+    state.data.afaPending = [{ year: 2025, count: 1, vehicles: 1 }];
+    html = render();
+    expect(html).toContain("AfA und Privatnutzung 2025 buchen");
+    expect(html).toContain("Noch nicht gebucht für eine Anlage und ein Fahrzeug");
   });
 });
 
@@ -341,6 +408,16 @@ describe("Übersicht: Aufbau", () => {
     const html = render();
     expect(html).not.toContain("Offene Forderungen");
     expect(html).not.toContain("0,00");
+  });
+
+  it("Eine Kreditkarte steht nicht als Kontostand-Kachel, das Rücklagekonto danach schon (#2615)", () => {
+    (state.data.invoices as { bank: unknown[] }).bank = [
+      { ...konto, name: "Firmenkarte", purpose: "kreditkarte", balance: -12345 },
+      { ...konto, id: "k2", name: "Sparbuch", purpose: "ruecklage", balance: 50000 },
+    ];
+    const html = render();
+    expect(html).toContain("Kontostand Sparbuch");
+    expect(html).not.toContain("Firmenkarte");
   });
 
   // Nahe Fristen (Voranmeldung, Bescheid, Zertifikat; bis 14 Tage) gehen vor, nach Fälligkeit; sonst verschwänden sie hinter den Warnungen
@@ -470,5 +547,23 @@ describe("Übersicht: USt-IdNr. laut BZSt nicht gültig (#1489)", () => {
 
   it("ohne ungültige Nummer keine Aufgabe dazu", () => {
     expect(render()).not.toContain("laut BZSt nicht gültig");
+  });
+});
+
+describe("Übersicht: offene Belege (#3401)", () => {
+  beforeEach(() => {
+    state.data = fixture();
+  });
+
+  it("mit offenen Belegen steht „N Belege zu prüfen“ unter „Zu erledigen“ und führt zur Liste „Zu prüfen“", () => {
+    state.data.belegeOffen = 4;
+    const html = render();
+    expect(sichtbar(html)).toContain("4 Belege zu prüfen");
+    expect(html).toContain('<a href="/belege?status=pruefen" class="todo">');
+  });
+
+  it("ohne offene Belege fehlt der Eintrag", () => {
+    state.data.belegeOffen = 0;
+    expect(render()).not.toContain("Belege zu prüfen");
   });
 });

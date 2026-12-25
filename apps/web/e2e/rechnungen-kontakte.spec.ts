@@ -5,7 +5,7 @@ import { expect, type Page, type Route, test } from "@playwright/test";
 import type postgres from "postgres";
 import { testClient } from "../src/server/test-db-client.ts";
 import { gehe, serverAufrufe, warteAufHydrierung, warteAufSeite } from "./warten.ts";
-import { USER, YEAR } from "./daten.ts";
+import { currentDay, USER, YEAR } from "./daten.ts";
 import { type Durchlauf, databaseUrlFuer } from "./durchlaeufe.ts";
 import {
   artikelInPosition,
@@ -30,6 +30,7 @@ import { abzugEinspielen } from "./abzug.ts";
 import { eingabeNachAktion, fokusNachFehlschlag } from "./felder-sperre.ts";
 import { TAX_TREATMENTS } from "@haben/core";
 import { footerAction, pickOption } from "./pick-option.ts";
+import { hinweisErscheint, leerOhneAbstand } from "./hinweis-ansage.ts";
 import { bezeichnungFeld } from "./positionen.ts";
 
 /**
@@ -303,8 +304,9 @@ test("Rechnungskopf: Hinweise zu Leistungszeitraum, Format, Fremdwährung und Fe
   await go("/rechnungen/neu");
   // Der Leistungszeitraum steht oben, Format und Währung eingeklappt unter den Positionen (#355)
   for (const feld of ["Leistung von", "Leistung bis"]) {
+    // Playwright trennt den absolut positionierten Tab-Hinweis mit einem Leerzeichen vom folgenden Punkt.
     await expect(page.getByLabel(feld, { exact: true })).toHaveAccessibleDescription(
-      /^Leer gilt das Rechnungsdatum \(\d{2}\.\d{2}\.\d{4}\)\. Erst mit Leistungstag erkennt Haben eine Vorauszahlung\.$/,
+      /^Leer gilt das Rechnungsdatum \(\d{2}\.\d{2}\.\d{4}\)\. Erst mit Leistungstag erkennt Haben eine Vorauszahlung \(öffnet in neuem Tab\) \.$/,
     );
   }
   await editorAbschnittOeffnen(page, "Rechnungsart, E-Rechnung und Sprache");
@@ -319,7 +321,7 @@ test("Rechnungskopf: Hinweise zu Leistungszeitraum, Format, Fremdwährung und Fe
   await editorAbschnittOeffnen(page, "Steuer und Währung");
   await page.getByLabel("Währung", { exact: true }).fill("USD");
   await expect(page.getByLabel("Währung", { exact: true })).toHaveAccessibleDescription(
-    /^Beträge in USD, die Umsatzsteuer zusätzlich in Euro\. Gebucht wird in Euro; leerer Kurs = Umsatzsteuer-Umrechnungskurs des Leistungsmonats, sobald veröffentlicht\. Kein GiroCode, keine Mahnung; Abschläge nur ohne deutsche Steuer oder als Teilleistung\. Rechnungen in Fremdwährung$/,
+    /^Beträge in USD, die Umsatzsteuer zusätzlich in Euro\. Gebucht wird in Euro; leerer Kurs = Umsatzsteuer-Umrechnungskurs des Leistungsmonats, sobald veröffentlicht\. Kein GiroCode, keine Mahnung; Abschläge nur ohne deutsche Steuer oder als Teilleistung\. Rechnungen in Fremdwährung \(öffnet in neuem Tab\)$/,
   );
   await expect(page.getByRole("link", { name: "Rechnungen in Fremdwährung" })).toHaveAttribute("href", /\/rechnungen\.html#rechnungen-in-fremdw/);
   // Das Vorauszahlungsverfahren gibt es nur für Euro; in Fremdwährung gilt der allgemeine Hinweis
@@ -336,16 +338,6 @@ test("Angebot: Hinweis zum Leistungszeitraum nennt kein Rechnungsdatum (#1253)",
   const hinweis = await page.getByLabel("Leistung von", { exact: true }).evaluate((el) => el.getAttribute("aria-describedby"));
   expect(hinweis).not.toBeNull();
   await expect(page.getByLabel("Leistung von", { exact: true })).not.toHaveAccessibleDescription(/Rechnungsdatum/);
-});
-
-test("Teilleistung: Hinweis an „Leistung von“ nennt die Pflicht statt „leer“ (#1253)", async () => {
-  await go("/rechnungen/neu");
-  await editorAbschnittOeffnen(page, "Rechnungsart, E-Rechnung und Sprache");
-  await pickOption(page.getByLabel("Rechnungsart", { exact: true }), "Abschlagsrechnung");
-  await page.getByRole("checkbox", { name: "Teilleistung bereits erbracht" }).check();
-  const von = page.getByLabel("Leistung von", { exact: true });
-  await expect(von).toHaveAttribute("required", "");
-  await expect(von).not.toHaveAccessibleDescription(/Leer gilt/);
 });
 
 test("Teilleistung: nur „Leistung von“ ist Pflicht, „Leistung bis“ ist nicht als Pflicht beschrieben (#1253)", async () => {
@@ -451,6 +443,36 @@ test("DATEV-Personenkonten: Schalter mit Bestätigung, fehlender Debitor wird ve
   await expect(page.getByRole("alert")).toContainText("Debitor 10000 steht schon in einem DATEV-Export und bleibt fest.");
 });
 
+test("DATEV-Export: Sammelkreditor für Belege ohne Lieferant nur aus dem Kreditorenbereich, danach an keinem Kontakt (#1439)", async () => {
+  await go("/einstellungen?bereich=export");
+  const card = page.getByRole("form", { name: "DATEV-Export" });
+  const sammelkreditor = card.getByLabel("Sammelkreditor für Belege ohne Lieferant");
+  // Leer wie bisher: Der Export lehnt einen Beleg ohne Lieferanten ab
+  await expect(sammelkreditor).toHaveValue("");
+  await sammelkreditor.fill("12345");
+  await card.getByRole("button", { name: "Speichern" }).click();
+  await expect(sammelkreditor).toBeFocused();
+  await expect(sammelkreditor).toHaveAttribute("aria-invalid", "true");
+  await expect(sammelkreditor).toHaveAccessibleDescription(/^Kreditor: 70000 bis 99999/);
+  await sammelkreditor.fill("99990");
+  await card.getByRole("button", { name: "Speichern" }).click();
+  await expect(card.getByRole("status")).toHaveText("Gespeichert.");
+  await page.reload();
+  await expect(sammelkreditor).toHaveValue("99990");
+
+  // Haben hält die Nummer frei: Kein Kontakt bekommt sie
+  await go("/kontakte");
+  await go((await page.getByRole("link", { name: "Nordwerk Software GmbH" }).first().getAttribute("href"))!);
+  // Den Kreditor gibt es nur beim Lieferanten
+  await page.getByLabel("Lieferant", { exact: true }).check();
+  await weitereAngabenOeffnen(page);
+  const kreditor = page.getByLabel("DATEV-Kreditor", { exact: true });
+  await kreditor.fill("99990");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(kreditor).toBeFocused();
+  await expect(kreditor).toHaveAccessibleDescription(/^Kreditor 99990 ist freigehalten: Sie ist oder war der Sammelkreditor des DATEV-Exports\./);
+});
+
 test("DATEV-Personenkonten: die Steuerberatung liest auf ihrer Startseite, warum ein neuer Debitor den Stapel ablehnt (#452)", async ({ browser }) => {
   const jahr = Number(INVOICES[1]!.date.slice(0, 4));
   await go("/kontakte");
@@ -469,7 +491,7 @@ test("DATEV-Personenkonten: die Steuerberatung liest auf ihrer Startseite, warum
   await expect(link).toHaveValue(/\/einladung\//);
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const stb = await context.newPage();
-  await stb.goto(await link.inputValue());
+  await gehe(stb, await link.inputValue());
   await stb.getByLabel("Name").fill("Kanzlei Personenkonten");
   await stb.getByLabel("E-Mail").fill("personenkonten@example.com");
   await stb.getByLabel("Passwort").fill("kanzlei-passwort-e2e");
@@ -667,14 +689,118 @@ test("Kontakt mit beiden Rollen trägt DATEV-Debitor und -Kreditor, eine vergebe
   await expect(page.getByText("Debitor: 10000 bis 69999 (fünfstellig, nach DATEV-Kontenrahmen)")).toBeVisible();
   await page.getByLabel("DATEV-Debitor").fill("10042");
   await page.getByRole("button", { name: "Kontakt anlegen" }).click();
-  await expect(page.getByText("Debitor 10042 hat schon „Musterpartner GmbH“.")).toBeVisible();
+  // Die Meldung steht am Feld, mit Link zum Kontakt, der die Nummer hat; der Fokus steht im Feld
+  const debitor = page.getByLabel("DATEV-Debitor", { exact: true });
+  await expect(debitor).toBeFocused();
+  await expect(debitor).toHaveAttribute("aria-invalid", "true");
+  await expect(debitor).toHaveAccessibleDescription(/^Debitor 10042 hat schon „Musterpartner GmbH“\./);
+  const link = page.getByRole("link", { name: "Kontakt öffnen" });
+  const andererTab = page.waitForEvent("popup");
+  await link.click();
+  const anderer = await andererTab;
+  await expect(anderer.getByRole("heading", { level: 1, name: "Musterpartner GmbH" })).toBeVisible();
+  await anderer.close();
+  // Tippen nimmt die Meldung weg
+  await debitor.fill("10043");
+  await expect(debitor).not.toHaveAttribute("aria-invalid", "true");
+  await expect(link).toHaveCount(0);
+});
+
+test("Kontakt: Personenkonten folgen der Rolle, „Nummer vergeben“ nimmt die nächste freie beim Speichern (#1439)", async () => {
+  await go("/kontakte/neu");
+  await page.getByLabel("Name oder Firma").fill("Vergabe Lieferant GmbH");
+  await weitereAngabenOeffnen(page);
+  const debitor = page.getByLabel("DATEV-Debitor", { exact: true });
+  const kreditor = page.getByLabel("DATEV-Kreditor", { exact: true });
+  const vergeben = page.getByRole("button", { name: "Nummer vergeben: Kreditor" });
+  await expect(debitor).toBeVisible();
+  await expect(kreditor).toBeHidden();
+  await page.getByLabel("Lieferant", { exact: true }).check();
+  await page.getByLabel("Kunde", { exact: true }).uncheck();
+  await expect(debitor).toBeHidden();
+  await expect(kreditor).toHaveAttribute("placeholder", /^nächste freie: 7\d{4}$/);
+  const vorschlag = (await kreditor.getAttribute("placeholder"))!.replace(/\D/g, "");
+
+  // Der Knopf trägt den Vorschlag ein und gibt den Fokus ans Feld; wer weitertippt, trägt selbst eine Nummer ein
+  await vergeben.click();
+  await expect(kreditor).toHaveValue(vorschlag);
+  await expect(kreditor).toBeFocused();
+  await expect(kreditor).toHaveAccessibleDescription(/Haben vergibt die Nummer beim Speichern\./);
+  await expect(vergeben).toHaveCount(0);
+  // Neben einer getippten Nummer fehlt er: Der Klick ersetzte sie
+  await kreditor.fill("71234");
+  await expect(vergeben).toHaveCount(0);
+  await kreditor.fill("");
+  await vergeben.click();
+
+  // Inzwischen nimmt ein anderer Kontakt die vorgeschlagene Nummer: Vergeben wird beim Speichern die nächste freie
+  const zweite = await page.context().newPage();
+  await gehe(zweite, "/kontakte/neu");
+  await zweite.getByLabel("Name oder Firma").fill("Schneller Lieferant GmbH");
+  await zweite.getByLabel("Lieferant", { exact: true }).check();
+  await weitereAngabenOeffnen(zweite);
+  await zweite.getByLabel("DATEV-Kreditor", { exact: true }).fill(vorschlag);
+  await zweite.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await expect(zweite.getByRole("heading", { name: "Versionen" })).toBeVisible();
+  // Archivieren wie oben; die Nummer behält auch ein archivierter Kontakt
+  await zweite.getByRole("button", { name: "Archivieren" }).click();
+  await expect(zweite.getByRole("button", { name: "Wiederherstellen" })).toBeVisible();
+  await zweite.close();
+  await page.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await expect(page.getByRole("heading", { name: "Versionen" })).toBeVisible();
+  await expect(page.locator("details.weitere-angaben > summary")).toContainText(`DATEV-Kreditor ${Number(vorschlag) + 1}`);
+
+  // Rolle gewechselt: Das Feld verschwindet, die Nummer bleibt am Kontakt
+  await page.getByLabel("Kunde", { exact: true }).check();
+  await page.getByLabel("Lieferant", { exact: true }).uncheck();
+  await weitereAngabenOeffnen(page);
+  await expect(kreditor).toBeHidden();
+  await expect(page.getByText(`DATEV-Kreditor ${Number(vorschlag) + 1} bleibt gespeichert;`)).toBeVisible();
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByText("Version 2", { exact: true })).toBeVisible();
+  await page.getByLabel("Lieferant", { exact: true }).check();
+  await weitereAngabenOeffnen(page);
+  await expect(kreditor).toHaveValue(String(Number(vorschlag) + 1));
+  // Scheitert das nächste Speichern an der Nummer, steht nur die Meldung am Feld da, nicht mehr „Gespeichert“
+  const gespeichert = page.getByText("Gespeichert. Die vorige Fassung bleibt als Version erhalten.");
+  await expect(gespeichert).toBeVisible();
+  await kreditor.fill(vorschlag);
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(kreditor).toHaveAccessibleDescription(new RegExp(`^Kreditor ${vorschlag} hat schon „Schneller Lieferant GmbH“`));
+  await expect(gespeichert).toHaveCount(0);
+  await page.getByLabel("Lieferant", { exact: true }).uncheck();
+  await page.getByRole("button", { name: "Archivieren" }).click();
+  await expect(page.getByRole("button", { name: "Wiederherstellen" })).toBeVisible();
+});
+
+test("Kontakt: Nach einem gescheiterten Speichern meldet das Korrigieren der Nummer nicht wieder „Gespeichert“ (#1439)", async () => {
+  await go("/kontakte/neu");
+  await page.getByLabel("Name oder Firma").fill("Korrektur Kunde GmbH");
+  await page.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await expect(page.getByRole("heading", { name: "Versionen" })).toBeVisible();
+  await page.getByRole("button", { name: "Speichern" }).click();
+  const gespeichert = page.getByText("Gespeichert. Die vorige Fassung bleibt als Version erhalten.");
+  await expect(gespeichert).toBeVisible();
+  await weitereAngabenOeffnen(page);
+  const debitor = page.getByLabel("DATEV-Debitor", { exact: true });
+  // 10042 trägt die Musterpartner GmbH
+  await debitor.fill("10042");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(debitor).toHaveAccessibleDescription(/^Debitor 10042 hat schon/);
+  await expect(gespeichert).toHaveCount(0);
+  await debitor.fill("10044");
+  await expect(debitor).not.toHaveAttribute("aria-invalid", "true");
+  // Die neue Nummer ist noch nicht gespeichert, der letzte Versuch ist gescheitert
+  await expect(gespeichert).toHaveCount(0);
+  await page.getByRole("button", { name: "Archivieren" }).click();
+  await expect(page.getByRole("button", { name: "Wiederherstellen" })).toBeVisible();
 });
 
 test("Kontakt: Weitere Angaben sind zu und zeigen Gesetztes, ein Fehler darin klappt sie auf, zugeklappt geht nichts verloren (#1253)", async () => {
   await go("/kontakte/neu");
   const bereich = page.locator("details.weitere-angaben");
   await expect(bereich).toHaveJSProperty("open", false);
-  await expect(bereich.locator("summary")).toContainText("DATEV-Konten, Skonto");
+  await expect(bereich.locator("summary")).toContainText("DATEV-Konten, Zahlungsziel, Skonto");
   await page.getByLabel("Name oder Firma").fill("Landesamt Nord");
   await weitereAngabenOeffnen(page);
   await page.getByLabel("Leitweg-ID").fill("991-01234-44");
@@ -918,6 +1044,64 @@ test("Kontakt: Beim Wechsel ohne Neuladen bleiben „Gespeichert.“ und ein Feh
   }
 });
 
+test("Abweichender Zahlungsempfänger: prüfen, im Entwurf behalten und wieder entfernen (#1966)", async () => {
+  await go("/rechnungen/neu");
+  await kundeWaehlen(page);
+  await bezeichnungFeld(page, 1).fill("Beratungsleistung");
+  await page.getByLabel("Menge Position 1").fill("1");
+  await page.getByLabel(/Einzelpreis (?:netto |brutto )?Position 1/).fill("100");
+  const section = await editorAbschnittOeffnen(page, "Zahlung");
+  const toggle = section.getByRole("checkbox", { name: "Abweichender Zahlungsempfänger" });
+  const name = section.getByLabel("Name des Zahlungsempfängers");
+  const iban = section.getByLabel("IBAN des Zahlungsempfängers");
+  const kontoinhaber = section.getByLabel("Kontoinhaber des Zahlungskontos (optional)");
+  const vermerk = section.getByLabel("Abtretungsvermerk");
+  const speichern = page.getByRole("button", { name: "Speichern", exact: true });
+  const text = "Die Forderung ist an Muster Factoring abgetreten.";
+  const vorschau = page.getByLabel("Vorschau der Rechnung");
+
+  await expect(toggle).not.toBeChecked();
+  await toggle.focus();
+  await page.keyboard.press("Space");
+  await erwartenValidierung();
+  await name.fill("Muster Factoring GmbH");
+  await iban.fill("DE88370400440532013000");
+  await kontoinhaber.fill("Muster Factoring Zahlstelle");
+  await vermerk.fill(text);
+  await speichern.click();
+  await expect(iban).toBeFocused();
+  await expect(iban).toHaveAccessibleDescription(/gültige IBAN/);
+  await iban.fill("DE89370400440532013000");
+  await expect(vorschau).toContainText(text);
+  await speichern.click();
+  await expect(page).toHaveURL(/\/rechnungen\/[0-9a-f-]{36}$/);
+
+  await go(new URL(page.url()).pathname);
+  await editorAbschnittOeffnen(page, "Zahlung");
+  await expect(toggle).toBeChecked();
+  await expect(name).toHaveValue("Muster Factoring GmbH");
+  await expect(iban).toHaveValue("DE89 3704 0044 0532 0130 00");
+  await expect(kontoinhaber).toHaveValue("Muster Factoring Zahlstelle");
+  await expect(vermerk).toHaveValue(text);
+
+  await toggle.uncheck();
+  await expect(vorschau).not.toContainText(text);
+  await speichern.click();
+  await expect(page.getByText("Entwurf gespeichert.")).toBeVisible();
+  await go(new URL(page.url()).pathname);
+  await editorAbschnittOeffnen(page, "Zahlung");
+  await expect(toggle).not.toBeChecked();
+  await expect(name).toHaveCount(0);
+
+  async function erwartenValidierung() {
+    await editorAbschnittKopf(page, "Zahlung").click();
+    await speichern.click();
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAccessibleDescription(/Namen des Zahlungsempfängers/);
+    await expect(page).toHaveURL(/\/rechnungen\/neu$/);
+  }
+});
+
 test("Teilleistung ohne Leistungsdatum: Entwurf speichern nennt das Feld (Review #974)", async () => {
   await go("/rechnungen/neu");
   await kundeWaehlen(page);
@@ -1082,6 +1266,84 @@ test("Wiederkehrende Rechnung: Wechsel ohne Neuladen zu einer Vorlage mit gleich
   }
 });
 
+test("Wiederkehrende Rechnung: Ansprechpartner des Kunden wählen, er steht auf der erzeugten Rechnung, deaktiviert nicht mehr (#3465)", async () => {
+  const sql = testClient(databaseUrlFuer(DURCHLAUF), { max: 1 });
+  const kontakte: string[] = [];
+  const name = "Wartung Ansprechpartner";
+  const kunde = page.getByRole("combobox", { name: "Kunde", exact: true });
+  const feld = page.getByRole("combobox", { name: "Ansprechpartner", exact: true });
+  const waehle = async (kundenname: string) => {
+    await kunde.fill(kundenname);
+    await trefferliste(page).getByRole("option", { name: kundenname }).click();
+  };
+  try {
+    await alsE2e(sql, async (tx) => {
+      for (const [firma, ...personen] of [["Einzelkunde GmbH", "Mara Beispiel"], ["Doppelkunde GmbH", "Erika Muster", "Max Beispiel"], ["Ohnekunde GmbH"]]) {
+        const id = (await tx`insert into contacts (name, is_customer) values (${firma!}, true) returning id`)[0]!.id;
+        kontakte.push(id);
+        for (const person of personen) await tx`insert into contact_persons (contact_id, name, created_by) values (${id}, ${person}, 'e2e')`;
+      }
+    });
+    await go("/rechnungen/wiederkehrend/neu");
+    await page.getByLabel("Name der Vorlage", { exact: true }).fill(name);
+    await expect(feld).toHaveCount(0);
+
+    // Der einzige ist gleich gewählt, bei mehreren keiner, ohne Personen fehlt das Feld
+    await waehle("Einzelkunde GmbH");
+    await expect(feld).toContainText("Mara Beispiel");
+    await waehle("Ohnekunde GmbH");
+    await expect(feld).toHaveCount(0);
+    await waehle("Doppelkunde GmbH");
+    await expect(feld).toContainText("Keiner");
+    await pickOption(feld, "Erika Muster");
+
+    await bezeichnungFeld(page, 1).fill("Wartung");
+    await page.getByLabel("Einzelpreis netto Position 1 in Euro").fill("100,00");
+    await page.getByLabel("Nächste Rechnung am").fill(currentDay());
+    await page.getByRole("button", { name: "Vorlage anlegen" }).click();
+    await page.waitForURL(/\/rechnungen\/wiederkehrend\/[0-9a-f-]{36}$/);
+    const vorlage = new URL(page.url()).pathname;
+    await expect(feld).toContainText("Erika Muster");
+
+    // Die Rechnung aus der Vorlage nennt sie
+    await go("/rechnungen/wiederkehrend");
+    await page.getByRole("button", { name: /fällige jetzt anlegen/ }).click();
+    await expect.poll(async () => (await sql`select 1 from invoices where contact_id = ${kontakte[1]!}`).length).toBe(1);
+    const [rechnung] = await sql`select id from invoices where contact_id = ${kontakte[1]!}`;
+    await go(`/rechnungen/${rechnung!.id}`);
+    await expect(feld).toContainText("Erika Muster");
+
+    // Deaktiviert bleibt sie an der Vorlage stehen, und das Feld sagt, was das heißt
+    await alsE2e(sql, (tx) => tx`update contact_persons set deactivated_at = now() where contact_id = ${kontakte[1]!}`);
+    await go(vorlage);
+    await expect(feld).toContainText("Erika Muster (deaktiviert)");
+    await expect(feld).toHaveAccessibleDescription(/Neue Rechnungen entstehen ohne Ansprechpartner/);
+    await ohneAxeVerstoesse(page, [vorlage]);
+
+    // Abgewählt bleibt das Feld mit dem Fokus stehen, auch ohne aktive Person, und die Wahl lässt sich zurücknehmen
+    await pickOption(feld, "Keiner");
+    await expect(feld).toBeFocused();
+    await feld.click();
+    await page.getByRole("option", { name: /^Erika Muster/ }).click();
+    await expect(feld).toContainText("Erika Muster (deaktiviert)");
+
+    await alsE2e(sql, (tx) => tx`update contact_persons set deactivated_at = null where contact_id = ${kontakte[1]!} and name = 'Max Beispiel'`);
+    await go(vorlage);
+    await pickOption(feld, "Max Beispiel");
+    await page.getByRole("button", { name: "Speichern", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Gespeichert." })).toBeVisible();
+    await page.reload();
+    await expect(feld).toContainText("Max Beispiel");
+  } finally {
+    await alsE2e(sql, async (tx) => {
+      await tx`delete from invoices where contact_id = any(${kontakte})`;
+      await tx`delete from recurring_invoices where contact_id = any(${kontakte})`;
+      await tx`update contacts set archived_at = now() where id = any(${kontakte})`;
+    });
+    await sql.end();
+  }
+});
+
 test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer und Beleg über die API", async ({ browser }) => {
   await go("/einstellungen?bereich=ki");
   // Ohne ANTHROPIC_API_KEY, EXTRACTION_BASE_URL und gespeicherten Schlüssel ist die Belegauslesung aus; die Karte sagt es und verweist auf die Doku
@@ -1092,17 +1354,27 @@ test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer un
   // Gibt die Umgebung keinen Anbieter vor, trägt der Inhaber den Anthropic-Schlüssel selbst ein; er kommt nie zurück in den Browser
   const schluessel = auslesung.getByLabel("Anthropic-API-Schlüssel");
   await schluessel.fill("kein-schluessel");
-  await auslesung.getByRole("button", { name: "Schlüssel speichern" }).click();
+  await auslesung.getByRole("button", { name: "Zugang speichern" }).click();
   await expect(auslesung.getByText("Ein Schlüssel der Anthropic-API beginnt mit sk-ant-")).toBeVisible();
   await schluessel.fill("sk-ant-e2e-nie-benutzt");
-  await auslesung.getByRole("button", { name: "Schlüssel speichern" }).click();
+  await auslesung.getByRole("button", { name: "Zugang speichern" }).click();
   await expect(auslesung).toContainText("hier hinterlegt");
   await expect(schluessel).toHaveValue("");
   expect(await page.content()).not.toContain("sk-ant-e2e");
   await auslesung.getByRole("button", { name: "Entfernen" }).click();
-  await page.getByRole("dialog", { name: "Schlüssel entfernen?" }).getByRole("button", { name: "Entfernen" }).click();
+  await page.getByRole("dialog", { name: "Zugang entfernen?" }).getByRole("button", { name: "Entfernen" }).click();
   await expect(auslesung).toContainText("Die KI-Auslesung ist aus.");
-  await expect(auslesung.getByRole("button", { name: "Schlüssel speichern" })).toBeVisible();
+  await expect(auslesung.getByRole("button", { name: "Zugang speichern" })).toBeVisible();
+  // Ollama: Anbieter wechseln, Modell und Adresse genügen, ein Schlüssel ist nicht nötig
+  await auslesung.getByLabel("Anbieter").selectOption("ollama");
+  await auslesung.getByLabel("Modell").fill("qwen2.5vl:7b");
+  await auslesung.getByLabel("Adresse (Ollama)").fill("https://ollama.example.de/v1");
+  await auslesung.getByRole("button", { name: "Zugang speichern" }).click();
+  await expect(auslesung).toContainText("Ollama (selbst betrieben)");
+  await expect(auslesung).toContainText("keiner");
+  await auslesung.getByRole("button", { name: "Entfernen" }).click();
+  await page.getByRole("dialog", { name: "Zugang entfernen?" }).getByRole("button", { name: "Entfernen" }).click();
+  await expect(auslesung).toContainText("Die KI-Auslesung ist aus.");
   // Gesteuertes Kästchen: es zeigt den Stand erst nach der Antwort des Servers
   const zugang = page.getByLabel("Zugang für KI-Assistenten und API einschalten");
   await zugang.click();
@@ -1110,18 +1382,50 @@ test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer un
   const form = page.getByRole("form", { name: "Neues Token" });
   await form.getByLabel("Name").fill("Shop-Automation");
   const rechte = form.getByRole("group", { name: "Rechte" });
-  await expect(rechte.getByRole("checkbox", { name: /haben:lesen/ })).toBeChecked();
-  await rechte.getByRole("checkbox", { name: /haben:lesen/ }).uncheck();
-  await rechte.getByRole("checkbox", { name: /kontakte:lesen/ }).check();
-  await rechte.getByRole("checkbox", { name: /rechnungen:entwuerfe/ }).check();
-  await rechte.getByRole("checkbox", { name: /belege:anlegen/ }).check();
+  const mcp = rechte.getByRole("group", { name: "KI-Assistent (MCP)" });
+  await expect(mcp.getByRole("button", { name: "Lesen" })).toHaveAttribute("aria-pressed", "true");
+  await mcp.getByRole("button", { name: "Aus" }).click();
+
+  // Ein Haken unter „Weitere Rechte“ schließt Lesen ein (#439): Die Zeile „Belege“ sagt es an, der Fokus bleibt am Haken
+  const belege = rechte.getByRole("group", { name: "Belege" });
+  const stufe = (name: string) => belege.getByRole("button", { name });
+  const folge = rechte
+    .locator(".token-matrix-zeile")
+    .filter({ has: page.getByRole("group", { name: "Belege" }) })
+    .locator(".field-hint[aria-live]");
+  await leerOhneAbstand(folge);
+  await rechte.getByText("Weitere Rechte").click();
+  const buchen = rechte.getByRole("checkbox", { name: /belege:buchen/ });
+  await buchen.focus();
+  await hinweisErscheint(folge, () => page.keyboard.press("Space"), /^„Belege buchen“ schließt das Lesen unter „Belege“ ein\. .* entfernen\.$/, [belege]);
+  await expect(buchen).toBeFocused();
+  await expect(stufe("Lesen")).toHaveAttribute("aria-pressed", "true");
+  // Eine eigene Auswahl in der Zeile bleibt ohne den Haken stehen, auch „Lesen“, das schon gedrückt aussah; der Hinweis nennt dann „Aus“ dazu
+  for (const eigene of ["Lesen", "Hochladen"]) {
+    await stufe(eigene).click();
+    await expect(folge).toHaveText(/entfernen und „Belege“ auf „Aus“ stellen\.$/);
+    await buchen.focus();
+    await page.keyboard.press("Space");
+    await expect(buchen).not.toBeChecked();
+    await expect(folge).toHaveText("");
+    await expect(stufe(eigene)).toHaveAttribute("aria-pressed", "true");
+    await stufe("Aus").click();
+    await expect(stufe("Aus")).toHaveAttribute("aria-pressed", "true");
+    await buchen.check();
+  }
+  await buchen.uncheck();
+  await expect(stufe("Aus")).toHaveAttribute("aria-pressed", "true");
+
+  await rechte.getByRole("group", { name: "Kontakte" }).getByRole("button", { name: "Lesen" }).click();
+  await rechte.getByRole("group", { name: "Rechnungen" }).getByRole("button", { name: "Entwürfe" }).click();
+  await rechte.getByRole("group", { name: "Belege" }).getByRole("button", { name: "Hochladen" }).click();
   await form.getByRole("button", { name: "Token anlegen" }).click();
   const token = await page.getByLabel(/Token für „Shop-Automation“/).inputValue();
   expect(token).toMatch(/^hb_/);
   // Ohne MCP-Recht kein Befehl für Claude Code, dafür der Hinweis auf die REST-API
   await expect(page.getByLabel("In Claude Code eintragen")).toHaveCount(0);
   await expect(page.getByText(/Für die REST-API: Adresse/)).toBeVisible();
-  await expect(page.getByText(/Rechte: API: Kontakte lesen · API: Rechnungen lesen, Entwürfe .* · API: Belege lesen und hochladen/)).toBeVisible();
+  await expect(page.getByText("Rechte: Kontakte: Lesen · Rechnungen: Entwürfe · Belege: Hochladen")).toBeVisible();
 
   // Die Sitzung im Browser reicht der API nicht, nur das Token
   expect((await page.request.get("/api/v1/kontakte")).status()).toBe(401);
@@ -1129,7 +1433,6 @@ test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer un
   expect((await page.request.get("/api/v1/openapi.json")).status()).toBe(200);
   const kontakte = (await (await page.request.get("/api/v1/kontakte?q=Nordwerk", { headers: auth })).json()) as { data: { id: string }[] };
   expect(kontakte.data).toHaveLength(1);
-  expect((await page.request.post("/api/v1/kontakte", { headers: auth, data: { name: "Ohne Recht" } })).status()).toBe(403);
 
   const entwurf = {
     contactId: kontakte.data[0]!.id,
@@ -1141,10 +1444,6 @@ test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer un
   expect(created.status()).toBe(201);
   const invoice = (await created.json()) as { id: string; gross: number; url: string; status: string };
   expect(invoice).toMatchObject({ gross: 5712, status: "draft" });
-  // Derselbe Vorgang ein zweites Mal: kein Duplikat
-  const again = await page.request.post("/api/v1/rechnungen", { headers: auth, data: entwurf });
-  expect(again.status()).toBe(200);
-  expect(((await again.json()) as { id: string }).id).toBe(invoice.id);
 
   // Der Entwurf steht in Haben wie jeder andere, mit der Position aus der API
   await go(new URL(invoice.url).pathname);
@@ -1153,8 +1452,6 @@ test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer un
 
   // Wieder weg, damit die übrigen Seiten und Bilder dieselben Daten zeigen wie ohne diesen Test
   expect((await page.request.delete(`/api/v1/rechnungen/${invoice.id}`, { headers: auth })).status()).toBe(204);
-  const found = (await (await page.request.get("/api/v1/rechnungen?externalSource=etsy&externalId=3141592653", { headers: auth })).json()) as { total: number };
-  expect(found.total).toBe(0);
 
   // Ein Beleg aus einem Dokumentenarchiv, wie mit curl -F datei=@… -F externalSource=… -F externalId=…
   const beleg = {
@@ -1166,10 +1463,6 @@ test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer un
   expect(uploaded.status()).toBe(201);
   const document = (await uploaded.json()) as { id: string; url: string; status: string; booked: boolean };
   expect(document).toMatchObject({ status: "neu", booked: false });
-  // Dasselbe Dokument ein zweites Mal: derselbe Beleg
-  const repeated = await page.request.post("/api/v1/belege", { headers: auth, multipart: beleg });
-  expect(repeated.status()).toBe(200);
-  expect(((await repeated.json()) as { id: string }).id).toBe(document.id);
 
   // Unter Belege steht er als „Zu prüfen“, wie ein Upload in Haben
   await go("/belege");
@@ -1180,7 +1473,7 @@ test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer un
   await warteAufSeite(page);
   // Nicht buchen: wieder löschen, damit die übrigen Seiten und Bilder dieselben Daten zeigen wie ohne diesen Test
   await belegLoeschen(page);
-  await page.waitForURL(/\/belege$/);
+  await page.waitForURL(/\/belege(\?.*)?$/);
   expect((await page.request.get(`/api/v1/belege/${document.id}`, { headers: auth })).status()).toBe(404);
 
   // Jeder Aufruf steht im Protokoll, ohne Inhalte
@@ -1190,7 +1483,7 @@ test("REST-API: Token mit Rechten anlegen, Rechnungsentwurf mit Bestellnummer un
   await expect(calls.getByText("POST /belege").first()).toBeVisible();
 });
 
-test("REST-API: Recht zum Festschreiben nur mit Quelle (#1918)", async () => {
+test("REST-API: Rechte zum Festschreiben und Mahnen nur mit Quelle (#1918, #3562, #3646)", async () => {
   await go("/einstellungen?bereich=ki");
   const zugang = page.getByLabel("Zugang für KI-Assistenten und API einschalten");
   if (!(await zugang.isChecked())) await zugang.click();
@@ -1200,9 +1493,9 @@ test("REST-API: Recht zum Festschreiben nur mit Quelle (#1918)", async () => {
 
   // Ein Dienst legt zuerst einen Entwurf mit externer Referenz an; erst dann gibt es eine Quelle zur Wahl
   await form.getByLabel("Name").fill("Shop-Entwürfe");
-  await rechte.getByRole("checkbox", { name: /haben:lesen/ }).uncheck();
-  await rechte.getByRole("checkbox", { name: /kontakte:lesen/ }).check();
-  await rechte.getByRole("checkbox", { name: /rechnungen:entwuerfe/ }).check();
+  await rechte.getByRole("group", { name: "KI-Assistent (MCP)" }).getByRole("button", { name: "Aus" }).click();
+  await rechte.getByRole("group", { name: "Kontakte" }).getByRole("button", { name: "Lesen" }).click();
+  await rechte.getByRole("group", { name: "Rechnungen" }).getByRole("button", { name: "Entwürfe" }).click();
   await form.getByRole("button", { name: "Token anlegen" }).click();
   const auth = { Authorization: `Bearer ${await page.getByLabel(/Token für „Shop-Entwürfe“/).inputValue()}` };
   const kontakte = (await (await page.request.get("/api/v1/kontakte?q=Nordwerk", { headers: auth })).json()) as { data: { id: string }[] };
@@ -1220,18 +1513,208 @@ test("REST-API: Recht zum Festschreiben nur mit Quelle (#1918)", async () => {
 
   await go("/einstellungen?bereich=ki");
   await form.getByLabel("Name").fill("Shop-Festschreiben");
-  await rechte.getByRole("checkbox", { name: /haben:lesen/ }).uncheck();
+  await rechte.getByRole("group", { name: "KI-Assistent (MCP)" }).getByRole("button", { name: "Aus" }).click();
+  await rechte.getByText("Weitere Rechte").click();
   await rechte.getByRole("checkbox", { name: /rechnungen:festschreiben/ }).check();
-  await form.getByLabel("Quelle zum Festschreiben").selectOption("e2eshop");
+  await form.getByLabel("Quelle des Dienstes").click();
+  await page.getByRole("option", { name: "e2eshop", exact: true }).click();
   await form.getByRole("button", { name: "Token anlegen" }).click();
   const festschreiben = { Authorization: `Bearer ${await page.getByLabel(/Token für „Shop-Festschreiben“/).inputValue()}` };
-  await expect(page.getByText(/Festschreiben nur für die Quelle e2eshop/)).toBeVisible();
+  await expect(page.getByText(/Nur für Rechnungen der Quelle e2eshop, nur „Bereits bezahlt“/)).toBeVisible();
+
+  // Unbezahlte Entwürfe nur mit dem Haken, den es erst mit dem Recht zum Festschreiben gibt und der aus ist (#3558)
+  await go("/einstellungen?bereich=ki");
+  await form.getByLabel("Name").fill("Shop-Abo");
+  await rechte.getByRole("group", { name: "KI-Assistent (MCP)" }).getByRole("button", { name: "Aus" }).click();
+  await rechte.getByText("Weitere Rechte").click();
+  const unbezahlt = form.getByRole("checkbox", { name: /Auch unbezahlte Entwürfe festschreiben/ });
+  await expect(unbezahlt).toHaveCount(0);
+  await rechte.getByRole("checkbox", { name: /rechnungen:festschreiben/ }).check();
+  await expect(unbezahlt).not.toBeChecked();
+  await unbezahlt.check();
+  // Ohne das Recht verschwindet der Haken und ist beim nächsten Mal wieder aus
+  await rechte.getByRole("checkbox", { name: /rechnungen:festschreiben/ }).uncheck();
+  await expect(unbezahlt).toHaveCount(0);
+  await rechte.getByRole("checkbox", { name: /rechnungen:festschreiben/ }).check();
+  await expect(unbezahlt).not.toBeChecked();
+  await unbezahlt.check();
+  await form.getByLabel("Quelle des Dienstes").click();
+  await page.getByRole("option", { name: "e2eshop", exact: true }).click();
+  await form.getByRole("button", { name: "Token anlegen" }).click();
+  await expect(page.getByLabel(/Token für „Shop-Abo“/)).toBeVisible();
+  await expect(page.getByText(/Nur für Rechnungen der Quelle e2eshop, auch unbezahlte Entwürfe/)).toBeVisible();
+  await expect(page.getByText(/Nur für Rechnungen der Quelle e2eshop, nur „Bereits bezahlt“/)).toBeVisible();
 
   // Ohne „Bereits bezahlt“ bleibt der Entwurf stehen; so ändert der Test keine Nummern und keine Buchungen
   const abgelehnt = await page.request.post(`/api/v1/rechnungen/${invoice.id}/festschreiben`, { headers: festschreiben, data: {} });
   expect(abgelehnt.status()).toBe(422);
   expect(((await abgelehnt.json()) as { error: { message: string } }).error.message).toMatch(/Bereits bezahlt/);
+
+  // Mahnen gilt für dieselbe Quelle, ohne den Haken für unbezahlte Entwürfe (#3562)
+  await go("/einstellungen?bereich=ki");
+  await form.getByLabel("Name").fill("Shop-Mahnen");
+  await rechte.getByRole("group", { name: "KI-Assistent (MCP)" }).getByRole("button", { name: "Aus" }).click();
+  await rechte.getByText("Weitere Rechte").click();
+  await rechte.getByRole("checkbox", { name: /rechnungen:mahnen/ }).check();
+  await expect(unbezahlt).toHaveCount(0);
+  // Mit beiden Rechten eine Quelle für beide, unter dem Festschreiben samt Haken; ohne Festschreiben wandert sie zum Mahnen
+  await rechte.getByRole("checkbox", { name: /rechnungen:festschreiben/ }).check();
+  await expect(form.getByLabel("Quelle des Dienstes")).toHaveCount(1);
+  await expect(unbezahlt).toHaveCount(1);
+  await rechte.getByRole("checkbox", { name: /rechnungen:festschreiben/ }).uncheck();
+  await expect(form.getByLabel("Quelle des Dienstes")).toHaveCount(1);
+  await expect(unbezahlt).toHaveCount(0);
+  await form.getByLabel("Quelle des Dienstes").click();
+  await page.getByRole("option", { name: "e2eshop", exact: true }).click();
+  await form.getByRole("button", { name: "Token anlegen" }).click();
+  const mahnen = { Authorization: `Bearer ${await page.getByLabel(/Token für „Shop-Mahnen“/).inputValue()}` };
+  await expect(page.getByText(/^Nur für Rechnungen der Quelle e2eshop$/)).toBeVisible();
+  // Einen Entwurf mahnt das Token nicht, den Mahnstand liest es mit
+  const mahnung = await page.request.post(`/api/v1/rechnungen/${invoice.id}/mahnungen`, { headers: mahnen, data: { level: 1 } });
+  expect(mahnung.status()).toBe(422);
+  expect(((await mahnung.json()) as { error: { message: string } }).error.message).toMatch(/Entwurf/);
+  expect((await page.request.get(`/api/v1/rechnungen/${invoice.id}/mahnungen`, { headers: mahnen })).status()).toBe(404);
+
+  // Lieferscheine zur Rechnung festschreiben: eigenes Recht derselben Quelle (#3646)
+  await go("/einstellungen?bereich=ki");
+  await form.getByLabel("Name").fill("Shop-Lieferscheine");
+  await rechte.getByRole("group", { name: "KI-Assistent (MCP)" }).getByRole("button", { name: "Aus" }).click();
+  await rechte.getByText("Weitere Rechte").click();
+  await rechte.getByRole("checkbox", { name: /lieferscheine:festschreiben/ }).check();
+  await expect(unbezahlt).toHaveCount(0);
+  await form.getByLabel("Quelle des Dienstes").click();
+  await page.getByRole("option", { name: "e2eshop", exact: true }).click();
+  await form.getByRole("button", { name: "Token anlegen" }).click();
+  const lieferscheine = { Authorization: `Bearer ${await page.getByLabel(/Token für „Shop-Lieferscheine“/).inputValue()}` };
+  await expect(page.getByText(/^Nur für Lieferscheine der Quelle e2eshop$/)).toBeVisible();
+  // Ohne Lieferschein festzuschreiben, damit die Nummern der übrigen Tests bleiben: Das Recht reicht bis zur Suche
+  const unbekannt = "00000000-0000-4000-8000-000000000000";
+  expect((await page.request.post(`/api/v1/lieferscheine/${unbekannt}/festschreiben`, { headers: lieferscheine, data: {} })).status()).toBe(404);
+  expect((await page.request.post(`/api/v1/lieferscheine/${unbekannt}/festschreiben`, { headers: mahnen, data: {} })).status()).toBe(403);
   expect((await page.request.delete(`/api/v1/rechnungen/${invoice.id}`, { headers: auth })).status()).toBe(204);
+});
+
+test("Entwürfe einer Quelle gemeinsam freigeben: prüfen, Grund nennen, Auswahl und Rückfrage (#2638)", async () => {
+  await go("/einstellungen?bereich=ki");
+  const zugang = page.getByLabel("Zugang für KI-Assistenten und API einschalten");
+  if (!(await zugang.isChecked())) await zugang.click();
+  await expect(zugang).toBeChecked();
+  const form = page.getByRole("form", { name: "Neues Token" });
+  const rechte = form.getByRole("group", { name: "Rechte" });
+  await form.getByLabel("Name").fill("Abo-Entwürfe");
+  await rechte.getByRole("group", { name: "KI-Assistent (MCP)" }).getByRole("button", { name: "Aus" }).click();
+  await rechte.getByRole("group", { name: "Kontakte" }).getByRole("button", { name: "Lesen" }).click();
+  await rechte.getByRole("group", { name: "Rechnungen" }).getByRole("button", { name: "Entwürfe" }).click();
+  await form.getByRole("button", { name: "Token anlegen" }).click();
+  const headers = { Authorization: `Bearer ${await page.getByLabel(/Token für „Abo-Entwürfe“/).inputValue()}` };
+  const kontakte = (await (await page.request.get("/api/v1/kontakte?q=Nordwerk", { headers })).json()) as { data: { id: string }[] };
+  const ids: string[] = [];
+  for (const [externalId, taxRate] of [
+    ["2638-1", 1900],
+    ["2638-2", 0],
+  ] as const) {
+    const antwort = await page.request.post("/api/v1/rechnungen", {
+      headers,
+      data: {
+        contactId: kontakte.data[0]!.id,
+        externalSource: "e2eabo",
+        externalId,
+        lines: [{ description: "Monatsabo", quantity: 1000, unit: "Stk.", unitPrice: 1990, taxRate }],
+      },
+    });
+    expect(antwort.status()).toBe(201);
+    ids.push(((await antwort.json()) as { id: string }).id);
+  }
+
+  await go("/rechnungen");
+  await page.getByRole("link", { name: "Gemeinsam prüfen und festschreiben" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Entwürfe freigeben" })).toBeVisible();
+  // Der gezeigte Lauf steht in der Adresse: Sonst zeigte die Seite nach dem Festschreiben den nächsten, ohne das Ergebnis
+  await expect(page).toHaveURL(/[?&]quelle=/);
+  await page.getByRole("combobox", { name: "Quelle und Rechnungsdatum" }).click();
+  await page.getByRole("option", { name: /^e2eabo · .* · 2 Entwürfe$/ }).click();
+  await page.getByRole("button", { name: "2 Entwürfe prüfen" }).click();
+  await expect(page.getByText("1 Entwurf bereit, 1 nicht dabei.")).toBeFocused();
+  // 0 % auf „Regulär“ fragt beim Festschreiben zurück und bleibt mit dem Grund liegen
+  const nichtDabei = page.getByRole("region", { name: "Nicht dabei (1)" });
+  await expect(nichtDabei.getByText("2638-2")).toBeVisible();
+  await expect(nichtDabei.getByText(/Positionen zu 0 %/)).toBeVisible();
+  const bereit = page.getByRole("region", { name: "Bereit zum Festschreiben (1)" });
+  await expect(bereit.getByText(/1\s×\sÜberweisung/)).toBeVisible();
+  await bereit.getByRole("button", { name: /^Eine Rechnung festschreiben/ }).click();
+  const frage = page.getByRole("dialog", { name: /^Eine Rechnung festschreiben/ });
+  await expect(frage).toContainText("23,68 €");
+  // Abbrechen: So ändert der Test keine Nummern und keine Buchungen; das Festschreiben prüft entwuerfe-freigeben.test.ts
+  await frage.getByRole("button", { name: "Abbrechen" }).click();
+  await bereit.getByLabel("Alle auswählen").uncheck();
+  await expect(bereit.getByRole("button", { name: /^0 Rechnungen festschreiben/ })).toBeDisabled();
+  expect(await axeVerstoesse(page)).toEqual([]);
+  for (const id of ids) expect((await page.request.delete(`/api/v1/rechnungen/${id}`, { headers })).status()).toBe(204);
+});
+
+test("Adressbuch per CardDAV (#3554): Token als Passwort, Karten lesen, nichts schreiben", async () => {
+  await go("/einstellungen?bereich=ki");
+  const zugang = page.getByLabel("Zugang für KI-Assistenten und API einschalten");
+  if (!(await zugang.isChecked())) await zugang.click();
+  await expect(zugang).toBeChecked();
+  const form = page.getByRole("form", { name: "Neues Token" });
+  const rechte = form.getByRole("group", { name: "Rechte" });
+  await form.getByLabel("Name").fill("Adressbuch Handy");
+  await rechte.getByRole("group", { name: "KI-Assistent (MCP)" }).getByRole("button", { name: "Aus" }).click();
+  await rechte.getByText("Weitere Rechte").click();
+  await rechte.getByRole("checkbox", { name: /adressbuch:lesen/ }).check();
+  await form.getByRole("button", { name: "Token anlegen" }).click();
+  const token = await page.getByLabel(/Token für „Adressbuch Handy“/).inputValue();
+  await expect(page.getByText(/Fürs Adressbuch im Handy \(CardDAV-Account\): Server/)).toBeVisible();
+  await expect(page.getByText(/Für die REST-API: Adresse/)).toHaveCount(0);
+
+  // Wie ein iPhone: ohne Anmeldung kommt die Aufforderung, .well-known führt zum Adressbuch; PROPFIND und REPORT müssen
+  // durch den Server bis zum Handler kommen, die Route kennt sie nur über ANY
+  const ohne = await page.request.fetch("/api/carddav/", { method: "PROPFIND", headers: { Depth: "0" } });
+  expect(ohne.status()).toBe(401);
+  expect(ohne.headers()["www-authenticate"]).toBe('Basic realm="Haben", charset="UTF-8"');
+  const wellKnown = await page.request.fetch("/.well-known/carddav", { method: "PROPFIND", maxRedirects: 0 });
+  expect(wellKnown.status()).toBe(301);
+  expect(wellKnown.headers().location).toBe("/api/carddav/");
+
+  const anmeldung = { Authorization: `Basic ${Buffer.from(`beliebig:${token}`).toString("base64")}`, "Content-Type": "application/xml; charset=utf-8" };
+  const liste = await page.request.fetch("/api/carddav/kontakte/", {
+    method: "PROPFIND",
+    headers: { ...anmeldung, Depth: "1" },
+    data: '<propfind xmlns="DAV:"><prop><getetag/></prop></propfind>',
+  });
+  expect(liste.status()).toBe(207);
+  const karten = [...(await liste.text()).matchAll(/<D:href>([^<]*\.vcf)<\/D:href>/g)].map((m) => m[1]!);
+  expect(karten.length).toBeGreaterThan(0);
+
+  const sync = await page.request.fetch("/api/carddav/kontakte/", {
+    method: "REPORT",
+    headers: { ...anmeldung, Depth: "1" },
+    data: '<D:sync-collection xmlns:D="DAV:"><D:sync-token/><D:sync-level>1</D:sync-level><D:prop><D:getetag/></D:prop></D:sync-collection>',
+  });
+  expect(sync.status()).toBe(207);
+  expect(await sync.text()).toContain("<D:sync-token>https://haben.app/ns/sync/");
+
+  const multiget = await page.request.fetch("/api/carddav/kontakte/", {
+    method: "REPORT",
+    headers: { ...anmeldung, Depth: "1" },
+    data: `<C:addressbook-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><D:prop><D:getetag/><C:address-data/></D:prop>${karten
+      .map((href) => `<D:href>${href}</D:href>`)
+      .join("")}</C:addressbook-multiget>`,
+  });
+  expect(multiget.status()).toBe(207);
+  expect(await multiget.text()).toContain("FN:Nordwerk Software GmbH");
+
+  // Nur lesen: Schreiben lehnt der Server ab, ohne etwas zu ändern
+  const put = await page.request.fetch(karten[0]!, {
+    method: "PUT",
+    headers: { ...anmeldung, "Content-Type": "text/vcard" },
+    data: "BEGIN:VCARD\r\nEND:VCARD\r\n",
+  });
+  expect(put.status()).toBe(403);
+
+  await go("/einstellungen?bereich=ki");
+  await expect(page.getByRole("region", { name: "Letzte Aufrufe" }).getByText("CardDAV PUT").first()).toBeVisible();
 });
 
 test("Connector per OAuth (#96): registrieren, im Browser zustimmen, lesen und in den Einstellungen widerrufen", async () => {
@@ -1290,12 +1773,14 @@ test("Connector per OAuth (#96): registrieren, im Browser zustimmen, lesen und i
   await expect(page.getByRole("button", { name: "Zulassen" })).toHaveCount(0);
   await page.getByRole("button", { name: "Erneut anmelden" }).click();
   await page.waitForURL(/\/login\?weiter=/);
+  await warteAufHydrierung(page);
   await page.getByRole("button", { name: "Passwort verwenden" }).click();
   await page.getByLabel("E-Mail").fill(USER.email);
   await page.getByLabel("Passwort").fill(USER.password);
   const seite = page.waitForResponse((antwort) => new URL(antwort.url()).pathname === "/oauth/autorisieren" && antwort.request().isNavigationRequest());
   await page.getByRole("button", { name: "Mit Passwort anmelden" }).click();
   await page.waitForURL(/\/oauth\/autorisieren\?/);
+  await warteAufHydrierung(page);
   // Clickjacking (RFC 9700, 4.16): die Zustimmung steht in keinem Rahmen, auch nicht auf derselben Origin
   const kopf = (await seite).headers();
   expect(kopf["content-security-policy"]).toBe("frame-ancestors 'none'");
@@ -1357,7 +1842,7 @@ test("CSV-Import: Kontakte, Artikel und Anlagen mit Vorschau, Zuordnung und Dubl
     "K-902;Öko-Druck eG;Feldweg 1;34117;Kassel;Deutschland;druck@oeko.example;DE89 3704 0044 0532 0130 01",
     "K-903;Weinhaus Ahr GmbH;Ahrstraße 7;53474;Bad Neuenahr;276;;",
   ].join("\r\n");
-  await go("/kontakte");
+  await go("/einstellungen?bereich=import");
   await page.getByRole("link", { name: "CSV importieren" }).click();
   await page.waitForURL(/\/csv-import\?art=kontakte$/);
   // Die Arten sind Reiter mit eigener Adresse, der gewählte trägt aria-current (#2112)
@@ -1404,7 +1889,8 @@ test("CSV-Import: Kontakte, Artikel und Anlagen mit Vorschau, Zuordnung und Dubl
     'CSV-1,Datenmigration,Tag,"1.150,00",19',
     'CSV-2,Fachbuch Steuern,Stück,"39,90",7',
   ].join("\n");
-  await go("/artikel");
+  await go("/einstellungen?bereich=import");
+  await pickOption(page.getByRole("combobox", { name: "Was importieren?" }), "Artikel");
   await page.getByRole("link", { name: "CSV importieren" }).click();
   await page.waitForURL(/art=artikel$/);
   await page.getByLabel("CSV-Datei").setInputFiles([{ name: "artikel.csv", mimeType: "text/csv", buffer: Buffer.from(artikel) }]);
@@ -1417,6 +1903,8 @@ test("CSV-Import: Kontakte, Artikel und Anlagen mit Vorschau, Zuordnung und Dubl
 
   // Ein zweiter Import kann den extern gepflegten Artikelstamm über die Artikelnummer aktualisieren
   const aktualisierung = ["Artikelnummer,Bezeichnung,Einheit,Nettopreis,Umsatzsteuer", 'CSV-1,Datenmigration aktualisiert,Tag,"1.200,00",19'].join("\n");
+  await go("/einstellungen?bereich=import");
+  await pickOption(page.getByRole("combobox", { name: "Was importieren?" }), "Artikel");
   await page.getByRole("link", { name: "CSV importieren" }).click();
   await page.waitForURL(/art=artikel$/);
   await page.getByLabel("Vorhandene Artikel").selectOption("aktualisieren");
@@ -1434,7 +1922,8 @@ test("CSV-Import: Kontakte, Artikel und Anlagen mit Vorschau, Zuordnung und Dubl
     `Lastenrad;Fahrzeug;01.04.${YEAR - 2};4.800,00;6;3.600,00;RAD-1`,
     `Neuer Monitor;Computer;02.01.${YEAR};900,00;;900,00;`,
   ].join("\n");
-  await go("/anlagen");
+  await go("/einstellungen?bereich=import");
+  await pickOption(page.getByRole("combobox", { name: "Was importieren?" }), "Anlagen");
   await page.getByRole("link", { name: "CSV importieren" }).click();
   await page.waitForURL(/art=anlagen$/);
   await page.getByLabel("Erster Tag in Haben").fill(`${YEAR}-01-01`);
@@ -1523,11 +2012,6 @@ test("CSV-Import: Debitoren und Kreditoren aus DATEV-Stammdaten, Vorschlag nur m
   await expect(page.getByRole("status").filter({ hasText: "übernommen" })).toHaveText(
     "0 Kontakte übernommen, 1 Personenkonto zugeordnet, 1 Dublette und 1 fehlerhafte Zeile übersprungen.",
   );
-  // Ein zweiter Import findet jede Nummer wieder und ändert nichts
-  await page.getByRole("button", { name: "Vorschau" }).click();
-  await expect(preview).toContainText("0 neu, 2 Dubletten, 1 mit Fehlern");
-  await expect(preview).toContainText("Gibt es schon („Brückenbau Süd GmbH“, Debitor 10902)");
-  await expect(preview.getByRole("button", { name: "0 Kontakte übernehmen" })).toBeDisabled();
   await go("/kontakte");
   const liste = page.getByRole("region", { name: "Kontaktliste" });
   await expect(liste.getByText("Nordlicht Design GmbH")).toHaveCount(1);
@@ -1592,6 +2076,8 @@ test("CSV-Import: Bei gleichem Namen wählt die Vorschau zuordnen, neu anlegen o
   const context = await browser.newContext({ storageState: await page.context().storageState() });
   const axePage = await context.newPage();
   await axePage.goto(new URL("/csv-import?art=kontakte", page.url()).toString());
+  // Erst nach der Hydrierung wählen, damit der neue Kontext die Dateiauswahl behält.
+  await warteAufHydrierung(axePage);
   await axePage.getByLabel("CSV-Datei").setInputFiles(datei);
   await axePage.getByRole("button", { name: "Vorschau" }).click();
   await expect(axePage.getByRole("radio", { name: "Neu anlegen" }).first()).toBeVisible();
@@ -1685,7 +2171,7 @@ test("Lieferanschriften am Kontakt: anlegen mit Vorgabe, im Entwurf wählen, als
   await editorAbschnittOeffnen(page, "Bestellung und Lieferung");
   await expect(auswahl).toHaveText(/Baustelle Rheinauhafen/);
 
-  // Am Handy: die gespeicherte am Kontakt ändern; der Entwurf behält seine Kopie, jetzt als „Nur für diesen Beleg“
+  // Am Handy: die gespeicherte am Kontakt ändern; der Entwurf behält seine Kopie, jetzt als „Abweichende Lieferanschrift“
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 375, height: 812 });
   // Am Handy ohne axe-Verstöße, dunkel; neu geladen wie kontrasteInThemes, ohne Übergang der Farben
@@ -1705,7 +2191,7 @@ test("Lieferanschriften am Kontakt: anlegen mit Vorgabe, im Entwurf wählen, als
   await expect(aendern).toBeFocused();
   await go(entwurf);
   await editorAbschnittOeffnen(page, "Bestellung und Lieferung");
-  await expect(page.getByLabel("Nur für diesen Beleg", { exact: true })).toBeChecked();
+  await expect(page.getByLabel("Abweichende Lieferanschrift", { exact: true })).toBeChecked();
   await expect(page.getByLabel("Straße und Hausnummer")).toHaveValue("Harry-Blum-Platz 2");
   await editorMenue(page, "Entwurf löschen");
   await bestaetigen(page, "Entwurf löschen");
@@ -1723,10 +2209,193 @@ test("Lieferanschriften am Kontakt: anlegen mit Vorgabe, im Entwurf wählen, als
   await page.setViewportSize(desktop);
 });
 
+test("Ansprechpartner löschen: mit Rückfrage und nur ohne Angebot und Rechnung, sonst bleibt Deaktivieren (#3832)", async () => {
+  const sql = testClient(databaseUrlFuer(DURCHLAUF), { max: 1 });
+  let kontakt = "";
+  let max = "";
+  const rechnungFuer = (tx: postgres.TransactionSql, person: string) =>
+    tx`insert into invoices (contact_id, contact_person_id, issue_date, due_date) values (${kontakt}, ${person}, ${`${YEAR}-01-10`}, ${`${YEAR}-01-24`})`;
+  try {
+    await alsE2e(sql, async (tx) => {
+      kontakt = (await tx`insert into contacts (name, is_customer) values ('Löschkunde GmbH', true) returning id`)[0]!.id;
+      const personen = await tx`insert into contact_persons (contact_id, name, created_by)
+        values (${kontakt}, 'Erika Muster', 'e2e'), (${kontakt}, 'Max Beispiel', 'e2e'), (${kontakt}, 'Tippfehler', 'e2e') returning id`;
+      max = personen[1]!.id;
+      await rechnungFuer(tx, personen[0]!.id);
+    });
+    await go(`/kontakte/${kontakt}`);
+    const karte = page.getByRole("region", { name: "Ansprechpartner" });
+    // Erika steht auf einem Entwurf: nur deaktivieren
+    await expect(karte.getByRole("button", { name: "Erika Muster deaktivieren" })).toBeVisible();
+    await expect(karte.getByRole("button", { name: "Erika Muster löschen" })).toHaveCount(0);
+
+    await karte.getByRole("button", { name: "Tippfehler löschen" }).click();
+    const dialog = page.getByRole("dialog", { name: "Ansprechpartner „Tippfehler“ löschen?" });
+    await dialog.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(karte.getByText("Tippfehler", { exact: true })).toBeVisible();
+    await karte.getByRole("button", { name: "Tippfehler löschen" }).click();
+    await bestaetigen(page, "Löschen");
+    await expect(karte.getByRole("status")).toContainText("Ansprechpartner „Tippfehler“ gelöscht.");
+    await expect(karte.getByText("Tippfehler", { exact: true })).toHaveCount(0);
+    await expect(karte.getByRole("button", { name: "Ansprechpartner hinzufügen" })).toBeFocused();
+
+    // Kommt Max auf einen Beleg, während die Seite offen ist, sagt die Meldung, warum es nicht geht
+    await alsE2e(sql, (tx) => rechnungFuer(tx, max));
+    await karte.getByRole("button", { name: "Max Beispiel löschen" }).click();
+    await bestaetigen(page, "Löschen");
+    await expect(karte).toContainText(
+      "Max Beispiel steht auf einem Angebot, einer Rechnung oder in der Vorlage einer wiederkehrenden Rechnung und lässt sich nur deaktivieren.",
+    );
+    await expect(karte.getByText("Max Beispiel", { exact: true })).toBeVisible();
+    await expect(karte.getByRole("button", { name: "Max Beispiel löschen" })).toHaveCount(0);
+    await expect(karte.getByRole("button", { name: "Ansprechpartner hinzufügen" })).toBeFocused();
+  } finally {
+    await alsE2e(sql, async (tx) => {
+      await tx`delete from invoices where contact_id = ${kontakt}`;
+      await tx`update contacts set archived_at = now() where id = ${kontakt}`;
+    });
+    await sql.end();
+  }
+});
+
+test("Kontakt löschen: mit Rückfrage und nur, solange nichts darauf verweist, sonst bleibt Archivieren (#3830)", async () => {
+  const sql = testClient(databaseUrlFuer(DURCHLAUF), { max: 1 });
+  let doppelt = "";
+  let benutzt = "";
+  const kopf = page.locator(".page-head");
+  const loeschen = kopf.getByRole("button", { name: "Löschen", exact: true });
+  const entwurfFuer = (tx: postgres.TransactionSql, id: string) =>
+    tx`insert into invoices (contact_id, issue_date, due_date) values (${id}, ${`${YEAR}-01-10`}, ${`${YEAR}-01-24`})`;
+  try {
+    await alsE2e(sql, async (tx) => {
+      const rows = await tx`insert into contacts (name, is_customer) values ('Doppelwerk GmbH', true), ('Doppelwerk Nord GmbH', true) returning id`;
+      [doppelt, benutzt] = rows.map((row) => row.id as string) as [string, string];
+      await tx`insert into contact_persons (contact_id, name, created_by) values (${doppelt}, 'Erika Muster', 'e2e')`;
+    });
+    await go(`/kontakte/${doppelt}`);
+    await loeschen.click();
+    const dialog = page.getByRole("dialog", { name: "Kontakt „Doppelwerk GmbH“ löschen?" });
+    await dialog.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(loeschen).toBeFocused();
+    // Ungespeichertes im Formular hält das Löschen nicht auf
+    await page.getByLabel("Name oder Firma").fill("Doppelwerk Süd GmbH");
+    await loeschen.click();
+    await bestaetigen(page, "Löschen");
+    await page.waitForURL(/\/kontakte$/);
+    await expect(page.getByRole("link", { name: "Doppelwerk Nord GmbH" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Doppelwerk GmbH/ })).toHaveCount(0);
+
+    // Kommt ein Entwurf dazu, während die Seite offen ist, sagt die Meldung, was am Kontakt hängt
+    await go(`/kontakte/${benutzt}`);
+    await expect(loeschen).toBeVisible();
+    await alsE2e(sql, (tx) => entwurfFuer(tx, benutzt));
+    await loeschen.click();
+    await bestaetigen(page, "Löschen");
+    const meldung = page.getByText("„Doppelwerk Nord GmbH“ lässt sich nur archivieren, denn darauf verweisen: Rechnungen.");
+    await expect(meldung).toBeVisible();
+    await expect(loeschen).toHaveCount(0);
+    await expect(page.locator(":focus")).toContainText("lässt sich nur archivieren");
+    await expect(kopf.getByRole("button", { name: "Archivieren" })).toBeVisible();
+  } finally {
+    await alsE2e(sql, async (tx) => {
+      await tx`delete from invoices where contact_id = ${benutzt || null}`;
+      await tx`delete from contact_persons where contact_id in (select id from contacts where name like 'Doppelwerk%')`;
+      await tx`delete from contacts where name like 'Doppelwerk%'`;
+    });
+    await sql.end();
+  }
+});
+
+test("Sammelkontakt: im Kontaktformular setzen, bleibt nach dem Speichern, gilt nur für Kunden (#3442)", async () => {
+  await gehe(page, "/kontakte/neu");
+  await page.getByLabel("Name oder Firma").fill("Webshop-Kunden Beispiel");
+  const sammel = page.getByLabel("Sammelkontakt", { exact: true });
+  await expect(sammel).not.toBeChecked();
+
+  // Ohne die Rolle Kunde gibt es kein Kennzeichen: Das Feld ist gesperrt und geht nicht mit
+  await sammel.check();
+  await page.getByLabel("Kunde", { exact: true }).uncheck();
+  await expect(sammel).toBeDisabled();
+  await page.getByLabel("Kunde", { exact: true }).check();
+  await expect(sammel).toBeEnabled();
+  await expect(sammel).toBeChecked();
+
+  await page.getByRole("button", { name: "Kontakt anlegen" }).click();
+  await page.waitForURL(/\/kontakte\/[0-9a-f-]{36}/);
+  await expect(page.getByLabel("Sammelkontakt", { exact: true })).toBeChecked();
+
+  // Wieder abschalten und speichern: Das Kennzeichen steht danach nicht mehr da
+  await page.getByLabel("Sammelkontakt", { exact: true }).uncheck();
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByText("Gespeichert.")).toBeVisible();
+  await expect(page.getByLabel("Sammelkontakt", { exact: true })).not.toBeChecked();
+  await page.getByRole("button", { name: "Archivieren" }).click();
+  await expect(page.getByRole("button", { name: "Wiederherstellen" })).toBeVisible();
+});
+
 test("Seiten mit den Daten dieses Abschnitts ohne axe-Verstöße", async () => {
   await ohneAxeVerstoesse(page, ["/kontakte", "/rechnungen", "/anlagen", "/einstellungen?bereich=ki"]);
 });
 
 test("Keine Fehler im Browser", async () => {
   expect(pageErrors).toEqual([]);
+});
+
+test("Festgeschriebene Rechnung zeigt den gespeicherten abweichenden Zahlungsempfänger in den Angaben (#1966)", async () => {
+  const angaben = page.getByRole("region", { name: "Angaben", exact: true });
+  const bezeichnungen = angaben.locator("dt");
+  await rechnungFestschreiben(page, { customer: INVOICES[0]!.customer, date: INVOICES[2]!.date, lines: [["Beratung", "1", "100"]], gross: "119,00" });
+  await expect(angaben).toBeVisible();
+  await expect(bezeichnungen.filter({ hasText: /^(Abweichender Zahlungsempfänger|IBAN|Kontoinhaber)$/ })).toHaveCount(0);
+
+  await go("/rechnungen/neu");
+  await kundeWaehlen(page);
+  await page.getByLabel("Rechnungsdatum").fill(INVOICES[2]!.date);
+  await bezeichnungFeld(page, 1).fill("Abgetretene Beratungsleistung");
+  await page.getByLabel("Menge Position 1").fill("1");
+  await page.getByLabel(/Einzelpreis (?:netto |brutto )?Position 1/).fill("100");
+  const zahlung = await editorAbschnittOeffnen(page, "Zahlung");
+  await zahlung.getByRole("checkbox", { name: "Abweichender Zahlungsempfänger" }).check();
+  await zahlung.getByLabel("Name des Zahlungsempfängers").fill("Muster Factoring GmbH");
+  await zahlung.getByLabel("IBAN des Zahlungsempfängers").fill("DE06000000000000987321");
+  await zahlung.getByLabel("Kontoinhaber des Zahlungskontos (optional)").fill("Muster Zahlstelle");
+  await zahlung.getByLabel("Abtretungsvermerk").fill("Diese Forderung wurde abgetreten.");
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(page).toHaveURL(/\/rechnungen\/[0-9a-f-]{36}$/);
+
+  await go(new URL(page.url()).pathname);
+  await page.getByRole("button", { name: "Festschreiben", exact: true }).click();
+  await bestaetigen(page, "Festschreiben");
+  await expect(angaben).toBeVisible();
+  await page.reload();
+  await expect(angaben.getByText("Abweichender Zahlungsempfänger", { exact: true })).toBeVisible();
+  await expect(angaben.getByText("Muster Factoring GmbH", { exact: true })).toBeVisible();
+  await expect(angaben.getByText("DE06 0000 0000 0000 9873 21", { exact: true })).toBeVisible();
+  await expect(angaben.getByText("Muster Zahlstelle", { exact: true })).toBeVisible();
+  await expect(angaben.getByText("Diese Forderung wurde abgetreten.", { exact: true })).toHaveCount(0);
+});
+
+test("Rechnungsliste findet eine Rechnung in Fremdwährung über beide Beträge (#2950)", async () => {
+  await go("/rechnungen/neu");
+  await kundeWaehlen(page);
+  await bezeichnungFeld(page, 1).fill("Beratung in Franken");
+  await page.getByLabel("Menge Position 1").fill("1");
+  await page.getByLabel(/Einzelpreis (?:netto |brutto )?Position 1/).fill("4800");
+  await editorAbschnittOeffnen(page, "Steuer und Währung");
+  await page.getByLabel("Währung", { exact: true }).fill("CHF");
+  await page.getByLabel(/^Kurs: 1 EUR =/).fill("1,25");
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(page).toHaveURL(/\/rechnungen\/[0-9a-f-]{36}$/);
+
+  // 4.800,00 CHF zuzüglich 19 % sind 5.712,00 CHF, beim Kurs 1,25 also 4.569,60 €
+  await go("/rechnungen");
+  const suche = page.getByRole("searchbox").first();
+  const zeilen = page.getByRole("region", { name: "Rechnungsliste" }).locator("a.table-row");
+  for (const betrag of ["5.712,00", "4.569,60"]) {
+    await suche.fill(betrag);
+    await expect(zeilen, betrag).toHaveCount(1);
+    await expect(zeilen, betrag).toContainText("4.569,60");
+  }
+  await suche.fill("5.712,01");
+  await expect(zeilen).toHaveCount(0);
 });

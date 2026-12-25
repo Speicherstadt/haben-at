@@ -1,3 +1,4 @@
+import { tabTitel } from "../../lib/tab-titel.ts";
 import { alsMarkdown, type Verfahrensdoku } from "@speicherstadt/gobd-kern/verfahrensdoku";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { ProcedureDetailsForm } from "../../components/ProcedureDetailsForm.tsx";
@@ -12,7 +13,7 @@ import procedureStyles from "../../styles/verfahrensdoku.css?url";
  */
 export const Route = createFileRoute("/_app/einstellungen_/verfahrensdokumentation")({
   loader: () => getProcedureDocument(),
-  head: () => ({ meta: [{ title: "Verfahrensdokumentation · Haben" }], links: [{ rel: "stylesheet", href: procedureStyles }] }),
+  head: () => ({ meta: [{ title: tabTitel("Verfahrensdokumentation") }], links: [{ rel: "stylesheet", href: procedureStyles }] }),
   component: ProcedurePage,
 });
 
@@ -24,7 +25,7 @@ function download(document: Verfahrensdoku) {
 }
 
 function ProcedurePage() {
-  const { document, details } = Route.useLoaderData();
+  const { document, details, hatKassenbuch } = Route.useLoaderData();
   const fehlt = document.luecken === 1 ? "1 Angabe fehlt" : `${document.luecken} Angaben fehlen`;
   return (
     <>
@@ -70,7 +71,7 @@ function ProcedurePage() {
           Passwörter, Schlüssel und das Zertifikat stehen nicht darin.
         </p>
         <ProcedureDocument document={document} />
-        <ProcedureDetailsForm details={details} />
+        <ProcedureDetailsForm details={details} hatKassenbuch={hatKassenbuch} />
       </div>
     </>
   );

@@ -52,7 +52,7 @@ describe.skipIf(!testDatabaseUrl)("Angebot mit Wahlpositionen und Zahlungsplan (
   });
 
   const finalQuote = async (overrides: Record<string, unknown> = {}) =>
-    quotes.finalizeQuote(actor, (await quotes.createQuoteDraft(actor, draft(overrides))).id);
+    quotes.finalizeQuote(actor, (await invoices.createQuoteDraft(actor, draft(overrides))).id);
 
   beforeAll(async () => {
     sql = await setupTestDb();
@@ -109,8 +109,8 @@ describe.skipIf(!testDatabaseUrl)("Angebot mit Wahlpositionen und Zahlungsplan (
 
     it("Auswahl bei der Annahme: Rechnung und Auftragsbestätigung nur mit den gewählten Positionen, danach fest", async () => {
       const quote = await finalQuote({ paymentPlan: [] });
-      await expect(quotes.setQuoteDecision(actor, quote.id, "angenommen", [2, 3])).rejects.toThrow(/Position 3 ist weder optional noch Alternative/);
-      await quotes.setQuoteDecision(actor, quote.id, "angenommen", [2, 4]);
+      await expect(invoices.setQuoteDecision(actor, quote.id, "angenommen", [2, 3])).rejects.toThrow(/Position 3 ist weder optional noch Alternative/);
+      await invoices.setQuoteDecision(actor, quote.id, "angenommen", [2, 4]);
       const confirmation = await orders.confirmationPdf(quote.id);
       expect(Buffer.from(confirmation.pdf.subarray(0, 5)).toString("latin1")).toBe("%PDF-");
 
@@ -149,7 +149,7 @@ describe.skipIf(!testDatabaseUrl)("Angebot mit Wahlpositionen und Zahlungsplan (
     beforeEach(() => setup());
 
     it("Summe des Plans über dem Angebotsbetrag wird nicht gespeichert", () => {
-      const parsed = quotes.quoteDraftSchema.safeParse(
+      const parsed = invoices.quoteDraftSchema.safeParse(
         draft({
           paymentPlan: [
             { label: "Anzahlung", share: { kind: "prozent", value: 9000 }, due: "" },
@@ -215,10 +215,36 @@ describe.skipIf(!testDatabaseUrl)("Angebot mit Wahlpositionen und Zahlungsplan (
           overview = await plan.quotePlanOverview(quote.id, "2026-12-01");
           expect(overview!.rows[2]!.status).toBe("festgeschrieben");
           expect(overview!.progress).toMatchObject({ billed: 1_154_000, open: 0, percent: 10_000 });
+
+          // „vertrieb“ (#607): Ein ausgeglichener Abschlag heißt für ihn weiter nur „festgeschrieben“
+          const { writeOff } = await import("../bank/write-offs.ts");
+          await writeOff(actor, { kind: "forderungsausfall", invoiceId: first.id, date: "2026-12-02", amount: 346_200 });
+          const status = async (ohneZahlungsstand: boolean) => (await plan.quotePlanOverview(quote.id, "2026-12-02", { ohneZahlungsstand }))!.rows[0]!.status;
+          expect(await status(false)).toBe("bezahlt");
+          expect(await status(true)).toBe("festgeschrieben");
         }, 60_000);
       });
     }
   }
+
+  describe("Storno eines Abschlags", () => {
+    beforeEach(() => setup());
+
+    it("öffnet die Zeile wieder: Status offen, nichts abgerechnet, ein neuer Abschlag geht", async () => {
+      const quote = await finalQuote();
+      const first = await plan.abschlagFromPlan(actor, quote.id, "2026-10-10", 0, null);
+      await invoices.finalizeInvoice(actor, first.id, kleinunternehmerStand);
+      await invoices.cancelInvoice(actor, first.id, "2026-10-12");
+      const overview = await plan.quotePlanOverview(quote.id, "2026-10-12");
+      expect(overview!.rows.map((r) => [r.status, r.invoice])).toEqual([
+        ["offen", null],
+        ["offen", null],
+        ["offen", null],
+      ]);
+      expect(overview!.progress).toMatchObject({ billed: 0, percent: 0 });
+      expect(await plan.abschlagFromPlan(actor, quote.id, "2026-10-12", 0, null)).toMatchObject({ paymentPlanRow: 0, status: "draft" });
+    }, 30_000);
+  });
 
   describe("Zahlungsplan mit Auswahl und Bruttopreisen", () => {
     beforeEach(() => setup());
@@ -234,7 +260,7 @@ describe.skipIf(!testDatabaseUrl)("Angebot mit Wahlpositionen und Zahlungsplan (
       });
       // Auswahl beim Erstellen des Abschlags: mit Schulung
       const first = await plan.abschlagFromPlan(actor, quote.id, "2026-10-10", 0, [3]);
-      expect(await quotes.getQuote(quote.id).then((d) => d!.choices)).toEqual([3]);
+      expect(await invoices.getQuote(quote.id).then((d) => d!.choices)).toEqual([3]);
       expect(first).toMatchObject({ priceMode: "brutto", gross: 100_000 });
       // Netto 7.500 € (Software und Schulung) : 3.000 € → 71.429 und 28.571 brutto
       expect((await invoiceLines(first.id)).map((l) => [l[1], l[2]])).toEqual([
