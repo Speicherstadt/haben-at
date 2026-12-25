@@ -102,6 +102,10 @@ const HANDBUCH: Partial<Record<ExpenseCategory, [string, number]>> = {
 };
 
 describe("EKR-Nummern gegen das Handbuch", () => {
+  it("führt hier genau die Kategorien mit Konto: Ein neues oder nicht mehr offenes Konto braucht Nummer und Seite", () => {
+    const mitKonto = EXPENSE_CATEGORY_KEYS.filter((k) => !("offen" in EKR_KATEGORIEN[k]));
+    expect(Object.keys(HANDBUCH).sort()).toEqual([...mitKonto].sort());
+  });
   it.each(Object.entries(HANDBUCH))("%s steht im Handbuch unter %j", (kategorie, [konto, seite]) => {
     expect(EKR_KATEGORIEN[kategorie as ExpenseCategory]).toMatchObject({ konto, quelle: expect.stringMatching(new RegExp(`, S\\. ${seite}$`)) });
   });
