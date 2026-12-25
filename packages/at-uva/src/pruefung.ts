@@ -16,8 +16,8 @@ const HOECHSTBETRAG = 999_999_999_999_999;
 const AELTESTER_MONAT = "2022-01";
 const FASTNR_VON = 10_000_010;
 const FASTNR_BIS = 989_999_999;
-/** Zeichen, die XML 1.0 nicht erlaubt (Abschnitt 2.2), samt einzelner Surrogate; Zeilenumbruch und Tab passen in keine Kennung */
-const NICHT_ERLAUBT = /[\p{Cc}\p{Cs}￾￿]/u;
+/** Alle Steuerzeichen, einzelne Surrogate, U+FFFE und U+FFFF: enger als XML 1.0 (Abschnitt 2.2), in einer Kennung braucht sie niemand */
+const NICHT_ERLAUBT = /[\p{Cc}\p{Cs}\uFFFE\uFFFF]/u;
 
 const STEUERBAR: readonly U30Kennzahl[] = ["000", "001"];
 const STEUERFREI: readonly U30Kennzahl[] = ["011", "012", "015", "016", "017", "018", "019", "020"];
@@ -56,6 +56,8 @@ const fehlerWenn = (verletzt: boolean, regel: string, text: string, kennzahlen: 
 
 /** Wohin ein negativer Betrag gehört: „Entgeltsänderungen in der Umsatzsteuervoranmeldung“ des BMF, Abschnitte 1 und 2 */
 function statt(kennzahl: U30Kennzahl): string {
+  // Zählt in der Zahllast wie Steuer, betrifft aber den Vorsteuerabzug
+  if (kennzahl === "062") return "Hier ist 0 einzutragen; zu berichtigen ist nur Vorsteuer, die abgezogen wurde, in Kennzahl 067.";
   switch (merkmale(kennzahl).wirkung.art) {
     case "bemessung":
     case "steuer":

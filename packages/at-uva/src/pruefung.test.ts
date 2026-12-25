@@ -130,6 +130,7 @@ describe("Wertebereiche der XSD", () => {
     ["022", "Kennzahl 090"],
     ["057", "Kennzahl 090"],
     ["060", "Kennzahl 067"],
+    ["062", "Kennzahl 067"],
     ["021", "ist 0 einzutragen"],
     ["011", "ist 0 einzutragen"],
     ["016", "ist 0 einzutragen"],
@@ -156,6 +157,6 @@ describe("Wertebereiche der XSD", () => {
     for (const fastnr of ["010000010", "989999999"]) expect(regeln({ fastnr })).toEqual([]);
     for (const vst of ["", "a", "12345", "1<"]) expect(regelnZu({ "000": 1, "020": 1 }, { vst })).toEqual(["vst"]);
     expect(regeln({ kundeninfo: "ä".repeat(50) })).toEqual([]);
-    for (const kundeninfo of ["x".repeat(51), "a\u0000b", "a\nb", "\uD800"]) expect(regeln({ kundeninfo })).toEqual(["kundeninfo"]);
+    for (const kundeninfo of ["x".repeat(51), "a\u0000b", "a\nb", "\uD800", "a\uFFFEb"]) expect(regeln({ kundeninfo })).toEqual(["kundeninfo"]);
   });
 });
