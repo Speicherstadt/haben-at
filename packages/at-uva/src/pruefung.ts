@@ -58,15 +58,18 @@ const fehlerWenn = (verletzt: boolean, regel: string, text: string, kennzahlen: 
 function statt(kennzahl: U30Kennzahl): string {
   // Zählt in der Zahllast wie Steuer, betrifft aber den Vorsteuerabzug; verrechnet bleibt die Zahllast gleich
   if (kennzahl === "062") return "Hier ist 0 einzutragen und der Betrag mit der Vorsteuer zu verrechnen, zu der er gehört, etwa in Kennzahl 060.";
+  // Die Summe enthält die Minderung schon und muss mit der auf 0 gesetzten Kennzahl wieder aufgehen
+  const summenkennzahl = [...ERWERBE, "071"].includes(kennzahl) ? "070" : "000";
+  const mitSumme = `Hier ist 0 einzutragen und die Summe in Kennzahl ${summenkennzahl} um denselben Betrag zu erhöhen`;
   switch (merkmale(kennzahl).wirkung.art) {
     case "bemessung":
-      return `Hier ist 0 einzutragen, die Summe in Kennzahl ${ERWERBE.includes(kennzahl) ? "070" : "000"} um denselben Betrag zu erhöhen und die Steuer darauf als Berichtigung in Kennzahl 090 anzugeben.`;
+      return `${mitSumme}; die Steuer darauf gehört als Berichtigung in Kennzahl 090.`;
     case "steuer":
       return "Hier ist 0 einzutragen und der Steuerbetrag als Berichtigung in Kennzahl 090.";
     case "vorsteuer":
       return "Hier ist 0 einzutragen und die Berichtigung der Vorsteuer in Kennzahl 067.";
     case "angabe":
-      return "Hier ist 0 einzutragen.";
+      return ["021", "071", ...STEUERFREI].includes(kennzahl) ? `${mitSumme}.` : "Hier ist 0 einzutragen.";
   }
 }
 
