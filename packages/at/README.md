@@ -4,7 +4,7 @@
 
 ## Österreich einschalten
 
-`LAND_AT` (`src/land.ts`) ist das Land Österreich für die Nahtstelle `Land` von Haben: Inland, PLZ und eigene UID aus den Ländervorgaben, das Kilometergeld aus `kilometergeldAT`. `apps/web/src/lib/land.ts` wählt es bei `VITE_HABEN_LAND=AT`, sonst gilt `LAND_DE` ([haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46)).
+`LAND_AT` (`src/land.ts`) ist das Land Österreich für die Nahtstelle `Land` von Haben: Inland, PLZ und eigene UID aus den Ländervorgaben, das Kilometergeld aus `kilometergeldAT`, keine Entfernungspauschale für Wege zur Betriebsstätte. `apps/web/src/lib/land.ts` wählt es bei `VITE_HABEN_LAND=AT`, sonst gilt `LAND_DE` ([haben-at#46](https://github.com/Speicherstadt/haben-at/issues/46)).
 
 - **Build und Dev-Server:** `VITE_HABEN_LAND=AT bun run build` oder der Eintrag in `apps/web/.env`; Vite setzt den Wert in Server und Browser fest ein.
 - **Bun-CLIs** (`db:umstellung`, `dev:daten`): lesen ihn zur Laufzeit aus der Umgebung oder aus `apps/web/.env`.
