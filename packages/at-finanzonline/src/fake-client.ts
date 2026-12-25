@@ -131,14 +131,22 @@ function nachBmf(zustand: Zustand, aktion: FonAktion, f: Record<string, string>)
   return { rc: 0, mehr: `<ns2:result>${Buffer.from(zustellung.inhalt, "utf8").toString("base64")}</ns2:result>` };
 }
 
-/** Legt für jeden angenommenen Upload ein erfundenes Protokoll in die DataBox */
+/**
+ * Legt für jeden angenommenen Upload ein erfundenes Protokoll in die DataBox. `filebez` und der Text bei `T` wie am echten
+ * Server gesehen (https://github.com/Speicherstadt/haben-at/issues/17#issuecomment-8078261236),
+ * der Text bei `P` nach BMF, Allgemeines – Protokolle. Ein `T`-Protokoll ohne Fehler nennt weder Satz noch KUNDENINFO.
+ */
 function hochladen(zustand: Zustand, f: Record<string, string>): Antwortdaten {
   if (!(f.data ?? "").includes("<ERKLAERUNGS_UEBERMITTLUNG")) return { rc: -4, msg: "Fake: ERKLAERUNGS_UEBERMITTLUNG fehlt." };
   zustand.zaehler.paket += 1;
   const art = f.art ?? "";
   const jetzt = mitZone(zustand.jetzt());
-  // Die Kennung des Übermittlers steht im Protokoll je Satz (BMF, Allgemeines – Protokolle)
-  const kundeninfo = (f.data ?? "").match(/<KUNDENINFO>[^<]*<\/KUNDENINFO>/g) ?? [];
+  const [datum = "", uhrzeit = ""] = jetzt.slice(0, 19).split("T");
+  const paketNr = /<PAKET_NR>(\d+)<\/PAKET_NR>/.exec(f.data ?? "")?.[1] ?? "";
+  const test = f.uebermittlung === "T";
+  const kundeninfo = test ? [] : ((f.data ?? "").match(/<KUNDENINFO>[^<]*<\/KUNDENINFO>/g) ?? []);
+  const wann = `am ${datum.split("-").reverse().join(".")} um ${uhrzeit}`;
+  const meldung = `Die oben angeführte ${test ? "TEST" : "PRODUKTIONS"}-Übermittlung wurde ${wann} zur Gänze ${test ? "übernommen" : "eingebracht"}.`;
   zustand.databox.push({
     eintrag: {
       stnr: "",
@@ -151,21 +159,21 @@ function hochladen(zustand: Zustand, f: Record<string, string>): Antwortdaten {
       fileart: "XML",
       ts_zust: jetzt,
       applkey: `fake${String(zustand.zaehler.paket).padStart(8, "0")}`,
-      filebez: `Protokoll ${art} (Fake)`,
+      filebez: `Webservice_${art}_${datum}-${uhrzeit.replaceAll(":", ".")}.${jetzt.slice(20, 23)}000_${paketNr}`,
     },
     inhalt:
       `<?xml version="1.0" encoding="UTF-8"?><FAKE_PROTOKOLL><HINWEIS>NICHT ECHT: nichts wurde an FinanzOnline übermittelt.</HINWEIS>` +
-      `<ART>${xmlText(art)}</ART><UEBERMITTLUNG>${xmlText(f.uebermittlung ?? "")}</UEBERMITTLUNG>${kundeninfo.join("")}</FAKE_PROTOKOLL>`,
+      `<ART>${xmlText(art)}</ART><UEBERMITTLUNG>${xmlText(f.uebermittlung ?? "")}</UEBERMITTLUNG><TEXT>${meldung}</TEXT>${kundeninfo.join("")}</FAKE_PROTOKOLL>`,
     gelesen: false,
   });
   return { rc: 0, msg: "Daten angenommen (Fake, nichts wurde an FinanzOnline gesendet)." };
 }
 
-/** Zeitfenster wie im PDF, Abschnitt 4; die Zeitpunkte ohne Millisekunden und Zone als Uhrzeit verglichen */
+/** Zeitfenster wie im PDF, Abschnitt 4; die Zeitpunkte ohne Millisekunden und Zone als Uhrzeit verglichen. FinanzOnline zählt volle Tage: rc -5 erst nach 32 Tagen */
 function liste(zustand: Zustand, f: Record<string, string>): Antwortdaten {
   const { ts_zust_von: von, ts_zust_bis: bis, erltyp } = f;
   if (!von !== !bis) return { rc: -4, msg: "ts_zust_von und ts_zust_bis müssen angegeben werden." };
-  if (von && von < zeitpunkt(new Date(zustand.jetzt().getTime() - 31 * TAG_MS))) {
+  if (von && von < zeitpunkt(new Date(zustand.jetzt().getTime() - 32 * TAG_MS))) {
     return { rc: -5, msg: "ts_zust_von darf nicht kleiner als das aktuelle Datum - 31 Tage sein." };
   }
   if (von && bis && Date.parse(`${bis}Z`) - Date.parse(`${von}Z`) > 7 * TAG_MS) {

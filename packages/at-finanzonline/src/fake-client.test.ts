@@ -55,18 +55,26 @@ describe("Fake-FinanzOnline (NICHT ECHT)", () => {
     ]);
   });
 
-  it("gibt die KUNDENINFO im Protokoll zurück, darüber lassen sich gleichzeitige Übermittlungen zuordnen", async () => {
+  it("nennt die PAKET_NR in filebez, KUNDENINFO nur in der Produktion", async () => {
     const client = fakeFinanzOnline({ jetzt: () => JETZT });
-    const dokumente = await client.mitSession(zugang(), async (s) => {
-      await s.upload("U30", "T", UVA.replace("2026-11", "2026-10 &amp; Ä"));
-      await s.upload("U30", "T", UVA);
+    const uva = (paketNr: number) => UVA.replace("<KUNDENINFO>", `<PAKET_NR>${paketNr}</PAKET_NR><KUNDENINFO>`);
+    const ergebnis = await client.mitSession(zugang(), async (s) => {
+      await s.upload("U30", "T", uva(7));
+      await s.upload("U30", "P", uva(8));
       const liste = await s.databox({ erltyp: "P" });
-      const keys = liste.art === "ok" ? liste.daten.map((e) => e.applkey) : [];
-      const inhalte = await Promise.all(keys.map((key) => s.databoxEintrag(key)));
-      return { art: "ok", daten: inhalte.map((d) => (d.art === "ok" ? new TextDecoder().decode(d.daten) : "")) };
+      const eintraege = liste.art === "ok" ? liste.daten : [];
+      const dokumente = await Promise.all(eintraege.map((e) => s.databoxEintrag(e.applkey)));
+      const texte = dokumente.map((d) => (d.art === "ok" ? new TextDecoder().decode(d.daten) : ""));
+      return { art: "ok", daten: { filebez: eintraege.map((e) => e.filebez), texte } };
     });
-    const kundeninfos = dokumente.art === "ok" ? dokumente.daten.map((d) => /<KUNDENINFO>.*<\/KUNDENINFO>/.exec(d)?.[0]) : [];
-    expect(kundeninfos).toEqual(["<KUNDENINFO>UVA-2026-10 &amp; Ä</KUNDENINFO>", "<KUNDENINFO>UVA-2026-11</KUNDENINFO>"]);
+    expect(ergebnis.art).toBe("ok");
+    if (ergebnis.art !== "ok") return;
+    const { filebez, texte } = ergebnis.daten;
+    expect(filebez).toEqual(["Webservice_U30_2026-12-14-12.00.00.000000_7", "Webservice_U30_2026-12-14-12.00.00.000000_8"]);
+    expect(texte[0]).toContain("TEST-Übermittlung wurde am 14.12.2026 um 12:00:00 zur Gänze übernommen.");
+    expect(texte[0]).not.toContain("KUNDENINFO");
+    expect(texte[1]).toContain("PRODUKTIONS-Übermittlung wurde am 14.12.2026 um 12:00:00 zur Gänze eingebracht.");
+    expect(texte[1]).toContain("<KUNDENINFO>UVA-2026-11</KUNDENINFO>");
   });
 
   it("lehnt Daten ohne ERKLAERUNGS_UEBERMITTLUNG mit rc -4 ab", async () => {
@@ -116,6 +124,9 @@ describe("Fake-FinanzOnline (NICHT ECHT)", () => {
     };
     expect(await liste("2026-04-01T00:00:00")).toBe("-4");
     expect(await liste("2026-03-01T00:00:00", "2026-03-05T00:00:00")).toBe("-5");
+    // am echten Server gemessen: erst nach 32 vollen Tagen -5
+    expect(await liste("2026-03-09T10:50:00", "2026-03-10T00:00:00")).toBe("-5");
+    expect(await liste("2026-03-09T12:10:00", "2026-03-10T00:00:00")).toBe("0");
     expect(await liste("2026-03-26T12:00:00", "2026-04-02T13:00:00")).toBe("-6");
     expect(await liste("2026-03-26T12:00:00", "2026-04-02T12:00:00")).toBe("0");
   });
