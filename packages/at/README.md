@@ -207,6 +207,23 @@ Der Aufrufer bestimmt:
 - `umsatz`: Umsatz des Veranlagungsjahres nach § 125 BAO in Cent, auch beim Bruttosystem ohne Umsatzsteuer ([EStR 2000 Rz 4130 bis 4132](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)). Er enthält die ersetzten Reisekosten. Ob bei Sollbesteuerung der vereinbarte oder der vereinnahmte Umsatz zählt, sagen diese Stellen nicht.
 - `ersetzteReisekosten`: Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht, mit dem Betrag, der in `umsatz` enthalten ist. Sie sind neben der Pauschale abziehbar, das Ergebnis enthält sie nicht (Rz 4127a).
 
+## Verzugszinsen und Betreibungskosten
+
+`verzugszinsenAT` rechnet die gesetzlichen Zinsen auf eine überfällige Forderung, `verzugspauschaleAT` die Pauschale für Betreibungskosten ([haben-at#108](https://github.com/Speicherstadt/haben-at/issues/108)). Das Mahnwesen von Haben nutzt beide noch nicht.
+
+| Geschäft | Zinssatz | Pauschale |
+| --- | --- | --- |
+| `unternehmerisch`: zwischen Unternehmern oder mit einer juristischen Person des öffentlichen Rechts ([§ 455 UGB](https://www.ris.bka.gv.at/eli/drgbl/1897/219/P455/NOR40148643)) | Basiszinssatz der OeNB + 9,2 Prozentpunkte ([§ 456 UGB](https://www.ris.bka.gv.at/eli/drgbl/1897/219/P456/NOR40148644)) | 40 € ([§ 458 UGB](https://www.ris.bka.gv.at/eli/drgbl/1897/219/P458/NOR40148646)) |
+| dasselbe, Schuldner für die Verzögerung nicht verantwortlich | 4 % | 40 €, ein Verschulden ist nicht nötig ([Erläuterungen zu § 458](https://www.parlament.gv.at/dokument/XXIV/I/2111/fname_278868.pdf)) |
+| `verbraucher` | 4 % ([§ 1000 Abs. 1](https://www.ris.bka.gv.at/eli/jgs/1811/946/P1000/NOR40117762), [§ 1333 Abs. 1 ABGB](https://www.ris.bka.gv.at/eli/jgs/1811/946/P1333/NOR40070130)) | keine |
+
+- Je Halbjahr zählt der Basiszinssatz vom 1. Jänner bzw. 1. Juli. Gerundet wird einmal am Ende, kaufmännisch auf Cent.
+- Der erste Zinstag ist der Tag nach der Fälligkeit, der Stichtag zählt mit. Er ist der Tag der Zahlung oder, solange die Forderung offen ist, etwa der Tag der Mahnung. Wer am Tag der Fälligkeit gezahlt hat, schuldet so weder Zinsen noch Pauschale. Ein Jahr hat wie in Haben immer 365 Tage; das Gesetz sagt zum Schaltjahr nichts.
+- **Vorausgesetzt:** Der Gläubiger handelt als Unternehmer, die Fälligkeit ist richtig bestimmt, offener Betrag und Verantwortlichkeit bleiben während des Verzugs gleich.
+- **Nicht enthalten:** vereinbarte Zinssätze, Zinseszinsen, Teilzahlungen, die Grenze in Höhe der Hauptschuld (§ 1335 ABGB), Verträge vor dem 16.03.2013 und höhere Betreibungskosten (§ 1333 Abs. 2 ABGB). Die Pauschale gilt je Forderung einmal; dass sie nicht mit jeder Mahnung neu verrechnet wird, prüft der Aufrufer.
+
+**Neuer Basiszinssatz:** Im Jänner und im Juli den Wert von der [OeNB](https://www.oenb.at/Service/Zins--und-Wechselkurse/Anknuepfungszinssaetze.html) (Abschnitt „gem. § 456 UGB“) in `src/verzugszinsen-saetze.ts` eintragen. Hinterlegt sind die Halbjahre von 2013 bis 2026. Braucht die Rechnung ein anderes, kommt `basiszinssatz-fehlt`; feste 4 % und die Pauschale gehen immer. Hat sich der Satz geändert, auch die Zeitreihe in `src/verzugszinsen.test.ts` ergänzen.
+
 ## Österreichische Rechnungsmerkmale
 
 `pruefeRechnungsmerkmaleAT(angaben)` prüft die gesetzlichen Pflichtangaben gewöhnlicher österreichischer Ausgangsrechnungen in EUR ([#39](https://github.com/Speicherstadt/haben-at/issues/39)). Der unterstützte Rechtsstand beginnt am 1.1.2025 (Stand der Quellenprüfung: 18.12.2026). Die seit 24.12.2025 geltende Fassung hat kein gesetzliches Außerkrafttretensdatum; bei einer Rechtsänderung sind die Regeln und Stichtagstests anzupassen. [§ 11 UStG 1994, 1.1.–23.12.2025](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40263527) · [§ 11 UStG 1994, ab 24.12.2025](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40273699) · [§ 6 Abs. 1 Z 27 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=6)

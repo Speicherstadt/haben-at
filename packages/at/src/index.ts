@@ -79,6 +79,15 @@ export {
 } from "./rechnungsmerkmale.ts";
 export { steuersatzAnbieterAT } from "./steuersatz-anbieter.ts";
 export {
+  type VerzugGeschaeftAT,
+  type VerzugsabschnittAT,
+  type VerzugszinsenEingabeAT,
+  type VerzugszinsenErgebnisAT,
+  verzugspauschaleAT,
+  verzugszinsenAT,
+} from "./verzugszinsen.ts";
+export { BASISZINSSAETZE_AT } from "./verzugszinsen-saetze.ts";
+export {
   berechneZusaetzlicheBetriebsausgabenAT,
   type ZusaetzlicheAusgabeAT,
   type ZusaetzlicheAusgabeEntscheidungAT,
