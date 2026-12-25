@@ -27,7 +27,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
 | Nutzungsdauer beweglicher Anlagegüter für die lineare AfA prüfen, Mindestnutzungsdauer bei Pkw und Kombi | `src/nutzungsdauer.ts` | [haben-at#34](https://github.com/Speicherstadt/haben-at/issues/34) |
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
-| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr | `src/basispauschalierung.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
+| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr, zusätzlich abziehbare Betriebsausgaben | `src/basispauschalierung.ts`, `src/zusaetzliche-betriebsausgaben.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
 | Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
 | Gesetzliche Rechnungsmerkmale gewöhnlicher Inlandsrechnungen, Kleinbetrags- und Kleinunternehmerrechnung, Empfänger-UID (ab 2025) | `src/rechnungsmerkmale.ts`, `src/empfaenger-uid.ts` | [haben-at#39](https://github.com/Speicherstadt/haben-at/issues/39) |
 
@@ -162,6 +162,29 @@ Der Aufrufer bestimmt den Umsatz je Betrieb ohne Umsatzsteuer nach [§ 125 BAO](
 - `unbekannt`: Das Ergebnis ist `klaerungsbedarf`. Fehlende Daten sind weder 0 € noch eine Neugründung. Auch eine Gesamtrechtsnachfolge schon im Vorjahr übergibt der Aufrufer als `unbekannt`, weil Rz 4103 nicht sagt, wessen Umsatz dann zählt. Die Funktion erkennt den Fall nicht.
 
 Ein neues Veranlagungsjahr: § 17 Abs. 1 und 2 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
+
+### Zusätzlich abziehbare Betriebsausgaben
+
+`berechneZusaetzlicheBetriebsausgabenAT({ jahr, ausgaben })` sagt je Ausgabe, ob sie neben der Pauschale abziehbar ist, und bildet die Summe. Ob die Pauschalierung zulässig ist, prüft die Funktion nicht. [§ 17 Abs. 1 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889) · [EStR 2000 Rz 4116 bis 4127b](https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6)
+
+Der Aufrufer ordnet jede Ausgabe einer `art` zu:
+
+| `art` | Abziehbar | Was dazugehört |
+| --- | --- | --- |
+| `waren` | voll | Waren, Rohstoffe und Zutaten zum Weiterverkauf, auch verarbeitet, samt Bezugskosten. Nicht: Material für Dienstleistungen, Strom, Treibstoff (Rz 4117, 4118) |
+| `loehne` | voll | Löhne und Lohnnebenkosten (Rz 4119 bis 4123) |
+| `fremdloehne` | voll | Fremdleistungen, die ihrer Art nach an den Auftraggeber gehen. Nicht: Rechtsberatung oder Reinigung für den eigenen Betrieb (Rz 4124, 4127b) |
+| `pflichtversicherung` | voll | Pflichtbeiträge zur Sozialversicherung und Selbständigenvorsorge (Rz 4126) |
+| `ersetzte-reisekosten` | voll | Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht (Rz 4127a). Der Rest ist eine eigene Ausgabe mit `abgegolten` |
+| `oeffi-zeitkarte` | 50 % | Ganze Kosten einer nicht übertragbaren, auch betrieblich genutzten Zeitkarte. Der tatsächliche Anteil zählt nicht (Rz 4127a) |
+| `arbeitsplatzpauschale` | voll, ab 2027 nicht mehr | Zustehender Betrag, höchstens 1.200 € und einmal je Wirtschaftsjahr (Rz 4127) |
+| `abgegolten` | nein | Alles andere, etwa Miete, Telefon, Abschreibungen, Werbung (Rz 4127b) |
+| `steuerberatung` | nein | Keine Betriebsausgabe neben der Pauschale, aber Sonderausgabe (Rz 4116a) |
+| `unbekannt` | offen | Einordnung ungeklärt: Das Ergebnis ist `klaerungsbedarf` mit den Kennungen, ohne Summe |
+
+`abzugsjahr` ist das Jahr, in dem die Ausgabe nach [§ 19 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=19) abgeflossen ist, in der Regel das der Zahlung. Ausgaben anderer Jahre zählen nicht mit.
+
+**Umsatzsteuer nach dem Bruttosystem fehlt noch.** Das betrifft auch Kleinunternehmer: Die Umsatzsteuer auf abgegoltene Ausgaben dürfen sie zusätzlich abziehen ([EStR 2000 Rz 4131](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)), die Summe enthält sie nicht.
 
 ## Österreichische Rechnungsmerkmale
 
