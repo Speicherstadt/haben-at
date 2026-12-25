@@ -188,6 +188,8 @@ Der Aufrufer ordnet jede Ausgabe einer `art` zu:
 
 **Eigene Umsatzsteuerposten des Bruttosystems fehlen noch:** Zahllast, Vorsteuer aus Anlagen und Umsatzsteuer auf abgegoltene Ausgaben (bei Vorsteuerpauschalierung der Pauschalbetrag) sind zusätzlich abziehbar (Rz 4131), die Summe enthält sie nicht. Die Umsatzsteuer auf abgegoltene Ausgaben betrifft auch Kleinunternehmer.
 
+**Gutschriften über den Ausgaben des Jahres sind offen:** Übersteigt eine Gutschrift aus einem Vorjahr, etwa der SVS, die Ausgaben dieser Art, ist fachlich ungeklärt, ob sie die abziehbaren Ausgaben mindert oder eine Betriebseinnahme ist. Einen negativen `betrag` weist die Funktion zurück.
+
 ## Österreichische Rechnungsmerkmale
 
 `pruefeRechnungsmerkmaleAT(angaben)` prüft die gesetzlichen Pflichtangaben gewöhnlicher österreichischer Ausgangsrechnungen in EUR ([#39](https://github.com/Speicherstadt/haben-at/issues/39)). Der unterstützte Rechtsstand beginnt am 1.1.2025 (Stand der Quellenprüfung: 18.12.2026). Die seit 24.12.2025 geltende Fassung hat kein gesetzliches Außerkrafttretensdatum; bei einer Rechtsänderung sind die Regeln und Stichtagstests anzupassen. [§ 11 UStG 1994, 1.1.–23.12.2025](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40263527) · [§ 11 UStG 1994, ab 24.12.2025](https://www.ris.bka.gv.at/eli/bgbl/1994/663/P11/NOR40273699) · [§ 6 Abs. 1 Z 27 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=6)
