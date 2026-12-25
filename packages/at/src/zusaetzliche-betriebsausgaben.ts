@@ -21,7 +21,11 @@ export interface ZusaetzlicheAusgabeAT {
    * https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6 (EStR 2000 Rz 4116 bis 4127b)
    */
   art: (typeof ARTEN)[number];
-  /** Tatsächliche Kosten, bei der Zeitkarte die ganzen, beim Arbeitsplatzpauschale der zustehende Betrag. */
+  /**
+   * Tatsächliche Kosten, bei der Zeitkarte die ganzen, beim Arbeitsplatzpauschale der zustehende Betrag. Beim Nettosystem ohne
+   * abziehbare Vorsteuer, beim Bruttosystem und bei Kleinunternehmern einschließlich Umsatzsteuer (EStR 2000 Rz 4130, 4131).
+   * https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05
+   */
   betrag: Cents;
   /** Jahr, in dem die Ausgabe nach § 19 EStG 1988 abgeflossen ist, beim Arbeitsplatzpauschale das Wirtschaftsjahr. */
   abzugsjahr: number;
@@ -98,8 +102,8 @@ function entscheide({ id, art, betrag, abzugsjahr }: ZusaetzlicheAusgabeAT, stan
 
 /**
  * Betriebsausgaben, die neben der Pauschale der Basispauschalierung abziehbar sind (§ 17 Abs. 1 EStG 1988), je Ausgabe und
- * als Summe für ein Veranlagungsjahr. Ist eine Ausgabe dieses Jahres nicht zugeordnet, gibt es keine Summe. Umsatzsteuer
- * nach dem Bruttosystem (EStR 2000 Rz 4131) und die Zulässigkeit der Pauschalierung prüft die Funktion nicht.
+ * als Summe für ein Veranlagungsjahr. Ist eine Ausgabe dieses Jahres nicht zugeordnet, gibt es keine Summe. Eigene
+ * Umsatzsteuerposten des Bruttosystems (EStR 2000 Rz 4131) fehlen, die Zulässigkeit der Pauschalierung prüft die Funktion nicht.
  */
 export function berechneZusaetzlicheBetriebsausgabenAT({
   jahr,

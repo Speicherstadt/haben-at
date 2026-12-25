@@ -161,7 +161,7 @@ Der Aufrufer bestimmt den Umsatz je Betrieb ohne Umsatzsteuer nach [§ 125 BAO](
 - `gesamtrechtsnachfolge` (etwa Erbschaft) im Veranlagungsjahr: Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers.
 - `unbekannt`: Das Ergebnis ist `klaerungsbedarf`. Fehlende Daten sind weder 0 € noch eine Neugründung. Auch eine Gesamtrechtsnachfolge schon im Vorjahr übergibt der Aufrufer als `unbekannt`, weil Rz 4103 nicht sagt, wessen Umsatz dann zählt. Die Funktion erkennt den Fall nicht.
 
-Ein neues Veranlagungsjahr: § 17 Abs. 1 und 2 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
+Ein neues Veranlagungsjahr: § 17 Abs. 1 und 2 sowie § 4 Abs. 4 Z 5 und 8 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
 
 ### Zusätzlich abziehbare Betriebsausgaben
 
@@ -171,20 +171,22 @@ Der Aufrufer ordnet jede Ausgabe einer `art` zu:
 
 | `art` | Abziehbar | Was dazugehört |
 | --- | --- | --- |
-| `waren` | voll | Waren, Rohstoffe und Zutaten zum Weiterverkauf, auch verarbeitet, samt Bezugskosten. Nicht: Material für Dienstleistungen, Strom, Treibstoff (Rz 4117, 4118) |
-| `loehne` | voll | Löhne und Lohnnebenkosten (Rz 4119 bis 4123) |
-| `fremdloehne` | voll | Fremdleistungen, die ihrer Art nach an den Auftraggeber gehen. Nicht: Rechtsberatung oder Reinigung für den eigenen Betrieb (Rz 4124, 4127b) |
-| `pflichtversicherung` | voll | Pflichtbeiträge zur Sozialversicherung und Selbständigenvorsorge (Rz 4126) |
-| `ersetzte-reisekosten` | voll | Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht (Rz 4127a). Der Rest ist eine eigene Ausgabe mit `abgegolten` |
-| `oeffi-zeitkarte` | 50 % | Ganze Kosten einer nicht übertragbaren, auch betrieblich genutzten Zeitkarte. Der tatsächliche Anteil zählt nicht (Rz 4127a) |
-| `arbeitsplatzpauschale` | voll, ab 2027 nicht mehr | Zustehender Betrag, höchstens 1.200 € und einmal je Wirtschaftsjahr (Rz 4127) |
+| `waren` | voll | Waren, Rohstoffe, Halberzeugnisse, Hilfsstoffe und Zutaten zum Weiterverkauf, auch verarbeitet, samt Bezugskosten und mengenabhängiger Einkaufsprovision. Nicht: Material für Dienstleistungen, Strom, Treibstoff (Rz 4117, 4118) |
+| `loehne` | voll | Löhne und Lohnnebenkosten, auch Reisekostenersätze an Beschäftigte nach § 26 Z 4 EStG 1988. Nicht: freiwilliger Sozialaufwand wie Betriebsausflug oder verbilligte Mahlzeiten (Rz 4119 bis 4123) |
+| `fremdloehne` | voll | Leiharbeit und Werkverträge, die unmittelbar in die eigene Leistung eingehen. Bei Dienstleistungen: was seiner Art nach an den Auftraggeber geht. Bei der Produktion: was zwingend zu den Anschaffungs- oder Herstellungskosten der Ware gehört. Nicht: Rechtsberatung oder Reinigung für den eigenen Betrieb (Rz 4124, 4127b) |
+| `pflichtversicherung` | voll | Eigene Beiträge nach [§ 4 Abs. 4 Z 1 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4): gesetzliche Sozialversicherung, Arbeitslosenversicherung, Pflichtbeiträge zu Versorgungseinrichtungen der Kammern, Selbständigenvorsorge (Rz 4126) |
+| `ersetzte-reisekosten` | voll | Eigene Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht. Sie mindern auch den Umsatz, von dem die Pauschale berechnet wird. Der Rest ist eine eigene Ausgabe mit `abgegolten` (Rz 4127a) |
+| `oeffi-zeitkarte` | 50 % | Nicht übertragbare, auch betrieblich genutzte Wochen-, Monats- oder Jahreskarte für eine Person. `betrag` sind die ganzen Kosten ohne Aufpreise, etwa für Familie oder Fahrrad ([Rz 1700a](https://findok.bmf.gv.at/findok/resources/pdf/3b218d14-2bda-4e40-8c02-c708b4041a70/19973.24.1.pdf)). Der tatsächliche Anteil zählt nicht (Rz 4127a) |
+| `arbeitsplatzpauschale` | voll, ab 2027 nicht mehr | Zustehender Betrag, höchstens 1.200 € und einmal je Wirtschaftsjahr ([§ 4 Abs. 4 Z 8](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4&FassungVom=2026-07-01) und [§ 124b Z 495 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=124b), Rz 4127) |
 | `abgegolten` | nein | Alles andere, etwa Miete, Telefon, Abschreibungen, Werbung (Rz 4127b) |
-| `steuerberatung` | nein | Keine Betriebsausgabe neben der Pauschale, aber Sonderausgabe (Rz 4116a) |
+| `steuerberatung` | nein | Keine Betriebsausgabe neben der Pauschale, aber Sonderausgabe, wenn sie an berufsrechtlich befugte Personen geht (Rz 4116a, [§ 18 Abs. 1 Z 6 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=18)) |
 | `unbekannt` | offen | Einordnung ungeklärt: Das Ergebnis ist `klaerungsbedarf` mit den Kennungen, ohne Summe |
 
-`abzugsjahr` ist das Jahr, in dem die Ausgabe nach [§ 19 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=19) abgeflossen ist, in der Regel das der Zahlung. Ausgaben anderer Jahre zählen nicht mit.
+`abzugsjahr` ist das Jahr, in dem die Ausgabe nach [§ 19 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=19) abgeflossen ist, in der Regel das der Zahlung, beim Arbeitsplatzpauschale das Wirtschaftsjahr. Ausgaben anderer Jahre zählen nicht mit.
 
-**Umsatzsteuer nach dem Bruttosystem fehlt noch.** Das betrifft auch Kleinunternehmer: Die Umsatzsteuer auf abgegoltene Ausgaben dürfen sie zusätzlich abziehen ([EStR 2000 Rz 4131](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)), die Summe enthält sie nicht.
+`betrag` ist in Cent, Skonti und Preisnachlässe sind schon abgezogen (Rz 4110). Beim Nettosystem ist er ohne abziehbare Vorsteuer, beim Bruttosystem und bei Kleinunternehmern einschließlich Umsatzsteuer ([EStR 2000 Rz 4130 und 4131](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)).
+
+**Eigene Umsatzsteuerposten des Bruttosystems fehlen noch:** Zahllast, Vorsteuer aus Anlagen und Umsatzsteuer auf abgegoltene Ausgaben sind zusätzlich abziehbar (Rz 4131), die Summe enthält sie nicht. Die Umsatzsteuer auf abgegoltene Ausgaben betrifft auch Kleinunternehmer.
 
 ## Österreichische Rechnungsmerkmale
 

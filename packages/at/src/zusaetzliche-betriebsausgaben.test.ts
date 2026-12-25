@@ -72,17 +72,17 @@ describe("Öffi-Zeitkarte: 50 % (§ 4 Abs. 4 Z 5 zweiter Satz EStG 1988)", () =>
 });
 
 describe("Arbeitsplatzpauschale (§ 4 Abs. 4 Z 8 und § 124b Z 495 EStG 1988)", () => {
-  it.each([2024, 2025, 2026])("%i: 300 € und 1.200 € sind abziehbar", (jahr) => {
+  it.each([2024, 2025, 2026])("%i: 300 € und 1.200 € sind abziehbar, ein Cent mehr ist ungültig", (jahr) => {
     expect(berechne([["arbeitsplatzpauschale", 30_000]], jahr)).toMatchObject({ rechtsstand: jahr, summe: 30_000 });
     expect(berechne([["arbeitsplatzpauschale", 120_000]], jahr)).toMatchObject({ rechtsstand: jahr, summe: 120_000 });
+    expect(berechne([["arbeitsplatzpauschale", 120_001]], jahr)).toEqual({ status: "ungueltige-eingabe", feld: "betrag", ausgabeId: "a1" });
   });
 
   it("ist für Wirtschaftsjahre ab 2027 nicht mehr abziehbar", () => {
     expect(berechne([["arbeitsplatzpauschale", 30_000]], 2027)).toMatchObject({ summe: 0, ausgaben: [einzeln("a1", "nicht-mehr-abziehbar", 0)] });
   });
 
-  it("weist mehr als 1.200 € und ein zweites Pauschale im selben Jahr zurück", () => {
-    expect(berechne([["arbeitsplatzpauschale", 120_001]])).toEqual({ status: "ungueltige-eingabe", feld: "betrag", ausgabeId: "a1" });
+  it("weist ein zweites Pauschale im selben Jahr zurück", () => {
     expect(
       berechne([
         ["arbeitsplatzpauschale", 30_000],
