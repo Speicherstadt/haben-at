@@ -1,4 +1,4 @@
-import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_KEYS } from "@haben/core";
+import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_KEYS, type ExpenseCategory } from "@haben/core";
 import { describe, expect, it } from "vitest";
 import { EKR_ERLOESE, EKR_KATEGORIEN, ekrErloeskonto, ekrKonto, STEUERSAETZE_AT } from "./index.ts";
 
@@ -57,5 +57,56 @@ describe("Erlöskonten im EKR", () => {
 
   it("meldet einen Satz, der nicht in STEUERSAETZE_AT steht", () => {
     expect(ekrErloeskonto(700)).toEqual({ offen: "Kein Satz aus STEUERSAETZE_AT: 700 Basispunkte" });
+  });
+});
+
+// Nummer und gedruckte Seite je Kategorie, abgelesen im Handbuch SAF-T AT (BMF 2009), Anhang 5.2, S. 139–159
+const HANDBUCH: Partial<Record<ExpenseCategory, [string, number]>> = {
+  software: ["7480", 154],
+  reparatur: ["7205", 153],
+  geraeteLeasing: ["7440", 154],
+  hardware: ["0680", 141],
+  telefon: ["7380", 154],
+  internet: ["7381", 154],
+  buero: ["7600", 154],
+  entsorgung: ["7225", 154],
+  literatur: ["7630", 154],
+  fortbildung: ["7770", 155],
+  fahrtkosten: ["7340", 154],
+  uebernachtung: ["7340", 154],
+  porto: ["7390", 154],
+  verpackung: ["5450", 150],
+  ausgangsfrachten: ["7300", 154],
+  werbung: ["7650", 154],
+  bewirtung: ["7660", 155],
+  geschenkeNichtAbziehbar: ["7661", 155],
+  beratung: ["7750", 155],
+  buchfuehrung: ["7740", 155],
+  wareneinkauf: ["5000", 150],
+  bezugsnebenkosten: ["5440", 150],
+  zoelle: ["5440", 150],
+  fremdleistung: ["5700", 151],
+  geldverkehr: ["7790", 155],
+  kfzBetrieb: ["7323", 154],
+  kfzVersicherung: ["7330", 154],
+  kfzSteuer: ["7332", 154],
+  kfzReparatur: ["7325", 154],
+  kfzLeasing: ["7440", 154],
+  kfzSonstige: ["7335", 154],
+  versicherung: ["7700", 155],
+  beitraege: ["7785", 155],
+  sonstiges: ["7840", 155],
+  anlage: ["0660", 141],
+  einfuhrumsatzsteuer: ["2510", 144],
+  privatentnahme: ["9610", 159],
+};
+
+describe("EKR-Nummern gegen das Handbuch", () => {
+  it.each(Object.entries(HANDBUCH))("%s steht im Handbuch unter %j", (kategorie, [konto, seite]) => {
+    expect(EKR_KATEGORIEN[kategorie as ExpenseCategory]).toMatchObject({ konto, quelle: expect.stringMatching(new RegExp(`, S\\. ${seite}$`)) });
+  });
+  it("Erlöse 20 % und 10 % auf S. 147", () => {
+    expect(EKR_ERLOESE.get(2000)).toMatchObject({ konto: "4000", quelle: expect.stringMatching(/S\. 147$/) });
+    expect(EKR_ERLOESE.get(1000)).toMatchObject({ konto: "4010", quelle: expect.stringMatching(/S\. 147$/) });
   });
 });
