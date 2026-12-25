@@ -1,8 +1,10 @@
 import { BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT } from "./basispauschalierung-saetze.ts";
 
 /**
- * § 17 Abs. 3 EStG 1988: neuerliche Pauschalierung „frühestens nach Ablauf von fünf Wirtschaftsjahren“, das Wechseljahr ist das erste.
+ * § 17 Abs. 3 EStG 1988: neuerliche Pauschalierung „frühestens nach Ablauf von fünf Wirtschaftsjahren“. Das
+ * Wechseljahr ist das erste, wie im Beispiel des BMF im USP: Wechsel 2025, Rückkehr 2030.
  * https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=17
+ * https://www.usp.gv.at/themen/steuern-finanzen/steuerliche-gewinnermittlung/weitere-informationen-zur-steuerlichen-gewinnermittlung/pauschalierung-weitere-infos/basispauschalierung-einkommensteuer.html
  */
 const SPERRFRIST_WIRTSCHAFTSJAHRE = 5;
 
@@ -16,7 +18,10 @@ const ARTEN = [
 ] as const;
 const WECHSELGRUENDE = ["freiwillig", "umsatzgrenze", "unbekannt"] as const;
 
-/** „Unbekannt“ auch bei einem anderen Zwang als der Umsatzgrenze: EStR 2000 Rz 4134 nimmt nur sie ausdrücklich aus. */
+/**
+ * „Umsatzgrenze“ nur, wenn der Umsatz des Jahres vor dem Wechsel die Grenze des Wechseljahres überschritten hat (§ 17 Abs. 2 Z 2
+ * EStG 1988). „Unbekannt“ auch bei einem anderen Zwang: EStR 2000 Rz 4134 nennt ausdrücklich nur Umsatzgrenzen.
+ */
 export type BasispauschalierungWechselgrundAT = (typeof WECHSELGRUENDE)[number];
 
 export interface GewinnermittlungJahrAT {

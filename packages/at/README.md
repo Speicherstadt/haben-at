@@ -168,12 +168,20 @@ Ein neues Veranlagungsjahr: § 17 Abs. 1 bis 3 sowie § 4 Abs. 4 Z 5 und 8 EStG 
 
 ### Sperrfrist nach einem Wechsel
 
-Wer freiwillig von der Basispauschalierung zur vollständigen Einnahmen-Ausgaben-Rechnung oder zur Buchführung wechselt, darf frühestens nach fünf Wirtschaftsjahren wieder pauschalieren. Das Wechseljahr zählt mit: Wechsel 2027, Rückkehr frühestens 2032. [§ 17 Abs. 3 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889) · [EStR 2000 Rz 4133 und 4134](https://findok.bmf.gv.at/findok/volltext?segmentId=e8863184-e3bb-465d-99c6-4b719f3b6a51)
+Wer freiwillig von der Basispauschalierung zur vollständigen Einnahmen-Ausgaben-Rechnung oder zur Buchführung wechselt, darf frühestens nach fünf Wirtschaftsjahren wieder pauschalieren. Das Wechseljahr zählt mit: Wechsel 2027, Rückkehr frühestens 2032. Gesetz und EStR sagen das nicht ausdrücklich, das [Beispiel des BMF im USP](https://www.usp.gv.at/themen/steuern-finanzen/steuerliche-gewinnermittlung/weitere-informationen-zur-steuerlichen-gewinnermittlung/pauschalierung-weitere-infos/basispauschalierung-einkommensteuer.html) rechnet so (Wechsel 2025, Rückkehr 2030). [§ 17 Abs. 3 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889) · [EStR 2000 Rz 4133 und 4134](https://findok.bmf.gv.at/findok/volltext?segmentId=e8863184-e3bb-465d-99c6-4b719f3b6a51)
 
-- `pruefeBasispauschalierungSperrfristAT({ jahr, vorgeschichte })` sagt aus den fünf Jahren davor, ob `jahr` gesperrt ist. Frühere und spätere Einträge zählen nicht.
-- `pruefeWechselVonBasispauschalierungAT({ wechseljahr, wechselgrund })` nennt die Folge eines geplanten Wechsels. Das Jahr davor muss pauschaliert besteuert sein.
+- `pruefeBasispauschalierungSperrfristAT({ jahr, vorgeschichte })` sagt aus den fünf Jahren davor, ob `jahr` gesperrt ist. Frühere und spätere Einträge ändern das Ergebnis nicht, müssen aber gültig sein.
+- `pruefeWechselVonBasispauschalierungAT({ wechseljahr, wechselgrund })` nennt die Folge eines geplanten Wechsels zur vollständigen Einnahmen-Ausgaben-Rechnung oder zur Buchführung. Das Jahr davor muss pauschaliert besteuert sein, die Funktion prüft das nicht.
 
-Das Ergebnis ist `keine-sperrfrist`, `gesperrt` mit `fruehesteRueckkehr` oder `klaerungsbedarf` mit den offenen Jahren und Gründen. Steht eine Sperrfrist fest, lautet es `gesperrt`, auch wenn anderes offen ist. Beide Funktionen speichern nichts, eine Vergleichsrechnung löst also keine Sperrfrist aus.
+Das Ergebnis ist:
+
+- `keine-sperrfrist`
+- `gesperrt` mit `wechseljahr` und `fruehesteRueckkehr`, auch wenn anderes offen ist; klärt sich das, kann die Rückkehr noch später liegen
+- `klaerungsbedarf` mit den offenen Jahren und Gründen
+- `rechtsstand-nicht-unterstuetzt`, wenn `jahr` oder `wechseljahr` nicht in 2024 bis 2027 liegt; die Vorgeschichte darf früher beginnen
+- `ungueltige-eingabe`, etwa bei einem doppelten Jahr oder `noch-kein-betrieb` nach einem Jahr mit Betrieb
+
+Wirtschaftsjahr ist hier das Kalenderjahr. Beide Funktionen speichern nichts, eine Vergleichsrechnung löst also keine Sperrfrist aus.
 
 Je Jahr gibt der Aufrufer mit `art` an, welche Gewinnermittlung der Besteuerung **endgültig** zugrunde liegt, nach einem Rücktritt die neue. Ein Wechsel ist es nur, wenn das Vorjahr pauschaliert besteuert wurde. Der Rücktritt von der erstmals beanspruchten Pauschalierung löst deshalb keine Sperrfrist aus ([VwGH 21.9.2006, 2006/15/0041](https://www.ris.bka.gv.at/Dokumente/Vwgh/JWT_2006150041_20060921X00/JWT_2006150041_20060921X00.html)).
 
@@ -184,15 +192,19 @@ Je Jahr gibt der Aufrufer mit `art` an, welche Gewinnermittlung der Besteuerung 
 | `buchfuehrung` | § 4 Abs. 1 oder § 5 |
 | `kleinunternehmerpauschalierung` | § 17 Abs. 3a. Direkt nach der Basispauschalierung ist das Ergebnis `klaerungsbedarf`: Rz 4134 gibt die Rückkehr nur frei, wenn die Kleinunternehmergrenze überschritten wurde, und sagt zur freiwilligen nichts |
 | `noch-kein-betrieb` | Vor der Eröffnung oder der Übernahme. Die Sperrfrist trifft Rechtsnachfolger nicht (Rz 4134) |
-| `unbekannt` | Nicht bekannt, auch eine Branchenpauschalierung. Ein fehlendes Jahr gilt ebenso als unbekannt |
+| `unbekannt` | Nicht bekannt, auch eine Branchenpauschalierung. Ein fehlendes Jahr gilt ebenso als unbekannt. `keine-sperrfrist` gibt es nur, wenn alle fünf Jahre bekannt sind, auch wenn ein offenes Jahr am Ergebnis nichts mehr ändern könnte |
 
-Im ersten Jahr nach der Basispauschalierung gehört der `wechselgrund` dazu: `freiwillig`, `umsatzgrenze` (die Grenze war überschritten, keine Sperrfrist) oder `unbekannt`.
+Im ersten Jahr nach der Basispauschalierung gehört der `wechselgrund` dazu:
+
+- `freiwillig`: Nichts erzwang den Wechsel, ohne ihn wäre die Pauschalierung im Wechseljahr zulässig gewesen. Dazu gehört auch der Wechsel zur freiwilligen Buchführung (Rz 4134; „freiwillig“ wie in [Rz 4139p](https://findok.bmf.gv.at/findok/volltext?segmentId=7e49571f-7316-4f9f-859c-c6477ee6bcbb) zur Kleinunternehmerpauschalierung).
+- `umsatzgrenze`: Der Umsatz des Jahres **vor** dem Wechsel lag über der Grenze des Wechseljahres. Ab dem Wechseljahr 2024 ergibt `pruefeBasispauschalierungUmsatzgrenzeAT` dann `ueberschritten`; für 2020 bis 2023 prüft der Aufrufer selbst, die Grenze war 220.000 €. Es gibt keine Sperrfrist (Rz 4134). Ein hoher Umsatz erst im Wechseljahr zwingt nicht zum Wechsel.
+- `unbekannt`: Das Ergebnis ist `klaerungsbedarf`.
 
 **Offen, daher `unbekannt` übergeben:**
 
-- **Mehrere Betriebe:** ob ein freiwilliger Wechsel in einem anderen Betrieb derselben Person mitzählt. Die Funktion erkennt den Fall nicht.
-- **Unterbrochener Betrieb:** ob Jahre ohne Betrieb zu den fünf Wirtschaftsjahren zählen.
-- **Anderer Zwang zum Wechsel**, etwa Buchführungspflicht, als `wechselgrund`: Rz 4134 nimmt nur Umsatzgrenzen aus.
+- **Mehrere Betriebe**, als `art` im Jahr des anderen Wechsels: ob ein freiwilliger Wechsel in einem anderen Betrieb derselben Person mitzählt. Die Funktion erkennt den Fall nicht.
+- **Unterbrochener Betrieb**, als `art` der Jahre ohne Betrieb: ob sie zu den fünf Wirtschaftsjahren zählen.
+- **Anderer Zwang zum Wechsel**, etwa Buchführungspflicht, als `wechselgrund`: Rz 4134 nennt ausdrücklich nur Umsatzgrenzen.
 
 ### Zusätzlich abziehbare Betriebsausgaben
 

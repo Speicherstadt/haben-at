@@ -54,11 +54,23 @@ describe("Dauer der Sperrfrist (§ 17 Abs. 3 EStG 1988)", () => {
     expect(pruefe(2027, ...vorgeschichte)).toEqual(gesperrt);
     expect(pruefe(2027, ...vorgeschichte.toReversed())).toEqual(gesperrt);
   });
+
+  it("endet nicht durch eine Pauschalierung trotz Sperrfrist und einen späteren erzwungenen Wechsel", () => {
+    expect(
+      pruefe(
+        2027,
+        zeitraum(2022, 2022, "basispauschalierung"),
+        zeitraum(2023, 2023, EAR, "freiwillig"),
+        zeitraum(2024, 2025, "basispauschalierung"),
+        zeitraum(2026, 2026, EAR, "umsatzgrenze"),
+      ),
+    ).toEqual({ status: "gesperrt", wechseljahr: 2023, fruehesteRueckkehr: 2028 });
+  });
 });
 
 describe("Durch die Umsatzgrenze erzwungener Wechsel (EStR 2000 Rz 4134)", () => {
-  it("löst keine Sperrfrist aus", () => {
-    expect(pruefe(2027, zeitraum(2022, 2025, "basispauschalierung"), zeitraum(2026, 2026, EAR, "umsatzgrenze"))).toEqual(KEINE);
+  it.each([EAR, "buchfuehrung"] as const)("löst keine Sperrfrist aus: %s", (art) => {
+    expect(pruefe(2027, zeitraum(2022, 2025, "basispauschalierung"), zeitraum(2026, 2026, art, "umsatzgrenze"))).toEqual(KEINE);
   });
 
   it("auch dann nicht, wenn danach freiwillig nicht pauschaliert wurde (VwGH 21.9.2006, 2006/15/0041)", () => {
@@ -85,6 +97,7 @@ describe("Kein Wechsel weg von der Basispauschalierung", () => {
     ["nie pauschaliert", zeitraum(2022, 2026, EAR)],
     ["Gründung im geprüften Jahr", zeitraum(2022, 2026, "noch-kein-betrieb")],
     ["Wechsel zur Basispauschalierung", [...zeitraum(2022, 2024, EAR), ...zeitraum(2025, 2026, "basispauschalierung")]],
+    ["freiwilliger Wechsel von der Buchführung", [...zeitraum(2022, 2024, "buchfuehrung"), ...zeitraum(2025, 2026, EAR, "freiwillig")]],
     [
       "Kleinunternehmerpauschalierung ohne Basispauschalierung davor",
       [...zeitraum(2022, 2024, EAR), ...zeitraum(2025, 2026, "kleinunternehmerpauschalierung")],
@@ -128,10 +141,29 @@ describe("Klärungsbedarf", () => {
     });
   });
 
-  it("entscheidet den Wechsel zur Kleinunternehmerpauschalierung nicht", () => {
-    expect(pruefe(2027, zeitraum(2022, 2024, "basispauschalierung"), zeitraum(2025, 2026, "kleinunternehmerpauschalierung"))).toEqual({
+  it.each([undefined, "freiwillig", "umsatzgrenze"] as const)("entscheidet den Wechsel zur Kleinunternehmerpauschalierung nicht, Wechselgrund %s", (grund) => {
+    expect(pruefe(2027, zeitraum(2022, 2024, "basispauschalierung"), zeitraum(2025, 2026, "kleinunternehmerpauschalierung", grund))).toEqual({
       status: "klaerungsbedarf",
       offen: [{ jahr: 2025, grund: "kleinunternehmerpauschalierung" }],
+    });
+  });
+
+  it("nennt verschiedene Gründe nebeneinander", () => {
+    expect(pruefe(2027, zeitraum(2023, 2024, "basispauschalierung"), zeitraum(2025, 2025, EAR), zeitraum(2026, 2026, "unbekannt"))).toEqual({
+      status: "klaerungsbedarf",
+      offen: [
+        { jahr: 2022, grund: "vorgeschichte" },
+        { jahr: 2025, grund: "wechselgrund" },
+        { jahr: 2026, grund: "vorgeschichte" },
+      ],
+    });
+  });
+
+  it("meldet eine feststehende Sperrfrist auch, wenn ein späteres Jahr offen ist", () => {
+    expect(pruefe(2027, zeitraum(2022, 2023, "basispauschalierung"), zeitraum(2024, 2024, EAR, "freiwillig"), zeitraum(2025, 2026, "unbekannt"))).toEqual({
+      status: "gesperrt",
+      wechseljahr: 2024,
+      fruehesteRueckkehr: 2029,
     });
   });
 
@@ -145,6 +177,14 @@ describe("Klärungsbedarf", () => {
 });
 
 describe("Folge eines Wechsels von der Basispauschalierung", () => {
+  it("rechnet wie das Beispiel des BMF im USP: Wechsel 2025, Rückkehr 2030", () => {
+    const gesperrt = { status: "gesperrt", wechseljahr: 2025, fruehesteRueckkehr: 2030 };
+    expect(pruefeWechselVonBasispauschalierungAT({ wechseljahr: 2025, wechselgrund: "freiwillig" })).toEqual(gesperrt);
+    expect(
+      pruefe(2027, zeitraum(2022, 2022, "noch-kein-betrieb"), zeitraum(2023, 2024, "basispauschalierung"), zeitraum(2025, 2026, EAR, "freiwillig")),
+    ).toEqual(gesperrt);
+  });
+
   it("nennt nach freiwilligem Wechsel 2027 als früheste Rückkehr 2032", () => {
     expect(pruefeWechselVonBasispauschalierungAT({ wechseljahr: 2027, wechselgrund: "freiwillig" })).toEqual({
       status: "gesperrt",
@@ -199,11 +239,23 @@ describe("Keine Prüfung", () => {
       feld: "vorgeschichte",
     });
     expect(pruefe(2027, [null as unknown as GewinnermittlungJahrAT])).toEqual({ status: "ungueltige-eingabe", feld: "vorgeschichte" });
+    expect(pruefeBasispauschalierungSperrfristAT({ jahr: 2027, vorgeschichte: {} as unknown as [] })).toEqual({
+      status: "ungueltige-eingabe",
+      feld: "vorgeschichte",
+    });
+    expect(pruefe(2027, zeitraum(2022, 2025, "basispauschalierung"), zeitraum(2026, 2026, EAR, null as unknown as "unbekannt"))).toEqual({
+      status: "ungueltige-eingabe",
+      feld: "vorgeschichte.wechselgrund",
+    });
   });
 
   it("weist „noch kein Betrieb“ nach einem Jahr mit Betrieb zurück", () => {
     const unterbrochen = { status: "ungueltige-eingabe", feld: "vorgeschichte.art" };
     expect(pruefe(2027, zeitraum(2022, 2024, EAR), zeitraum(2025, 2025, "noch-kein-betrieb"), zeitraum(2026, 2026, EAR))).toEqual(unterbrochen);
     expect(pruefe(2027, zeitraum(2021, 2021, "basispauschalierung"), zeitraum(2022, 2026, "noch-kein-betrieb"))).toEqual(unterbrochen);
+    expect(pruefe(2027, zeitraum(2021, 2021, "buchfuehrung"), zeitraum(2022, 2026, "noch-kein-betrieb"))).toEqual(unterbrochen);
+    expect(pruefe(2027, zeitraum(2021, 2021, "kleinunternehmerpauschalierung"), zeitraum(2022, 2026, "noch-kein-betrieb"))).toEqual(unterbrochen);
+    // 2021 fehlt, der Betrieb davor ist trotzdem bekannt.
+    expect(pruefe(2027, zeitraum(2020, 2020, "basispauschalierung"), zeitraum(2022, 2026, "noch-kein-betrieb"))).toEqual(unterbrochen);
   });
 });
