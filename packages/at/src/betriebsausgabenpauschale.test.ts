@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { type BasispauschaleEingabeAT, berechneBasispauschaleAT } from "./index.ts";
+import { type BetriebsausgabenpauschaleEingabeAT, berechneBetriebsausgabenpauschaleAT } from "./index.ts";
 
 /** 2026 mit allgemeinem Satz, Vorjahresumsatz 100.000 € und bestätigten übrigen Voraussetzungen */
-const berechne = (eingabe: Partial<BasispauschaleEingabeAT>) =>
-  berechneBasispauschaleAT({
+const berechne = (eingabe: Partial<BetriebsausgabenpauschaleEingabeAT>) =>
+  berechneBetriebsausgabenpauschaleAT({
     jahr: 2026,
     vorjahr: { art: "bestaetigt", umsatz: 10_000_000 },
     voraussetzungen: "bestaetigt",
@@ -41,6 +41,7 @@ describe("Pauschale vom Umsatz (§ 17 Abs. 1 EStG 1988)", () => {
 
   it.each([
     [2026, 1_000_002, 150_000], // 1.500,003 €
+    [2026, 1_000_030, 150_005], // 1.500,045 €
     [2025, 3_333_300, 449_996], // 4.499,955 €
   ])("rundet kaufmännisch auf Cent: %i, Umsatz %i Cent", (jahr, umsatz, pauschale) => {
     expect(berechne({ jahr, umsatz })).toMatchObject({ pauschale });
@@ -73,7 +74,7 @@ describe("Ersetzte Reise- und Fahrtkosten (§ 17 Abs. 1 EStG 1988, EStR 2000 Rz 
     ["werden vor dem Höchstbetrag abgezogen", 42_500_000, 1_000_000, 41_500_000, 6_225_000],
     ["können den ganzen Umsatz ausmachen", 100_000, 100_000, 0, 0],
   ])("%s", (_fall, umsatz, ersetzteReisekosten, bemessungsgrundlage, pauschale) => {
-    expect(berechne({ umsatz, ersetzteReisekosten })).toMatchObject({ status: "berechnet", bemessungsgrundlage, pauschale });
+    expect(berechne({ umsatz, ersetzteReisekosten })).toMatchObject({ status: "berechnet", bemessungsgrundlage, pauschale, hoechstbetragErreicht: false });
   });
 });
 
@@ -102,6 +103,7 @@ describe("Zulässigkeit (§ 17 Abs. 2 und 3 EStG 1988)", () => {
       grund: "umsatzgrenze",
     });
     expect(berechne({ vorjahr: { art: "unbekannt" }, voraussetzungen: "nicht-erfuellt" })).toEqual({ status: "nicht-zulaessig", grund: "voraussetzungen" });
+    expect(berechne({ voraussetzungen: "nicht-erfuellt", satz: "unbekannt" })).toEqual({ status: "nicht-zulaessig", grund: "voraussetzungen" });
   });
 });
 

@@ -27,7 +27,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
 | Nutzungsdauer beweglicher Anlagegüter für die lineare AfA prüfen, Mindestnutzungsdauer bei Pkw und Kombi | `src/nutzungsdauer.ts` | [haben-at#34](https://github.com/Speicherstadt/haben-at/issues/34) |
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
-| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr, Berechnung der Betriebsausgabenpauschale | `src/basispauschalierung.ts`, `src/basispauschale.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
+| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr, Berechnung der Betriebsausgabenpauschale | `src/basispauschalierung.ts`, `src/betriebsausgabenpauschale.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
 | Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
 | Gesetzliche Rechnungsmerkmale gewöhnlicher Inlandsrechnungen, Kleinbetrags- und Kleinunternehmerrechnung, Empfänger-UID (ab 2025) | `src/rechnungsmerkmale.ts`, `src/empfaenger-uid.ts` | [haben-at#39](https://github.com/Speicherstadt/haben-at/issues/39) |
 
@@ -165,17 +165,17 @@ Ein neues Veranlagungsjahr: § 17 Abs. 1 und 2 EStG 1988 in der dann geltenden F
 
 ### Betriebsausgabenpauschale
 
-`berechneBasispauschaleAT(eingabe)` rechnet `umsatz` minus `ersetzteReisekosten`, davon den Satz des Jahres, höchstens den Höchstbetrag. Gerundet wird kaufmännisch auf Cent, § 17 regelt das nicht. [§ 17 Abs. 1 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889) · [EStR 2000 Rz 4113 bis 4127b](https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6)
+`berechneBetriebsausgabenpauschaleAT(eingabe)` rechnet `umsatz` minus `ersetzteReisekosten`, davon den Satz des Jahres, höchstens den Höchstbetrag. Gerundet wird kaufmännisch auf Cent, § 17 regelt das nicht. [§ 17 Abs. 1 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889) · [EStR 2000 Rz 4113 bis 4127b](https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6)
 
 Einen Betrag gibt es nur mit `status: "berechnet"`. Ist die Umsatzgrenze im Vorjahr überschritten oder `voraussetzungen` gleich `nicht-erfuellt`, lautet das Ergebnis `nicht-zulaessig`, bei einer unbekannten Angabe `klaerungsbedarf`.
 
 Der Aufrufer bestimmt:
 
 - `vorjahr`: wie bei der Umsatzgrenze oben.
-- `voraussetzungen`: `bestaetigt`, wenn weder Buchführungspflicht noch freiwillige Buchführung noch eine Sperrfrist besteht (§ 17 Abs. 2 Z 1 und Abs. 3 EStG 1988).
+- `voraussetzungen`: `bestaetigt`, wenn die Einkünfte aus einer aktiv ausgeübten selbständigen oder gewerblichen Tätigkeit stammen (§§ 22 und 23 EStG 1988) und weder Buchführungspflicht noch freiwillige Buchführung noch eine Sperrfrist besteht (§ 17 Abs. 1, Abs. 2 Z 1 und Abs. 3 EStG 1988, [EStR 2000 Rz 4101](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906) und 4113a).
 - `satz`: `allgemein` oder `reduziert` nach der ausgeübten Tätigkeit. Mehrere Berufsbilder mit verschiedenen Sätzen übergibt er als `unbekannt`: Rz 4114 setzt die Sätze dann je Einkünfteteil an, sagt aber nicht, wie die Höchstbeträge zusammenwirken.
-- `umsatz`: Umsatz des Veranlagungsjahres nach § 125 BAO in Cent, auch beim Bruttosystem ohne Umsatzsteuer ([EStR 2000 Rz 4130 bis 4132](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)). Er enthält die ersetzten Reisekosten.
-- `ersetzteReisekosten`: Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht. Sie sind neben der Pauschale abziehbar, das Ergebnis enthält sie nicht (Rz 4127a).
+- `umsatz`: Umsatz des Veranlagungsjahres nach § 125 BAO in Cent, auch beim Bruttosystem ohne Umsatzsteuer ([EStR 2000 Rz 4130 bis 4132](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)). Er enthält die ersetzten Reisekosten. Ob bei Sollbesteuerung der vereinbarte oder der vereinnahmte Umsatz zählt, sagen diese Stellen nicht.
+- `ersetzteReisekosten`: Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht, mit dem Betrag, der in `umsatz` enthalten ist. Sie sind neben der Pauschale abziehbar, das Ergebnis enthält sie nicht (Rz 4127a).
 
 ## Österreichische Rechnungsmerkmale
 
