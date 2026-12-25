@@ -5,8 +5,10 @@ services:
       - node_modules_at:/app/packages/at/node_modules
       - node_modules_at_firmenbuch:/app/packages/at-firmenbuch/node_modules
       - node_modules_at_gisa:/app/packages/at-gisa/node_modules
+      - node_modules_at_uva:/app/packages/at-uva/node_modules
 
 volumes:
   node_modules_at:
   node_modules_at_firmenbuch:
   node_modules_at_gisa:
+  node_modules_at_uva:
