@@ -38,11 +38,4 @@ describe("österreichischer Anbieter der Steuersätze am Eingangsbeleg (haben-at
   it("bucht Reverse Charge und Erwerb nicht mit den deutschen Sätzen von Haben", () => {
     for (const satz of [1900, 2000]) expect(beleg([satz], "2026-07-01", { reverseCharge: "eu" })).toContain("Reverse Charge");
   });
-
-  it("hält mehrere Sätze mit Vorsteuer beim Buchen an, solange sie im Journal einen Schlüssel teilen (haben-at#43)", () => {
-    expect(steuersatzAnbieterAT.mehrereSaetze([2000, 1000], true)).toContain("20 % und 10 %".replaceAll(" %", "\u00a0%"));
-    expect(steuersatzAnbieterAT.mehrereSaetze([2000, 1000], false)).toBeNull();
-    expect(steuersatzAnbieterAT.mehrereSaetze([2000, 0], true)).toBeNull();
-    expect(steuersatzAnbieterAT.mehrereSaetze([2000], true)).toBeNull();
-  });
 });

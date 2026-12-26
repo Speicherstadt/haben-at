@@ -48,9 +48,16 @@ Mit `LAND_AT` nimmt die Belegerfassung die Sätze aus `STEUERSAETZE_AT` nach dem
 
 - **Andere Sätze**, etwa ausländische, sind keine Vorsteuer: Buche den Bruttobetrag zu 0 % als Aufwand. Ohne Vorsteuerabzug lässt sich bei einem Beleg in Euro ein solcher Satz buchen.
 - **19 % für Jungholz und Mittelberg** (§ 10 Abs. 4 UStG 1994) fehlt noch. Solche Belege nicht zu 0 % buchen, sonst geht die Vorsteuer verloren.
-- **Mehrere Sätze an einem Beleg** lassen sich speichern, aber nicht buchen, sobald einer davon Vorsteuer trägt: Im Journal haben sie denselben Schlüssel, bis [haben-at#43](https://github.com/Speicherstadt/haben-at/issues/43) sie trennt. 0 % daneben geht.
+- **Mehrere Sätze an einem Beleg** bucht Haben AT mit einer Vorsteuerzeile je Satz ([Vorsteuer im Journal](#vorsteuer-im-journal)).
 - **Leistungen vor 2025** sowie **Reverse Charge und innergemeinschaftlicher Erwerb** bucht Haben AT nicht.
 - **Dauerbelege** bieten weiter nur die deutschen Sätze an.
+
+## Vorsteuer im Journal
+
+Jeder Satz der Tabelle mit Vorsteuer hat seinen Schlüssel `VSt:<Basispunkte>`, etwa `VSt:2000` und `VSt:490`, auf „Abziehbare Vorsteuer“ (SKR03 1570, SKR04 1400) ([haben-at#43](https://github.com/Speicherstadt/haben-at/issues/43)). Das Land bestimmt nur, welchen Schlüssel eine Buchung bekommt; gelesen werden die Schlüssel in jedem Land.
+
+- **Altbuchungen** tragen `VStAndere`. Sie bleiben stehen, ihr Satz kommt aus dem Beleg, und Storno und Aufheben buchen sie unverändert gegen. Eine neue Belegbuchung mit `VStAndere` lehnt Haben AT ab; Folgebuchungen zu Altbelegen (Skonto, Zahlung, Freigabe, Erstattung) tragen bei einem Satz der Tabelle `VSt:…`, bei anderen Sätzen weiter `VStAndere`. Gegenbuchungen und der Datenimport dürfen `VStAndere` ebenfalls verwenden.
+- **Ein älteres Image** kennt `VSt:…` nicht und zählt solche Zeilen weder in der Voranmeldung noch in der EÜR als Vorsteuer. Das betrifft jede neue Buchung zu einem Satz der AT-Tabelle, auch mit nur einem Satz: Danach nicht auf den alten Stand zurückgehen.
 
 ## Österreichische Ländervorgaben
 

@@ -1,6 +1,7 @@
 import { kennzahlenAusJournal, type JournalKennzahl, type JournalZeile } from "./journal-kennzahlen.ts";
 import type { BasisPoints, Cents } from "./money.ts";
 import { ACCOUNTS, inputTaxCode, inputTaxAccount, type Kontenrahmen, type Versteuerung } from "./posting.ts";
+import { vorsteuerSchluesselSatz } from "./posting-tax-code.ts";
 import { istUstVerrechnung } from "./ust-verrechnung.ts";
 
 /*
@@ -14,7 +15,8 @@ import { istUstVerrechnung } from "./ust-verrechnung.ts";
  *
  * Geprüft wird, wo Steuerschlüssel und Steuerkonto den Satz eindeutig nennen: Umsatzsteuer 19 % und 7 % (Kz 81/86, bei Ist
  * erst mit der Zahlung wie kennzahlenAusJournal), Erwerbsteuer (Kz 89/93) und die Vorsteuer 19 %, 16 %, 7 % und 5 % (VSt19,
- * VSt16, VSt7, VSt5 auf der Aufwandszeile gegen das Vorsteuerkonto des Satzes). Nicht geprüft: § 13b und ein eigener Satz am
+ * VSt16, VSt7, VSt5 auf der Aufwandszeile gegen das Vorsteuerkonto des Satzes) sowie Schlüssel je Satz `VSt:<Basispunkte>`
+ * (Haben AT, haben-at#43; sie teilen sich ein Konto, deshalb zählt der Schlüssel). Nicht geprüft: § 13b und ein eigener Satz am
  * Eingangsbeleg (#696, VStAndere; der Schlüssel nennt keinen Satz), die
  * Einfuhrumsatzsteuer (der Bescheid nennt die Steuer, keine Bemessungsgrundlage) und Buchungen über das Zwischenkonto der
  * noch nicht abziehbaren Vorsteuer (Gutschrift, die bereits Bezahltes erstattet, #786; Leistung nach dem Belegdatum, #930).
@@ -25,9 +27,10 @@ import { istUstVerrechnung } from "./ust-verrechnung.ts";
  * nicht auf.
  */
 
-export interface VerprobungsAbweichung {
+/** `S`: die Sätze mit festem Schlüssel; `verprobeBuchung` nennt auch den Satz eines Schlüssels `VSt:<Basispunkte>` */
+export interface VerprobungsAbweichung<S extends BasisPoints = BasisPoints & (1900 | 1600 | 700 | 500)> {
   /** Satz in Basispunkten */
-  satz: BasisPoints & (1900 | 1600 | 700 | 500);
+  satz: S;
   art: "umsatzsteuer" | "erwerbsteuer" | "vorsteuer";
   bemessung: Cents;
   /** Steuer auf den Steuerkonten */
@@ -53,11 +56,11 @@ const PAARE: { art: VerprobungsAbweichung["art"]; satz: BasisPoints & (1900 | 70
 ];
 
 /** Was an einer Buchung nicht zur Bemessungsgrundlage passt; leer, wenn alles stimmt */
-export function verprobeBuchung(kontenrahmen: Kontenrahmen, versteuerung: Versteuerung, zeilen: readonly JournalZeile[]): VerprobungsAbweichung[] {
+export function verprobeBuchung(kontenrahmen: Kontenrahmen, versteuerung: Versteuerung, zeilen: readonly JournalZeile[]): VerprobungsAbweichung<BasisPoints>[] {
   // Umbuchung der Steuersalden im Abschluss (#2647): Sie meldet nichts, die Vorsteuer darin hat keine Bemessungsgrundlage
   if (istUstVerrechnung(kontenrahmen, zeilen)) return [];
   const k = kennzahlenAusJournal(kontenrahmen, versteuerung, [zeilen]);
-  const result: VerprobungsAbweichung[] = [];
+  const result: VerprobungsAbweichung<BasisPoints>[] = [];
   for (const { art, satz, bemessung, steuer } of PAARE) {
     const erwartet = steuerZu(k[bemessung], satz);
     const erlaubt = toleranz(PAARE.filter((p) => p.art === art).map((p) => ({ bemessung: k[p.bemessung], steuer: k[p.steuer] })));
@@ -68,7 +71,7 @@ export function verprobeBuchung(kontenrahmen: Kontenrahmen, versteuerung: Verste
   // Umbuchung danach trägt keine Bemessungsgrundlage; beide Buchungen prüft die Verprobung nicht
   if (zeilen.some((z) => z.account === a.vorsteuerNochNichtAbziehbar)) return result;
   const steuerkonten = new Set<string>(Object.values(a.vorsteuer));
-  const vorsteuer = ([1900, 1600, 700, 500] as const).map((satz) => {
+  const vorsteuer: { satz: BasisPoints; bemessung: Cents; steuer: Cents; erwartet: Cents }[] = ([1900, 1600, 700, 500] as const).map((satz) => {
     const code = inputTaxCode(satz);
     const account = inputTaxAccount(kontenrahmen, satz);
     // Die Vorsteuerzeile trägt den Schlüssel auch; Bemessungsgrundlage ist die Aufwandszeile
@@ -81,6 +84,14 @@ export function verprobeBuchung(kontenrahmen: Kontenrahmen, versteuerung: Verste
       .reduce((s, z) => s + z.debit - z.credit, 0);
     return { satz, bemessung, steuer, erwartet: steuerZu(bemessung, satz) };
   });
+  // Haben AT (haben-at#43): je Schlüssel `VSt:<Satz>` im Journal; die Steuer zählt über den Schlüssel, nicht über das Konto
+  for (const code of new Set(zeilen.map((z) => z.taxCode))) {
+    const satz = vorsteuerSchluesselSatz(code);
+    if (satz === null) continue;
+    const bemessung = zeilen.filter((z) => z.taxCode === code && !steuerkonten.has(z.account)).reduce((s, z) => s + (z.basis ?? z.debit - z.credit), 0);
+    const steuer = zeilen.filter((z) => z.taxCode === code && steuerkonten.has(z.account)).reduce((s, z) => s + z.debit - z.credit, 0);
+    vorsteuer.push({ satz, bemessung, steuer, erwartet: steuerZu(bemessung, satz) });
+  }
   const erlaubt = toleranz(vorsteuer);
   // Nicht abziehbare Anteile oder Positionen ohne Vorsteuer, mit Vorzeichen wie die Vorsteuer (eine Gutschrift dreht beide)
   const ohneAbzug = zeilen.filter((z) => z.taxCode === "keineVSt" && !steuerkonten.has(z.account)).map((z) => z.debit - z.credit);

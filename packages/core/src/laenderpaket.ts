@@ -1,5 +1,6 @@
 import { type KilometergeldAnbieter, kilometergeldDE } from "./kilometergeld.ts";
 import { landName } from "./laender.ts";
+import type { VorsteuerSchluessel } from "./posting-tax-code.ts";
 import { eigeneUstIdFehler, formatiereUstId } from "./zm.ts";
 
 /**
@@ -15,6 +16,11 @@ export interface Land {
    */
   entfernungspauschale: boolean;
   inland: string;
+  /**
+   * Eigener Steuerschlüssel der Vorsteuer je Satz, etwa `VSt:2000` (Haben AT, haben-at#43); null = Haben entscheidet.
+   * Ein Land mit eigenen Schlüsseln meldet sie beim Laden mit `meldeVorsteuerSchluessel` an.
+   */
+  vorsteuerSchluessel: VorsteuerSchluessel;
   firmenPlz: {
     muster: RegExp;
     meldung: string;
@@ -32,6 +38,7 @@ export const LAND_DE: Land = {
   kilometergeld: kilometergeldDE,
   entfernungspauschale: true,
   inland: "DE",
+  vorsteuerSchluessel: () => null,
   firmenPlz: {
     // UPU, Germany, „Postcode type and position“: fünf Ziffern.
     // https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/deuEn.pdf

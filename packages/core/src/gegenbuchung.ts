@@ -1,6 +1,6 @@
 import type { Cents } from "./money.ts";
 import type { PostingLine } from "./posting.ts";
-import { nullsatzOhneKennzahl } from "./posting-tax-code.ts";
+import { nullsatzOhneKennzahl, vorsteuerSchluesselSatz } from "./posting-tax-code.ts";
 
 /*
  * Gegenbuchung einer Buchung aus der Zeit vor dem Stichjahr (#542, docs/adr/journal-als-quelle.md): Ältere Buchungen
@@ -30,5 +30,7 @@ export function gleicheSalden(a: readonly PostingLine[], b: readonly PostingLine
  */
 export function zeilenWieHeute(gebucht: readonly PostingLine[], heute: readonly PostingLine[]): PostingLine[] {
   if (!gleicheSalden(gebucht, heute)) return [...gebucht];
+  // Haben AT (haben-at#43): Eine Altbuchung mit VStAndere wird mit VStAndere gegengebucht, nicht mit dem Schlüssel je Satz
+  if (gebucht.some((z) => z.taxCode === "VStAndere") && heute.some((z) => vorsteuerSchluesselSatz(z.taxCode) !== null)) return [...gebucht];
   return gebucht.some((z) => z.taxCode === "USt0") ? [...heute] : nullsatzOhneKennzahl(heute);
 }

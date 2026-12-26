@@ -4,6 +4,7 @@ import {
   istForderungskonto,
   istImportGeldkonto,
   settlementTaxShares,
+  vorsteuerSchluesselSatz,
   type InvoiceTotals,
   type Kontenrahmen,
   type TaxShare,
@@ -187,7 +188,8 @@ function journalItem(entry: Journal): GesamtumsatzItem | null {
       classification: { kind: "domestic" },
     };
   const outgoing = entry.lines.some((line) => line.taxCode && outgoingCodes.has(line.taxCode));
-  const incoming = entry.lines.some((line) => line.taxCode && incomingCodes.has(line.taxCode));
+  // Dazu die Vorsteuer je Satz, VSt:<Basispunkte> (Haben AT, haben-at#43)
+  const incoming = entry.lines.some((line) => line.taxCode && (incomingCodes.has(line.taxCode) || vorsteuerSchluesselSatz(line.taxCode) !== null));
   const money = entry.lines.filter((line) => monetaryAccount(line.account, entry.kontenrahmen));
   if (!outgoing && incoming) return null;
   if (entry.lines.every((line) => monetaryAccount(line.account, entry.kontenrahmen))) return null;

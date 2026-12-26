@@ -6,7 +6,7 @@ import {
   betrieblichNetto,
   betrieblichSteuer,
   gespeicherterAnteil,
-  inputTaxCode,
+  isTableRate,
   keinGemischterAbzug,
   paidTaxShares,
   periodRange,
@@ -23,7 +23,7 @@ import { abzugZeilen } from "./abzug-zeilen.ts";
 import { einfuhrAusPositionen } from "./einfuhr-zeilen.ts";
 import { entnahmeZeilen } from "./entnahme-zeilen.ts";
 import { gutschriftAnteile } from "./gutschrift.ts";
-import { ZWISCHENKONTEN } from "./vorsteuer-anteile.ts";
+import { satzZumSchluessel, ZWISCHENKONTEN } from "./vorsteuer-anteile.ts";
 import { geparkte13b, umbuchungen13b } from "./steuer13b-erlaeuterung.ts";
 import { vorsteuerNachLeistungsdatum } from "./vorsteuer-leistungsdatum.ts";
 import type { InputTaxSource, ReverseChargeSource, IgErwerbSource } from "./vat-figures.ts";
@@ -174,14 +174,18 @@ async function belegBetraege(period: VatPeriod, q: Db | Tx) {
 function gebuchteSkontoSteuer(
   recorded: { account: string; debit: number; credit: number; code: string | null; kontenrahmen: keyof typeof ACCOUNTS }[],
   rate: number,
+  /** Der eigene Satz des Belegs, für den VStAndere steht */
+  customRate: number | null,
 ): number {
   // § 17 Abs. 1 Satz 2 UStG: 0-%-Posten tragen keine Vorsteuerminderung und dürfen nicht auf VSt7 fallen (#2033)
-  // Je Beleg höchstens ein eigener Satz (#696): VStAndere steht dann eindeutig für ihn
-  const code = rate === 0 ? null : inputTaxCode(rate);
-  if (code === null) return 0;
+  if (rate === 0) return 0;
+  // Verglichen wird der Satz, nicht der Schlüssel: So zählen VStAndere (je Beleg höchstens ein eigener Satz, #696) und
+  // VSt:<Satz> (Haben AT, haben-at#43) für denselben Satz zusammen
   return recorded
     .filter(
-      (l) => (Object.values(ACCOUNTS[l.kontenrahmen].vorsteuer).some((konto) => konto === l.account) || ZWISCHENKONTEN.includes(l.account)) && l.code === code,
+      (l) =>
+        (Object.values(ACCOUNTS[l.kontenrahmen].vorsteuer).some((konto) => konto === l.account) || ZWISCHENKONTEN.includes(l.account)) &&
+        satzZumSchluessel(l.code, customRate) === rate,
     )
     .reduce((sum, l) => sum + l.credit - l.debit, 0);
 }
@@ -260,7 +264,7 @@ async function skontoVorsteuerAnteile(period: VatPeriod, q: Db | Tx, ohneMinderu
         const recorded = journal.filter((l) => l.id === d.id);
         const tax =
           neu && recorded.length > 0
-            ? gebuchteSkontoSteuer(recorded, share.rate)
+            ? gebuchteSkontoSteuer(recorded, share.rate, taxes.find((t) => !isTableRate(t.rate))?.rate ?? null)
             : abziehbareSteuerDesSatzes(share.tax, gespeicherterAnteil(d, taxes.find((t) => t.rate === share.rate)?.vorsteuerAnteil), pos, share.rate);
         if (tax === 0) continue;
         result.push({ documentId: d.documentId, date: d.date, supplier: d.supplier, number: d.number, rate: share.rate, base: -share.base, tax: -tax });

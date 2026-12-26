@@ -23,6 +23,7 @@ import { openingAfter } from "./eroeffnung.ts";
 import { accountName, herkunftVerweise } from "./journal.ts";
 import { UserError } from "../../errors.ts";
 import { formatDate } from "../../../lib/format.ts";
+import { land } from "../../../lib/land.ts";
 import { BOOKS, type Books, type Posting } from "./ledger-typen.ts";
 import { bilanzBeginn, type LedgerRange, wirtschaftsjahrRange } from "./ledger-zeitraum.ts";
 
@@ -79,6 +80,11 @@ export async function datumGesperrt(q: Db | Tx, books: Pick<Books, "kontenrahmen
  * dazwischen geändert, und die Buchung wird abgelehnt statt mit veralteten Einstellungen festgeschrieben.
  */
 export async function post(tx: Tx, books: Books, posting: Posting): Promise<string> {
+  // Haben AT (haben-at#43): Eine neue Belegbuchung trägt die Vorsteuer je Satz (VSt:<Satz>), VStAndere nennt keinen Satz.
+  // Folgebuchungen zu Altbelegen mit einem Satz außerhalb der Tabelle, Gegenbuchungen und der Datenimport dürfen ihn tragen
+  if (land.inland === "AT" && posting.sourceType === "document" && !posting.reversesId && posting.lines.some((l) => l.taxCode === "VStAndere")) {
+    throw new LedgerError("Haben AT bucht neue Belege nur zu einem österreichischen Satz; der Schlüssel VStAndere ist dafür gesperrt.");
+  }
   // Vorab mit verständlicher Meldung; ein abgeschlossenes Jahr lehnte sonst schon der Trigger beim Einfügen ab (0098)
   const vorab = await datumGesperrt(tx, books, posting.date);
   if (vorab) throw new LedgerError(vorab);

@@ -69,11 +69,16 @@ async function zwischenkontoSaldo(tx: Tx, documentId: string, bis: string | null
        and (${bis}::date is null or e.date <= ${bis}::date)
      group by l.tax_code`);
   const customRate = await customRateOf(tx, documentId);
-  return [...rows].flatMap((r) => {
+  // Je Satz, nicht je Schlüssel: Eine Altbuchung mit VStAndere und eine neue Umbuchung mit VSt:2000 sind derselbe Satz
+  // (Haben AT, haben-at#43)
+  const jeSatz = new Map<number, TaxShare>();
+  for (const r of rows) {
     const rate = satzZumSchluessel(r.tax_code, customRate);
-    const tax = Number(r.bewegt);
-    return rate === null || tax === 0 ? [] : [{ rate, base: Number(r.basis), tax }];
-  });
+    if (rate === null) continue;
+    const bisher = jeSatz.get(rate) ?? { rate, base: 0, tax: 0 };
+    jeSatz.set(rate, { rate, base: bisher.base + Number(r.basis), tax: bisher.tax + Number(r.bewegt) });
+  }
+  return [...jeSatz.values()].filter((s) => s.tax !== 0);
 }
 
 /** Beleg, wie ihn eine Freigabe für Text und Quelle braucht */
