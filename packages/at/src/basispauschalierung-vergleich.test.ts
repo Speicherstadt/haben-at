@@ -119,7 +119,7 @@ describe("Umsatzsteuer (EStR 2000 Rz 4131)", () => {
 
   it("ergibt auch mit ersetzten Reisekosten und Steuerberatung im Brutto- und Nettosystem denselben Gewinn", () => {
     const netto: Angabe[] = [["ersetzte-reisekosten", 100_000], ["steuerberatung", 200_000]]; // biome-ignore format: Tabelle
-    // Umsatzsteuer auf beide und die Zahllast: 12.000 € − 100 € − 400 €
+    // Umsatzsteuer auf beide (10 % und 20 %) und die Zahllast: 12.000 € − 100 € − 400 €
     const umsatzsteuer: Angabe[] = [["umsatzsteuer", 10_000], ["umsatzsteuer", 40_000], ["umsatzsteuer", 1_150_000]]; // biome-ignore format: Tabelle
     const gleich = {
       ear: { vorlaeufigerGewinn: 5_700_000 },

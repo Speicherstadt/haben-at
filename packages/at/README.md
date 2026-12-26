@@ -241,7 +241,7 @@ Der Aufrufer ordnet jede Ausgabe einer `art` zu:
 **Umsatzsteuer neben der Pauschale:** Die Pauschale ist eine Nettogröße, die Umsatzsteuer kommt deshalb als eigene Ausgabe `umsatzsteuer` dazu (Rz 4131):
 
 - **Nettosystem:** nichts.
-- **Bruttosystem:** Zahllast, Vorsteuer aus Anlagen und Umsatzsteuer auf abgegoltene Ausgaben, ersetzte Reisekosten und Steuerberatung. Nur so ergeben Brutto- und Nettosystem denselben Gewinn (Rz 4132; die Steuerberatung nennt Rz 4131 nicht eigens). Bei Vorsteuerpauschalierung steht der Pauschalbetrag statt der Umsatzsteuer auf abgegoltene Ausgaben.
+- **Bruttosystem:** Zahllast, Vorsteuer aus Anlagen und Umsatzsteuer auf abgegoltene Ausgaben, ersetzte Reisekosten und Steuerberatung. Nur so ergeben Brutto- und Nettosystem auf Dauer denselben Gewinn (Rz 4132; die Steuerberatung nennt Rz 4131 nicht eigens). Bei Vorsteuerpauschalierung steht der Pauschalbetrag statt der Umsatzsteuer auf abgegoltene Ausgaben und Steuerberatung, er gilt auch diese Vorsteuer ab ([§ 14 Abs. 1 Z 1 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=14)).
 - **Kleinunternehmer:** die tatsächliche Umsatzsteuer auf abgegoltene Ausgaben. Ob das auch für Anlagen gilt, sagt Rz 4131 nicht; bis das geklärt ist, gehört die Abschreibung samt Umsatzsteuer zu `abgegolten`.
 
 **Gutschriften über den Ausgaben des Jahres sind offen:** Übersteigt eine Gutschrift aus einem Vorjahr, etwa der SVS, die Ausgaben dieser Art, ist fachlich ungeklärt, ob sie die abziehbaren Ausgaben mindert oder eine Betriebseinnahme ist. Einen negativen `betrag` weist die Funktion zurück.
