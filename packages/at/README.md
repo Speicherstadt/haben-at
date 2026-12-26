@@ -27,7 +27,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
 | Nutzungsdauer beweglicher Anlagegüter für die lineare AfA prüfen, Mindestnutzungsdauer bei Pkw und Kombi | `src/nutzungsdauer.ts` | [haben-at#34](https://github.com/Speicherstadt/haben-at/issues/34) |
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
-| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr, Sperrfrist nach einem freiwilligen Wechsel, Berechnung der Betriebsausgabenpauschale, zusätzlich abziehbare Betriebsausgaben, Vergleich mit der Einnahmen-Ausgaben-Rechnung | `src/basispauschalierung.ts`, `src/basispauschalierung-sperrfrist.ts`, `src/betriebsausgabenpauschale.ts`, `src/zusaetzliche-betriebsausgaben.ts`, `src/basispauschalierung-vergleich.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
+| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr, Sperrfrist nach einem freiwilligen Wechsel, Berechnung der Betriebsausgabenpauschale, zusätzlich abziehbare Betriebsausgaben, Vergleich mit der Einnahmen-Ausgaben-Rechnung, Angaben dafür aus der EÜR | `src/basispauschalierung.ts`, `src/basispauschalierung-sperrfrist.ts`, `src/betriebsausgabenpauschale.ts`, `src/zusaetzliche-betriebsausgaben.ts`, `src/basispauschalierung-vergleich.ts`, `src/euer-zuordnung.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
 | Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
 | Zuordnung der Ausgabenkategorien und der Erlöse nach Steuersatz zum Kontenrahmen SAF-T des BMF (EKR), je Konto mit Seite im [Handbuch SAF-T AT](https://www.bmf.gv.at/dam/jcr:e72ff5be-25d5-432b-8102-e5a6775c9edd/Handbuch_SAF-T_AT.pdf); ohne eindeutiges Konto offen mit Grund, so auch Erlöse zu 13, 4,9 und 0 % | `src/ekr.ts` | [haben-at#95](https://github.com/Speicherstadt/haben-at/issues/95) |
 | Gesetzliche Rechnungsmerkmale gewöhnlicher Inlandsrechnungen, Kleinbetrags- und Kleinunternehmerrechnung, Empfänger-UID (ab 2025) | `src/rechnungsmerkmale.ts`, `src/empfaenger-uid.ts` | [haben-at#39](https://github.com/Speicherstadt/haben-at/issues/39) |
@@ -288,6 +288,24 @@ Drei Warnungen kommen dazu:
 - **Freibeträge fehlen.** Den Grundfreibetrag gibt es mit beiden Methoden, den investitionsbedingten Gewinnfreibetrag ([§ 10 Abs. 1 Z 6 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10)) und den Investitionsfreibetrag ([§ 11 Abs. 1 Z 4](https://ris.bka.gv.at/eli/bgbl/1988/400/P11/NOR40254893)) nur ohne Pauschalierung.
 - **Steuerberatung** mindert den pauschalen Gewinn nicht, ist aber als Sonderausgabe abziehbar. Ist der Betrag (`sonderausgabenSteuerberatung`) größer als die Differenz, kann das die Reihenfolge umkehren.
 - **Vorsteuerpauschalierung** unterstützt der Vergleich nicht: Neben der Pauschale zählt der Pauschalbetrag, in der `ear` die tatsächliche Umsatzsteuer.
+
+### Angaben für den Vergleich aus der EÜR
+
+`vergleichsangabenAusEuerAT(euer)` macht aus der EÜR von Haben (`euerForYear`) die `betriebseinnahmen` und `ausgaben` für den Vergleich, nach dem Nettosystem, also ohne die Zeilen der Umsatzsteuer. `EUER_ZUORDNUNG_AT` sagt je Zeile, wofür sie steht. [EStR 2000 Rz 4116a bis 4127b](https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6)
+
+- **Offene Zeilen** (`unbekannt`), etwa Fremdleistungen, Reisekosten oder Beiträge: Die Kategorie allein entscheidet nicht, ob sie neben der Pauschale abziehbar sind. Ihr `hinweis` nennt, was zu klären ist. Der Aufrufer ersetzt die Zeile durch eine oder mehrere Ausgaben mit eigener Kennung, sonst bleibt der Vergleich bei `klaerungsbedarf`.
+- **Beträge nach deutschem Recht**, etwa Abschreibungen, GWG und Pauschalen: Sie sind zugeordnet, ihr `hinweis` sagt, warum der Betrag in Österreich anders sein kann.
+- **Bewirtung** zählt mit der Hälfte statt mit 70 % ([§ 20 Abs. 1 Z 3 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=20)).
+- **`nicht-unterstuetzt`** mit den Zeilen und Gründen: Einnahmen als Kleinunternehmer, private Kfz-Nutzung, Zeilen von GmbH und UG und Ausgaben mit negativem Betrag.
+
+**Was die EÜR nicht zeigt**, muss der Aufrufer ergänzen oder klären:
+
+- **Eigene Sozialversicherung (SVS):** Haben hat dafür keine Kategorie, weil sie nach deutschem Recht privat ist. Fehlt sie, sind beide Gewinne zu hoch.
+- **`umsatz`:** Steuerfreie Einnahmen enthalten auch Beträge, die kein Umsatz nach § 125 BAO sind, etwa Zinsen und Mahngebühren.
+- **Grundstücks- und Kapitaleinkünfte**, die gesondert zu ermitteln sind ([Vergleich](#vergleich-mit-der-einnahmen-ausgaben-rechnung)).
+- **Kleinunternehmer ohne Einnahmen** im Jahr erkennt die Funktion nicht.
+
+Eine neue Zeile oder Kategorie in Haben: Typecheck und `src/euer-zuordnung.test.ts` schlagen fehl, bis sie in `EUER_ZUORDNUNG_AT` steht.
 
 ## Verzugszinsen und Betreibungskosten
 

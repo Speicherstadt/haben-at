@@ -28,6 +28,7 @@ export {
   type VergleichsAusgabeAT,
   vergleicheBasispauschalierungAT,
 } from "./basispauschalierung-vergleich.ts";
+export { EUER_ZUORDNUNG_AT, type EuerZuordnungAT, type VergleichsangabenAusEuerAT, vergleichsangabenAusEuerAT } from "./euer-zuordnung.ts";
 export { type GwgAnlage, type GwgErgebnis, type GwgZahlung, gwgSofortabschreibung } from "./gwg.ts";
 export { type Kilometersatz, istFahrzeugAT, istKalenderdatum, kilometergeld, kilometersatz } from "./kilometergeld.ts";
 export { kilometergeldAT } from "./kilometergeld-anbieter.ts";
