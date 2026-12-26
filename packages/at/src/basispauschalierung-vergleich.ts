@@ -131,9 +131,9 @@ function pruefeZusatzangaben({
   if (!Number.isSafeInteger(betriebseinnahmen) || betriebseinnahmen < 0) return { status: "ungueltige-eingabe", feld: "betriebseinnahmen" };
   if (gewaehlteMethode !== undefined && !METHODEN.includes(gewaehlteMethode)) return { status: "ungueltige-eingabe", feld: "gewaehlteMethode" };
   if ((voraussetzungen as string) === "sperrfrist") return { status: "ungueltige-eingabe", feld: "voraussetzungen" };
-  // Ohne eigenes Vorjahr gilt keine Umsatzgrenze, mit einem Betrieb im Vorjahr schon.
+  // Eröffnung oder Übernahme erst in diesem Jahr schließt einen eigenen Betrieb im Vorjahr aus. Sonst zählte der falsche Vorjahresumsatz.
   const imVorjahr = vorgeschichte.find((eintrag) => eintrag.jahr === jahr - 1)?.art ?? "unbekannt";
-  const ohneVorjahr = vorjahr.art === "neugruendung" || vorjahr.art === "einzelrechtsnachfolge";
+  const ohneVorjahr = vorjahr.art !== "bestaetigt" && vorjahr.art !== "unbekannt";
   if (ohneVorjahr && imVorjahr !== "noch-kein-betrieb" && imVorjahr !== "unbekannt") return { status: "ungueltige-eingabe", feld: "vorjahr.art" };
   const falsch = ausgaben.find(
     ({ art, betrag, earAbziehbar }) =>
@@ -142,11 +142,11 @@ function pruefeZusatzangaben({
   return falsch ? { status: "ungueltige-eingabe", feld: "earAbziehbar", ausgabeId: falsch.id } : null;
 }
 
-/** Was die Pauschale abgilt, Steuerberatung und Ausgaben mit offener Zuordnung zählen hier voll, der Rest wie neben der Pauschale. */
+/** Für eine Ausgabe dieses Jahres: Abgegoltenes, Steuerberatung und offene Zuordnungen zählen hier voll, der Rest wie neben der Pauschale. */
 function abzugOhnePauschale(ausgabe: VergleichsAusgabeAT, stand: BasispauschalierungRechtsstandAT): Cents {
   const neben = entscheideAusgabe(ausgabe, stand);
   if (neben === null || neben.status === "abgegolten" || neben.status === "sonderausgabe") return ausgabe.betrag;
-  return neben.status === "abziehbar" ? (ausgabe.earAbziehbar ?? neben.abziehbar) : neben.abziehbar;
+  return ausgabe.earAbziehbar ?? neben.abziehbar;
 }
 
 /** Folge für die Umsatzgrenze des Folgejahres, die für dessen Vorjahr gilt, also für `umsatz` (§ 17 Abs. 2 Z 2 EStG 1988). */

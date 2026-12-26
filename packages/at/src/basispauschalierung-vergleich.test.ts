@@ -117,6 +117,18 @@ describe("Umsatzsteuer (EStR 2000 Rz 4131)", () => {
     });
   });
 
+  it("ergibt auch mit ersetzten Reisekosten und Steuerberatung im Brutto- und Nettosystem denselben Gewinn", () => {
+    const netto: Angabe[] = [["ersetzte-reisekosten", 100_000], ["steuerberatung", 200_000]]; // biome-ignore format: Tabelle
+    // Umsatzsteuer auf beide und die Zahllast: 12.000 € − 100 € − 400 €
+    const umsatzsteuer: Angabe[] = [["umsatzsteuer", 10_000], ["umsatzsteuer", 40_000], ["umsatzsteuer", 1_150_000]]; // biome-ignore format: Tabelle
+    const gleich = {
+      ear: { vorlaeufigerGewinn: 5_700_000 },
+      basispauschalierung: { bemessungsgrundlage: 5_900_000, pauschale: 885_000, sonderausgabenSteuerberatung: 200_000, vorlaeufigerGewinn: 5_015_000 },
+    };
+    expect(vergleiche({ ausgaben: ausgaben(2026, ...netto) })).toMatchObject(gleich);
+    expect(vergleiche({ betriebseinnahmen: 7_200_000, ausgaben: ausgaben(2026, ...netto, ...umsatzsteuer) })).toMatchObject(gleich);
+  });
+
   it("zieht bei Kleinunternehmern die Umsatzsteuer auf abgegoltene Ausgaben neben der Pauschale ab", () => {
     expect(vergleiche({ umsatz: 4_000_000, ausgaben: ausgaben(2026, ["abgegolten", 550_000], ["umsatzsteuer", 110_000]) })).toMatchObject({
       ear: { vorlaeufigerGewinn: 3_340_000 },
@@ -235,6 +247,20 @@ describe("Umsatzgrenze im Folgejahr (§ 17 Abs. 2 Z 2 EStG 1988)", () => {
     expect(vergleiche({ jahr, umsatz })).toMatchObject({ basispauschalierung: { status: "berechnet" }, folgejahrUmsatzgrenzeUeberschritten });
   });
 
+  it("richtet sich nach dem Umsatz, nicht nach den Betriebseinnahmen", () => {
+    expect(vergleiche({ umsatz: 42_000_000, betriebseinnahmen: 43_000_000 })).toMatchObject({ folgejahrUmsatzgrenzeUeberschritten: null });
+    expect(vergleiche({ umsatz: 42_000_001, betriebseinnahmen: 41_000_000 })).toMatchObject({
+      folgejahrUmsatzgrenzeUeberschritten: { umsatzgrenze: 42_000_000 },
+    });
+  });
+
+  it.each<Partial<BasispauschalierungVergleichEingabeAT>>([{ vorjahr: UEBER_DER_GRENZE }, { satz: "unbekannt" }])(
+    "warnt auch ohne zulässige oder geklärte Pauschalierung: %o",
+    (aenderung) => {
+      expect(vergleiche({ ...aenderung, umsatz: 42_000_001 })).toMatchObject({ vergleich: null, folgejahrUmsatzgrenzeUeberschritten: { rechtsstand: 2027 } });
+    },
+  );
+
   it("zählt die ersetzten Reisekosten mit, nur die Bemessungsgrundlage der Pauschale mindern sie", () => {
     expect(vergleiche({ umsatz: 42_000_001, ausgaben: ausgaben(2026, ["ersetzte-reisekosten", 100_000]) })).toMatchObject({
       folgejahrUmsatzgrenzeUeberschritten: { umsatzgrenze: 42_000_000 },
@@ -249,15 +275,18 @@ describe("Umsatzgrenze im Folgejahr (§ 17 Abs. 2 Z 2 EStG 1988)", () => {
   });
 });
 
-describe("Kein eigener Umsatz im Vorjahr", () => {
-  it.each(["neugruendung", "einzelrechtsnachfolge"] as const)("%s: zulässig ohne Betrieb im Vorjahr, sonst offen", (art) => {
-    expect(vergleiche({ vorjahr: { art }, vorgeschichte: vorgeschichte(2026, "noch-kein-betrieb") })).toMatchObject({
-      basispauschalierung: { status: "berechnet" },
-    });
-    expect(vergleiche({ vorjahr: { art }, vorgeschichte: vorgeschichte(2026).filter(({ jahr }) => jahr !== 2025) })).toMatchObject({
-      basispauschalierung: { status: "klaerungsbedarf", offen: [{ grund: "vorgeschichte" }] },
-    });
-  });
+describe("Eröffnung oder Übernahme im verglichenen Jahr", () => {
+  it.each([{ art: "neugruendung" }, { art: "einzelrechtsnachfolge" }, { art: "gesamtrechtsnachfolge", umsatz: 10_000_000 }] as const)(
+    "$art: zulässig ohne Betrieb im Vorjahr, offen bei unbekanntem Vorjahr",
+    (vorjahr) => {
+      expect(vergleiche({ vorjahr, vorgeschichte: vorgeschichte(2026, "noch-kein-betrieb") })).toMatchObject({
+        basispauschalierung: { status: "berechnet" },
+      });
+      expect(vergleiche({ vorjahr, vorgeschichte: vorgeschichte(2026).filter(({ jahr }) => jahr !== 2025) })).toMatchObject({
+        basispauschalierung: { status: "klaerungsbedarf", offen: [{ grund: "vorgeschichte" }] },
+      });
+    },
+  );
 });
 
 describe("Folge eines Wechsels zur EAR im verglichenen Jahr (§ 17 Abs. 3 EStG 1988, EStR 2000 Rz 4134)", () => {
@@ -270,6 +299,7 @@ describe("Folge eines Wechsels zur EAR im verglichenen Jahr (§ 17 Abs. 3 EStG 1
     ["freiwillig auch bei offenem Satz und offenen Ausgaben", { satz: "unbekannt", ausgaben: ausgaben(2027, ["unbekannt", 1]) }, freiwillig],
     ["erzwungen durch die Umsatzgrenze", { vorjahr: UEBER_DER_GRENZE }, { status: "keine-sperrfrist" }],
     ["erzwungen, auch wenn anderes offen ist", { vorjahr: UEBER_DER_GRENZE, voraussetzungen: "unbekannt" }, { status: "keine-sperrfrist" }],
+    ["erzwungen, auch neben einem anderen Ausschluss", { vorjahr: UEBER_DER_GRENZE, voraussetzungen: "buchfuehrung" }, { status: "keine-sperrfrist" }],
     ["ungeklärt bei offenem Vorjahr", { vorjahr: { art: "unbekannt" } }, ungeklaert],
     ["ungeklärt bei offenen Voraussetzungen", { voraussetzungen: "unbekannt" }, ungeklaert],
     ["ungeklärt bei offener Vorgeschichte", { vorgeschichte: [{ jahr: 2026, art: BASIS }] }, ungeklaert],
@@ -314,6 +344,8 @@ describe("Nicht unterstützte Jahre und ungültige Eingaben", () => {
     ["vorjahr.art", { vorjahr: { art: "geschaetzt" } }],
     ["vorjahr.art", { vorjahr: { art: "neugruendung" } }], // die Vorgeschichte nennt einen Betrieb im Vorjahr
     ["vorjahr.art", { vorjahr: { art: "einzelrechtsnachfolge" } }],
+    ["vorjahr.art", { vorjahr: { art: "gesamtrechtsnachfolge", umsatz: 10_000_000 } }],
+    ["vorjahr.art", { vorjahr: { art: "gesamtrechtsnachfolge", umsatz: 10_000_000 }, vorgeschichte: vorgeschichte(2026, BASIS) }],
     ["vorjahr.umsatz", { vorjahr: { art: "bestaetigt", umsatz: -1 } }],
     ["vorgeschichte", { vorgeschichte: null }],
     ["vorgeschichte.art", { vorgeschichte: [{ jahr: 2025, art: "geschaetzt" }] }],

@@ -24,8 +24,8 @@ export interface ZusaetzlicheAusgabeAT {
   art: (typeof ARTEN)[number];
   /**
    * Tatsächliche Kosten, bei der Zeitkarte die ganzen, beim Arbeitsplatzpauschale der zustehende Betrag. Beim Nettosystem ohne
-   * abziehbare Vorsteuer, beim Bruttosystem und bei Kleinunternehmern einschließlich Umsatzsteuer (EStR 2000 Rz 4130, 4131),
-   * außer bei „abgegolten“: Dort ist die Umsatzsteuer eine eigene Ausgabe.
+   * abziehbare Vorsteuer, beim Bruttosystem und bei Kleinunternehmern einschließlich Umsatzsteuer (EStR 2000 Rz 4130, 4131).
+   * Ohne Umsatzsteuer sind „abgegolten“ und beim Bruttosystem ersetzte Reisekosten und Steuerberatung: Sie ist dort eine eigene Ausgabe.
    * https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05
    */
   betrag: Cents;
