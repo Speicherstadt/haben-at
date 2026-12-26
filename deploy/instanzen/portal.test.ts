@@ -354,7 +354,22 @@ describe("portal: Abgleich", () => {
     });
   });
 
-  it("leert HABEN_FIRMEN, das die App neben dem Firmenportal ablehnte, und sagt es", async () => {
+  it("lässt eine Liste mit Gruppen in HABEN_FIRMEN stehen (#3918), leert aber eine, in der auch nur eine Gruppe fehlt", async () => {
+    const mit = "Nord|https://nord.example.de|haben-nord-inhaber;Süd|https://sued.example.de|haben-sued-inhaber|#B45309";
+    const gemischt = "Nord|https://nord.example.de|haben-nord-inhaber;Süd|https://sued.example.de";
+    for (const [name, liste] of [
+      ["nord", mit],
+      ["sued", gemischt],
+    ] as const)
+      writeFileSync(join(t.basis, name, ".env"), `${roh(name).replace(/^HABEN_FIRMEN=.*$/m, "")}\nHABEN_FIRMEN='${liste}'\n`);
+    const r = await einrichten();
+    expect(r.status).toBe(0);
+    expect(env("nord").get("HABEN_FIRMEN")).toBe(mit);
+    expect(env("sued").get("HABEN_FIRMEN")).toBe("");
+    expect(r.stdout).toMatch(/HABEN_FIRMEN geleert .*: sued$/m);
+  });
+
+  it("leert HABEN_FIRMEN ohne Gruppen, das jeder Inhaber neben dem Firmenportal sähe, und sagt es", async () => {
     expect((await t.lauf("firmen", "nord", "sued")).status).toBe(0);
     const r = await einrichten();
     expect(env("nord").get("HABEN_FIRMEN")).toBe("");
@@ -373,6 +388,18 @@ describe("portal: Abgleich", () => {
     const r = await t.lauf("portal");
     expect(r.stderr).toContain("nord: OIDC_GROUP_INHABER fehlt");
     expect([roh("firmenportal"), roh("nord")]).toEqual([vorher[0], ohneGruppe]);
+  });
+
+  it("ändert nichts, wenn das Firmenportal seine Liste aus einer Datei liest: Mit beiden Angaben startete es nicht (#1284)", async () => {
+    await einrichten();
+    const mitDatei = roh("firmenportal").replace(/^PORTAL_FIRMEN=.*$/m, "PORTAL_FIRMEN_FILE=/firmen/firmen.txt");
+    writeFileSync(join(portalDir(), ".env"), mitDatei);
+    t.docker.aufrufe.length = 0;
+    const r = await t.lauf("portal");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("PORTAL_FIRMEN_FILE");
+    expect(roh("firmenportal")).toBe(mitDatei);
+    expect(starts()).toEqual([]);
   });
 
   it("läuft nicht zweimal zugleich", async () => {

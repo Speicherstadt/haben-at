@@ -15,6 +15,7 @@ const routesApi = fileURLToPath(new URL("../routes/api", import.meta.url));
 
 /** Lesende Server Functions, die auch die Steuerberatung aufrufen darf. Nur GET, nur Lesen, keine Geheimnisse. */
 const STEUERBERATUNG_LIEST = [
+  "vorpruefung.ts:getMonatsVorpruefung",
   "bwa.ts:getBwa",
   "bwa.ts:getBwaKonten",
   "bwa.ts:getBwaWarum",
@@ -38,6 +39,8 @@ const STEUERBERATUNG_LIEST = [
   "ledger.ts:getKontenblatt",
   "ledger.ts:getSaldenliste",
   "liquiditaet.ts:getLiquiditaet",
+  "liquiditaet.ts:getLiquiditaetsRueckblick",
+  "liquiditaet.ts:getSteuerRuecklage",
   "reports.ts:getReports",
   "reports.ts:getKostenstellenBericht",
   "reports.ts:getSphaerenBericht",
@@ -46,6 +49,7 @@ const STEUERBERATUNG_LIEST = [
   "reports.ts:getBetriebeUstZahlungen",
   "reports.ts:getBetriebeUstStandardzeitraum",
   "reports.ts:getKundenBericht",
+  "reports.ts:getKundenRechnungen",
   "reports.ts:getVertragsBericht",
   "search.ts:searchCommandPalette",
   "search.ts:getRecentPaletteItems",
@@ -53,7 +57,7 @@ const STEUERBERATUNG_LIEST = [
 ];
 
 /** Lesen aus dem Verkauf für Steuerberatung und „vertrieb“; nur GET, Zahlungsdaten lässt der Handler für „vertrieb“ weg */
-const VERKAUF_LESEN = ["invoices.ts:getInvoiceDetail", "invoices.ts:getInvoiceTextHits", "invoices.ts:getInvoices"];
+const VERKAUF_LESEN = ["invoices.ts:getInvoiceDetail", "invoices.ts:getInvoiceTextHits", "invoices.ts:getInvoices", "markenprofile.ts:getMarkenprofilNamen"];
 
 /** Was „vertrieb“ sonst aufrufen darf, auch schreibend. Kein Festschreiben, Stornieren oder Versenden von Rechnungen. */
 const VERTRIEB = [
@@ -99,7 +103,9 @@ const STEUERBERATUNG_LAEDT = [
   "auswertungen/$jahr.ts",
   "auswertungen/bwa.$format.ts",
   "auswertungen/kostenstellen.ts",
+  "auswertungen/kunden.$format.ts",
   "beleg/$id.ts",
+  "belege-zip.ts",
   "belegseite/$id.$nr.ts",
   "datev/$jahr.ts",
   "export/$jahr.ts",
@@ -108,6 +114,7 @@ const STEUERBERATUNG_LAEDT = [
   "konten/$jahr.ts",
   "mahnung/$id.ts",
   "rechnung/$id.$datei.ts",
+  "rechnungen-zip.ts",
   "rechnungsanhang/$id.ts",
   "vorschaubild/$art.$id.ts",
 ];
@@ -181,6 +188,7 @@ describe("Rechte der Rollen", () => {
       "/auswertungen",
       "/auswertungen/bwa",
       "/auswertungen/liquiditaet",
+      "/auswertungen/liquiditaet/rueckblick",
       "/auswertungen/vertraege",
       "/buchungen",
       "/konten",
