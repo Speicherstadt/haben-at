@@ -115,7 +115,8 @@ describe("Ungültige Eingaben", () => {
     expect(verzugspauschaleAT({ ...gueltig, geschaeft: "ugb" as "verbraucher" })).toBeNull();
   });
 
-  it("ergibt 0 bei offenem Betrag 0", () => {
+  it("ergibt 0 bei offenem Betrag 0, auch ohne hinterlegten Basiszinssatz", () => {
     expect(zinsen({ offen: 0 })).toBe(0);
+    expect(zinsen({ offen: 0, faelligkeit: "2012-01-31", stichtag: "2012-03-31" })).toBe(0);
   });
 });

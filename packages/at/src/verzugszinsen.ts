@@ -51,23 +51,27 @@ function ungueltigesFeld(eingabe: VerzugszinsenEingabeAT): keyof VerzugszinsenEi
 
 const abschnitt = (von: string, bis: string, satz: BasisPoints): VerzugsabschnittAT => ({ von, bis, tage: daysOverdue(von, bis) + 1, satz });
 
-/** Beginn des Halbjahres, in dem der Tag liegt, und des nächsten */
-function halbjahr(tag: string): { beginn: string; naechstes: string } {
-  const jahr = kalenderjahr(tag);
-  const { von, bis } = kalenderjahrZeitraum(jahr);
-  const juli = `${jahr}-07-01`;
-  return tag < juli ? { beginn: von, naechstes: juli } : { beginn: juli, naechstes: addDays(bis, 1) };
+/** Alle Halbjahre, die der Zeitraum berührt */
+function halbjahre(von: string, bis: string): { beginn: string; ende: string }[] {
+  const erstes = kalenderjahr(von);
+  const jahre = Array.from({ length: kalenderjahr(bis) - erstes + 1 }, (_, i) => erstes + i);
+  return jahre
+    .flatMap((jahr) => {
+      const { von: jaenner, bis: dezember } = kalenderjahrZeitraum(jahr);
+      return [
+        { beginn: jaenner, ende: `${jahr}-06-30` },
+        { beginn: `${jahr}-07-01`, ende: dezember },
+      ];
+    })
+    .filter(({ beginn, ende }) => beginn <= bis && ende >= von);
 }
 
 /** Je Halbjahr ein Abschnitt mit dessen Satz; ein Text ist das erste Halbjahr ohne Basiszinssatz */
 function abschnitteNachUgb(von: string, bis: string): VerzugsabschnittAT[] | string {
-  if (von > bis) return [];
-  const { beginn, naechstes } = halbjahr(von);
-  const basis = BASISZINSSAETZE_AT[beginn];
-  if (basis === undefined) return beginn;
-  const ende = addDays(naechstes, -1);
-  const weitere = abschnitteNachUgb(naechstes, bis);
-  return typeof weitere === "string" ? weitere : [abschnitt(von, ende < bis ? ende : bis, basis + AUFSCHLAG_UGB), ...weitere];
+  const beruehrt = halbjahre(von, bis);
+  const ohneSatz = beruehrt.find(({ beginn }) => BASISZINSSAETZE_AT[beginn] === undefined);
+  if (ohneSatz) return ohneSatz.beginn;
+  return beruehrt.map(({ beginn, ende }) => abschnitt(beginn > von ? beginn : von, ende < bis ? ende : bis, BASISZINSSAETZE_AT[beginn]! + AUFSCHLAG_UGB));
 }
 
 /** Summe der Abschnitte, einmal am Ende kaufmännisch auf Cent gerundet. Ganzzahlig, damit auch große Beträge genau bleiben. */
