@@ -35,7 +35,10 @@ export const EUER_ZUORDNUNG_AT: Readonly<Record<EuerLineKey, EuerZuordnungAT>> =
   // Rz 4110
   privateKfz: nichtUnterstuetzt("In Österreich kürzt der Privatanteil die Kfz-Kosten, statt eine Einnahme zu sein"),
   sachentnahmen: EINNAHME,
-  kursgewinne: EINNAHME,
+  kursgewinne: {
+    art: "betriebseinnahme",
+    hinweis: "Enthält auch Gewinne aus eigenen Zahlungen; ob sie statt einer Einnahme die Ausgabe mindern, ist zu klären",
+  },
   sonstigeEinnahmen: NUR_BILANZ,
   vereinnahmteUst: ENTFAELLT,
   ustEntnahmen: ENTFAELLT,
@@ -84,7 +87,9 @@ export const EUER_ZUORDNUNG_AT: Readonly<Record<EuerLineKey, EuerZuordnungAT>> =
   "ausgabe:porto": ABGEGOLTEN,
   "ausgabe:ausgangsfrachten": ABGEGOLTEN,
   "ausgabe:werbung": ABGEGOLTEN,
-  "ausgabe:bewirtung": abgegolten("Zur Hälfte abziehbar nur, wenn sie nachweislich der Werbung dient (§ 20 Abs. 1 Z 3 EStG 1988)"),
+  "ausgabe:bewirtung": abgegolten(
+    "Zur Hälfte abziehbar, wenn sie nachweislich der Werbung dient (§ 20 Abs. 1 Z 3 EStG 1988), sonst je nach Anlass ganz oder gar nicht",
+  ),
   "ausgabe:geschenke": abgegolten("In Österreich nur abziehbar, wenn sie der Werbung dienen oder Entgelt sind (§ 20 Abs. 1 Z 3 EStG 1988)"),
   "ausgabe:beratung": ABGEGOLTEN,
   "ausgabe:geldverkehr": ABGEGOLTEN,
@@ -103,7 +108,9 @@ export const EUER_ZUORDNUNG_AT: Readonly<Record<EuerLineKey, EuerZuordnungAT>> =
   gwg: abgegolten("Grenze für geringwertige Wirtschaftsgüter nach deutschem Recht"),
   sammelposten: abgegolten("Sammelposten nach deutschem Recht, in Österreich gibt es sie nicht"),
   restbuchwert: abgegolten("Restbuchwert aus der Abschreibung nach deutschem Recht"),
-  kursverluste: offen("Haben setzt den Erlös mit dem Kurs der Rechnung an; ob der Verlust ihn mindert oder abgegolten ist, ist ungeklärt"),
+  kursverluste: offen(
+    "Haben setzt Erlös und Ausgabe mit dem Kurs der Rechnung an; ob der Verlust den Erlös mindert, zur Ausgabe gehört oder abgegolten ist, ist zu klären",
+  ),
   steuerNebenleistungen: ABGEGOLTEN,
   schuldzinsenAnlage: ABGEGOLTEN,
   schuldzinsen: ABGEGOLTEN,
@@ -129,15 +136,27 @@ export type VergleichsangabenAusEuerAT =
       /** Was an übernommenen Zeilen offen oder zu prüfen ist. */
       hinweise: readonly ZeilenhinweisAT[];
     }
-  | { status: "nicht-unterstuetzt"; grund: "vorsteuerabzug" }
+  | { status: "nicht-unterstuetzt"; grund: "vorsteuerabzug" | "betriebseinnahmen" }
   | { status: "nicht-unterstuetzt"; grund: "zeilen"; zeilen: readonly ZeilenhinweisAT[] };
 
 const GUTSCHRIFT = "Die Gutschriften übersteigen die Ausgaben des Jahres; ob sie eine Betriebseinnahme sind, ist ungeklärt";
 
-function hindernis({ key, amount }: EuerLine): string | null {
-  const { art, hinweis } = EUER_ZUORDNUNG_AT[key];
+const GESCHENKE_UEBER_GRENZE: ZeilenhinweisAT = {
+  zeile: "ausgabe:geschenkeNichtAbziehbar",
+  hinweis: "Nicht enthalten: Geschenke über 50 €; die Grenze gibt es in Österreich nicht, abziehbar sind sie als Werbung oder Entgelt",
+};
+
+/**
+ * Haben zieht Bewirtung zu 70 % ab und nennt den Rest daneben. In Österreich ist es in der Regel die Hälfte des Ganzen (§ 20
+ * Abs. 1 Z 3 EStG 1988).
+ */
+const betragAT = ({ key, amount }: EuerLine, { bewirtungNichtAbziehbar }: EuerResult): Cents =>
+  key === "ausgabe:bewirtung" ? roundHalfAwayFromZero((amount + bewirtungNichtAbziehbar) / 2) : amount;
+
+function hindernis(zeile: EuerLine, euer: EuerResult): string | null {
+  const { art, hinweis } = EUER_ZUORDNUNG_AT[zeile.key];
   if (art === "nicht-unterstuetzt") return hinweis;
-  return amount < 0 && art !== "betriebseinnahme" && art !== "entfaellt" ? GUTSCHRIFT : null;
+  return betragAT(zeile, euer) < 0 && art !== "betriebseinnahme" && art !== "entfaellt" ? GUTSCHRIFT : null;
 }
 
 /**
@@ -149,24 +168,27 @@ export function vergleichsangabenAusEuerAT({ euer, vollerVorsteuerabzug }: { eue
   if (vollerVorsteuerabzug !== true) return { status: "nicht-unterstuetzt", grund: "vorsteuerabzug" };
   const zeilen = [...euer.einnahmen, ...euer.ausgaben].filter(({ amount }) => amount !== 0);
   const hindernisse = zeilen.flatMap((zeile) => {
-    const hinweis = hindernis(zeile);
+    const hinweis = hindernis(zeile, euer);
     return hinweis === null ? [] : [{ zeile: zeile.key, hinweis }];
   });
   if (hindernisse.length > 0) return { status: "nicht-unterstuetzt", grund: "zeilen", zeilen: hindernisse };
 
+  const einnahmen = zeilen.filter(({ key }) => EUER_ZUORDNUNG_AT[key].art === "betriebseinnahme");
+  const betriebseinnahmen = einnahmen.reduce((summe, { amount }) => summe + amount, 0);
+  if (betriebseinnahmen < 0) return { status: "nicht-unterstuetzt", grund: "betriebseinnahmen" };
+
+  const hinweise = zeilen.flatMap(({ key }) => {
+    const { hinweis } = EUER_ZUORDNUNG_AT[key];
+    return hinweis === undefined ? [] : [{ zeile: key, hinweis }];
+  });
   return {
     status: "uebernommen",
-    betriebseinnahmen: zeilen.filter(({ key }) => EUER_ZUORDNUNG_AT[key].art === "betriebseinnahme").reduce((summe, { amount }) => summe + amount, 0),
-    ausgaben: zeilen.flatMap(({ key, amount }) => {
-      const { art } = EUER_ZUORDNUNG_AT[key];
+    betriebseinnahmen,
+    ausgaben: zeilen.flatMap((zeile) => {
+      const { art } = EUER_ZUORDNUNG_AT[zeile.key];
       if (art === "betriebseinnahme" || art === "entfaellt" || art === "nicht-unterstuetzt") return [];
-      // Haben zieht 70 % ab und nennt den Rest daneben, in Österreich ist es höchstens die Hälfte (§ 20 Abs. 1 Z 3 EStG 1988).
-      const betrag = key === "ausgabe:bewirtung" ? roundHalfAwayFromZero((amount + euer.bewirtungNichtAbziehbar) / 2) : amount;
-      return [{ id: key, art, betrag, abzugsjahr: euer.year }];
+      return [{ id: zeile.key, art, betrag: betragAT(zeile, euer), abzugsjahr: euer.year }];
     }),
-    hinweise: zeilen.flatMap(({ key }) => {
-      const { hinweis } = EUER_ZUORDNUNG_AT[key];
-      return hinweis === undefined ? [] : [{ zeile: key, hinweis }];
-    }),
+    hinweise: euer.geschenkeNichtAbziehbar === 0 ? hinweise : [...hinweise, GESCHENKE_UEBER_GRENZE],
   };
 }

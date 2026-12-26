@@ -291,23 +291,24 @@ Drei Warnungen kommen dazu:
 
 ### Angaben für den Vergleich aus der EÜR
 
-`vergleichsangabenAusEuerAT({ euer, vollerVorsteuerabzug })` macht aus der EÜR von Haben (`euerForYear`) die `betriebseinnahmen` und `ausgaben` für den Vergleich, nach dem Nettosystem, also ohne die Zeilen der Umsatzsteuer. Wofür jede Zeile steht, sagt die Tabelle in `src/euer-zuordnung.ts`. [EStR 2000 Rz 4116a bis 4127b](https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6)
+`vergleichsangabenAusEuerAT({ euer, vollerVorsteuerabzug })` macht aus der EÜR von Haben (`euerForYear`, bei mehreren Betrieben je Betrieb) die `betriebseinnahmen` und `ausgaben` für den Vergleich, nach dem Nettosystem, also ohne die Zeilen der Umsatzsteuer. Wofür jede Zeile steht, sagt die Tabelle in `src/euer-zuordnung.ts`. [EStR 2000 Rz 4116a bis 4127b](https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6)
 
 - **`vollerVorsteuerabzug`** bestätigt der Aufrufer: kein Kleinunternehmer, keine Vorsteuerpauschalierung und keine Umsätze, die den Vorsteuerabzug ausschließen, etwa Heilbehandlung oder Unterricht. Sonst gibt es kein Nettosystem ([Rz 754](https://findok.bmf.gv.at/findok/volltext?segmentId=c89b6513-e76a-47ca-a6b2-a3c00289ffbe)), und die EÜR nennt die nicht abziehbare Umsatzsteuer nicht getrennt.
 - **Offene Zeilen** (`unbekannt`), etwa Fremdleistungen, Reisekosten oder Beiträge: Die Kategorie allein entscheidet nicht, ob sie neben der Pauschale abziehbar sind. Der Aufrufer ersetzt die Zeile durch eine oder mehrere Ausgaben mit eigener Kennung, sonst bleibt der Vergleich bei `klaerungsbedarf`.
 - **`hinweise`** nennt je Zeile, was zu klären oder zu prüfen ist, etwa Abschreibungen und GWG nach deutschem Recht.
-- **Bewirtung** zählt zur Hälfte statt mit 70 %. Das gilt nur mit Nachweis, dass sie der Werbung dient, sonst ist nichts abziehbar ([§ 20 Abs. 1 Z 3 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=20)).
-- **`nicht-unterstuetzt`** gibt es auch bei Zeilen, mit denen der Gewinn nicht stimmt: private Kfz-Nutzung, Pauschalen und Sonderabschreibungen, die es nur in Deutschland gibt, Zeilen von GmbH und UG und Ausgaben mit negativem Betrag.
+- **Bewirtung** zählt zur Hälfte statt mit 70 %. Das gilt, wenn sie nachweislich der Werbung dient und der betriebliche Anlass weitaus überwiegt ([§ 20 Abs. 1 Z 3 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=20)). Ganz abziehbar ist sie etwa als Teil der Leistung, sonst meist gar nicht ([EStR 2000 Rz 4814 bis 4823](https://findok.bmf.gv.at/findok/volltext?segmentId=0c2190b5-9190-4ca1-952c-39bae543c7ba)).
+- **`nicht-unterstuetzt`** gibt es auch bei Zeilen, mit denen der Gewinn nicht stimmt: private Kfz-Nutzung, Pauschalen und Sonderabschreibungen, die es nur in Deutschland gibt, Zeilen von GmbH und UG und negative Ausgaben oder Betriebseinnahmen.
 
 **Was die EÜR nicht zeigt**, muss der Aufrufer ergänzen oder klären:
 
 - **Eigene Sozialversicherung (SVS):** Haben hat dafür keine Kategorie, weil sie nach deutschem Recht privat ist. Fehlt sie, sind beide Gewinne zu hoch.
 - **Arbeitsplatzpauschale** bis 2026: Haben hat dafür keine Zeile.
+- **Geschenke über 50 €:** Haben zieht sie nach deutschem Recht nicht ab, `hinweise` nennt sie. In Österreich gibt es diese Grenze nicht, abziehbar sind sie bei erheblichem Werbeaufwand oder als Entgelt ([Rz 4813](https://findok.bmf.gv.at/findok/volltext?segmentId=f0ef78a8-95d5-41ab-8a71-d36c25ac0788), [Rz 1548](https://findok.bmf.gv.at/findok/volltext?segmentId=46daf252-01c0-4c30-bd59-b0d282e5a83c)).
 - **Nicht abziehbare Umsatzsteuer aus Reverse Charge und innergemeinschaftlichem Erwerb:** Haben führt sie nur unter der gezahlten Umsatzsteuer, sie fehlt in den Ausgaben. Abziehbar wäre sie ([Rz 757](https://findok.bmf.gv.at/findok/volltext?segmentId=c89b6513-e76a-47ca-a6b2-a3c00289ffbe)).
-- **`umsatz`:** Steuerfreie Einnahmen enthalten auch Beträge, die kein Umsatz nach § 125 BAO sind, etwa Zinsen und Mahngebühren. Kursgewinne sind ebenfalls keiner.
-- **Grundstücks- und Kapitaleinkünfte**, die gesondert zu ermitteln sind ([Vergleich](#vergleich-mit-der-einnahmen-ausgaben-rechnung)).
+- **`umsatz`:** Steuerfreie Einnahmen enthalten auch Beträge, die kein Umsatz nach § 125 BAO sind ([Rz 4102](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906)), etwa Zinsen und Mahngebühren. Kursgewinne sind zu klären.
+- **Grundstücks- und Kapitaleinkünfte**, die gesondert zu ermitteln sind ([Vergleich](#vergleich-mit-der-einnahmen-ausgaben-rechnung)). Endbesteuerte Zinsen darf man weglassen (Rz 4111).
 
-Haben führt die EÜR brutto. Der Gewinn der `ear` weicht deshalb von ihr ab, solange Umsatzsteuer des Jahres noch nicht gezahlt oder erstattet ist. Wer steuerlich vom Brutto- zum Nettosystem übergeht, setzt die Zahllast des Vorjahres noch an (Rz 760), auch das zeigt der Vergleich nicht.
+Haben führt die EÜR brutto. Der Gewinn der `ear` weicht deshalb von ihr ab, wenn Umsatzsteuer in einem anderen Jahr gezahlt oder erstattet wird, als sie anfällt. Wer steuerlich vom Brutto- zum Nettosystem übergeht, setzt die Zahllast des Vorjahres noch an (Rz 760), auch das zeigt der Vergleich nicht.
 
 ## Verzugszinsen und Betreibungskosten
 

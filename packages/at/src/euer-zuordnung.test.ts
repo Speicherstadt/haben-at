@@ -17,66 +17,39 @@ const uebernimm = (zeilen: Zeilen, bewirtungNichtAbziehbar = 0) =>
   vergleichsangabenAusEuerAT({ euer: euer(zeilen, bewirtungNichtAbziehbar), vollerVorsteuerabzug: true });
 const ausgabe = (id: EuerLineKey, art: string, betrag: number, abzugsjahr = 2026) => ({ id, art, betrag, abzugsjahr });
 
-/** Zeilen mit dieser Ausgabenart, ohne die Vorsilbe „ausgabe:“ */
-const mitArt = (gesucht: string) =>
-  Object.entries(EUER_ZUORDNUNG_AT)
-    .filter(([, { art }]) => art === gesucht)
-    .map(([zeile]) => zeile.replace("ausgabe:", ""))
-    .sort();
-
-describe("Zuordnung der EÜR-Zeilen (EStR 2000 Rz 4116a bis 4127b)", () => {
-  it("zieht neben der Pauschale nur Waren und Löhne ohne Rückfrage ab", () => {
-    expect(mitArt("waren")).toEqual(["bezugsnebenkosten", "wareneinkauf"]); // Rz 4117
-    expect(mitArt("loehne")).toEqual(["personal"]); // Rz 4119 bis 4123
-    expect(mitArt("steuerberatung")).toEqual(["buchfuehrung"]); // Rz 4116a
-    for (const art of ["fremdloehne", "pflichtversicherung", "ersetzte-reisekosten", "oeffi-zeitkarte", "arbeitsplatzpauschale", "umsatzsteuer"]) {
-      expect(mitArt(art)).toEqual([]);
-    }
-  });
-
-  it("lässt offen, was die Kategorie allein nicht entscheidet, und nennt den Grund", () => {
-    expect(mitArt("unbekannt")).toEqual([
-      "beitraege",
-      "berufsgenossenschaft",
-      "betriebsbedarf",
-      "fahrtkosten",
-      "fremdleistung",
-      "kursverluste",
-      "pauschale:fahrt",
-      "pauschale:verpflegung",
-      "sonstiges",
-      "uebernachtung",
-      "verpackung",
-      "versorgungskassen",
-      "zoelle",
-    ]);
-    for (const { art, hinweis } of Object.values(EUER_ZUORDNUNG_AT)) if (art === "unbekannt") expect(hinweis).toBeTruthy();
-  });
+describe("Zuordnung der EÜR-Zeilen (EStR 2000 Rz 4109, 4110 und 4116a bis 4127b)", () => {
+  /** Zeilen einer Art ohne die Vorsilbe „ausgabe:“, mit * die mit Hinweis */
+  const zeilenMit = (gesucht: string) =>
+    Object.entries(EUER_ZUORDNUNG_AT)
+      .filter(([, { art }]) => art === gesucht)
+      .map(([zeile, { hinweis }]) => `${zeile.replace("ausgabe:", "")}${hinweis ? "*" : ""}`)
+      .join(" ");
 
   it.each([
-    "miete",
-    "telefon",
-    "werbung",
-    "beratung",
-    "versicherung",
-    "reparatur",
-    "kfzBetrieb",
-    "porto",
-    "buero",
-    "schuldzinsen",
-    "afa",
-    "gwg",
-    "restbuchwert",
-  ])("%s ist abgegolten (Rz 4127b)", (zeile) => {
-    expect(mitArt("abgegolten")).toContain(zeile);
+    ["betriebseinnahme", "einnahmenSteuerpflichtig einnahmenSteuerfrei anlagenabgang sachentnahmen kursgewinne*"],
+    ["entfaellt", "vereinnahmteUst ustEntnahmen erstatteteUst vorsteuer gezahlteUst"],
+    ["waren", "wareneinkauf* bezugsnebenkosten"], // Rz 4117
+    ["loehne", "personal"], // Rz 4119 bis 4123
+    ["steuerberatung", "buchfuehrung*"], // Rz 4116a
+    [
+      "unbekannt",
+      "zoelle* betriebsbedarf* verpackung* versorgungskassen* berufsgenossenschaft* fremdleistung* beitraege* sonstiges* fahrtkosten* uebernachtung* " +
+        "pauschale:fahrt* pauschale:verpflegung* kursverluste*",
+    ],
+    [
+      "abgegolten", // Rz 4127b
+      "software edv reparatur miete arbeitszimmer* geraeteMiete geraeteLeasing hardware* telefon internet buero entsorgung literatur fortbildung porto " +
+        "ausgangsfrachten werbung bewirtung* geschenke* beratung geldverkehr kfzBetrieb kfzVersicherung kfzSteuer kfzReparatur kfzLeasing kfzSonstige " +
+        "versicherung afa* gwg* sammelposten* restbuchwert* steuerNebenleistungen schuldzinsenAnlage schuldzinsen",
+    ],
+    [
+      "nicht-unterstuetzt",
+      "einnahmenKleinunternehmer* privateKfz* sonstigeEinnahmen* pauschale:homeoffice* pauschale:entfernung* pauschale:arbeitszimmer* sonderAfa* " +
+        "sonstigeAusgaben* geschenkeNichtAbziehbar* anlage* einfuhrumsatzsteuer* privatentnahme*",
+    ],
+  ])("%s", (art, erwartet) => {
+    expect(zeilenMit(art)).toBe(erwartet);
   });
-
-  it.each(["afa", "gwg", "sammelposten", "restbuchwert", "ausgabe:hardware", "ausgabe:arbeitszimmer"] as const)(
-    "%s: weist auf den Betrag nach deutschem Recht hin",
-    (zeile) => {
-      expect(EUER_ZUORDNUNG_AT[zeile]).toMatchObject({ hinweis: expect.stringContaining("deutsch") });
-    },
-  );
 });
 
 describe("Angaben für den Vergleich aus der EÜR", () => {
@@ -85,8 +58,7 @@ describe("Angaben für den Vergleich aus der EÜR", () => {
       uebernimm({
         einnahmenSteuerpflichtig: 5_000_000,
         einnahmenSteuerfrei: 800_000,
-        kursgewinne: 10_000,
-        anlagenabgang: 150_000,
+        anlagenabgang: 160_000,
         sachentnahmen: 40_000,
         vereinnahmteUst: 1_000_000,
         ustEntnahmen: 8_000,
@@ -138,6 +110,38 @@ describe("Angaben für den Vergleich aus der EÜR", () => {
   ])("setzt die Bewirtung zur Hälfte an (§ 20 Abs. 1 Z 3 EStG 1988): %i und %i Cent ergeben %i", (abziehbar, nichtAbziehbar, betrag) => {
     expect(uebernimm({ einnahmenSteuerpflichtig: 100_000, "ausgabe:bewirtung": abziehbar }, nichtAbziehbar)).toMatchObject({
       ausgaben: [ausgabe("ausgabe:bewirtung", "abgegolten", betrag)],
+    });
+  });
+
+  it("verrechnet Rückzahlungen in den Einnahmen und lässt negative Zeilen der Umsatzsteuer weg", () => {
+    expect(uebernimm({ einnahmenSteuerpflichtig: 100_000, einnahmenSteuerfrei: -5_000, vereinnahmteUst: -200, vorsteuer: -300 })).toEqual({
+      status: "uebernommen",
+      betriebseinnahmen: 95_000,
+      ausgaben: [],
+      hinweise: [],
+    });
+  });
+
+  it("übernimmt nichts, wenn die Rückzahlungen die Einnahmen übersteigen", () => {
+    expect(uebernimm({ einnahmenSteuerpflichtig: -100_000, "ausgabe:miete": 50_000 })).toEqual({ status: "nicht-unterstuetzt", grund: "betriebseinnahmen" });
+  });
+
+  it("lässt eine Kleinunternehmerzeile mit 0 € nicht entgegenstehen", () => {
+    expect(uebernimm({ einnahmenKleinunternehmer: 0, einnahmenSteuerpflichtig: 100_000 })).toMatchObject({ status: "uebernommen", betriebseinnahmen: 100_000 });
+  });
+
+  it("weist auch auf Geschenke hin, die Haben nach deutschem Recht nicht abzieht (EStR 2000 Rz 4813)", () => {
+    const mitGeschenken = { ...euer({ einnahmenSteuerpflichtig: 100_000 }), geschenkeNichtAbziehbar: 12_000 };
+    expect(vergleichsangabenAusEuerAT({ euer: mitGeschenken, vollerVorsteuerabzug: true })).toMatchObject({
+      ausgaben: [],
+      hinweise: [{ zeile: "ausgabe:geschenkeNichtAbziehbar", hinweis: expect.stringContaining("50 €") }],
+    });
+  });
+
+  it("prüft eine Gutschrift bei der Bewirtung am ganzen Betrag", () => {
+    expect(uebernimm({ einnahmenSteuerpflichtig: 100_000, "ausgabe:bewirtung": 2 }, -4)).toMatchObject({
+      status: "nicht-unterstuetzt",
+      zeilen: [{ zeile: "ausgabe:bewirtung" }],
     });
   });
 
