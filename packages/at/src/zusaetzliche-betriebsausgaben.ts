@@ -75,7 +75,10 @@ function pruefeAusgaben(ausgaben: readonly ZusaetzlicheAusgabeAT[]): UngueltigeE
 }
 
 /** Null, wenn die Einordnung einer Ausgabe dieses Jahres offen ist. */
-function entscheide({ id, art, betrag, abzugsjahr }: ZusaetzlicheAusgabeAT, stand: BasispauschalierungRechtsstandAT): ZusaetzlicheAusgabeEntscheidungAT | null {
+export function entscheideAusgabe(
+  { id, art, betrag, abzugsjahr }: ZusaetzlicheAusgabeAT,
+  stand: BasispauschalierungRechtsstandAT,
+): ZusaetzlicheAusgabeEntscheidungAT | null {
   if (abzugsjahr !== stand.jahr) return { id, status: "anderes-jahr", abziehbar: 0 };
   switch (art) {
     // § 17 Abs. 1 EStG 1988, EStR 2000 Rz 4117 bis 4127a
@@ -119,7 +122,7 @@ export function berechneZusaetzlicheBetriebsausgabenAT({
   const ungueltig = pruefeAusgaben(ausgaben) ?? pruefeArbeitsplatzpauschale(ausgaben, stand);
   if (ungueltig) return ungueltig;
 
-  const ergebnisse = ausgaben.map((ausgabe) => entscheide(ausgabe, stand));
+  const ergebnisse = ausgaben.map((ausgabe) => entscheideAusgabe(ausgabe, stand));
   const offen = ausgaben.filter((_, i) => ergebnisse[i] === null);
   if (offen.length > 0) return { status: "klaerungsbedarf", grund: "art", ausgabeIds: offen.map(({ id }) => id) };
 

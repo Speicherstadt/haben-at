@@ -27,7 +27,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
 | Nutzungsdauer beweglicher Anlagegüter für die lineare AfA prüfen, Mindestnutzungsdauer bei Pkw und Kombi | `src/nutzungsdauer.ts` | [haben-at#34](https://github.com/Speicherstadt/haben-at/issues/34) |
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
-| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr, Sperrfrist nach einem freiwilligen Wechsel, Berechnung der Betriebsausgabenpauschale, zusätzlich abziehbare Betriebsausgaben | `src/basispauschalierung.ts`, `src/basispauschalierung-sperrfrist.ts`, `src/betriebsausgabenpauschale.ts`, `src/zusaetzliche-betriebsausgaben.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
+| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr, Sperrfrist nach einem freiwilligen Wechsel, Berechnung der Betriebsausgabenpauschale, zusätzlich abziehbare Betriebsausgaben, Vergleich mit der Einnahmen-Ausgaben-Rechnung | `src/basispauschalierung.ts`, `src/basispauschalierung-sperrfrist.ts`, `src/betriebsausgabenpauschale.ts`, `src/zusaetzliche-betriebsausgaben.ts`, `src/basispauschalierung-vergleich.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
 | Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
 | Zuordnung der Ausgabenkategorien und der Erlöse nach Steuersatz zum Kontenrahmen SAF-T des BMF (EKR), je Konto mit Seite im [Handbuch SAF-T AT](https://www.bmf.gv.at/dam/jcr:e72ff5be-25d5-432b-8102-e5a6775c9edd/Handbuch_SAF-T_AT.pdf); ohne eindeutiges Konto offen mit Grund, so auch Erlöse zu 13, 4,9 und 0 % | `src/ekr.ts` | [haben-at#95](https://github.com/Speicherstadt/haben-at/issues/95) |
 | Gesetzliche Rechnungsmerkmale gewöhnlicher Inlandsrechnungen, Kleinbetrags- und Kleinunternehmerrechnung, Empfänger-UID (ab 2025) | `src/rechnungsmerkmale.ts`, `src/empfaenger-uid.ts` | [haben-at#39](https://github.com/Speicherstadt/haben-at/issues/39) |
@@ -254,6 +254,31 @@ Der Aufrufer bestimmt:
 - `satz`: `allgemein` oder `reduziert` nach der ausgeübten Tätigkeit. Mehrere Berufsbilder mit verschiedenen Sätzen übergibt er als `unbekannt`: Rz 4114 setzt die Sätze dann je Einkünfteteil an, sagt aber nicht, wie die Höchstbeträge zusammenwirken.
 - `umsatz`: Umsatz des Veranlagungsjahres nach § 125 BAO in Cent, auch beim Bruttosystem ohne Umsatzsteuer ([EStR 2000 Rz 4130 bis 4132](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)). Er enthält die ersetzten Reisekosten. Ob bei Sollbesteuerung der vereinbarte oder der vereinnahmte Umsatz zählt, sagen diese Stellen nicht.
 - `ersetzteReisekosten`: Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht, mit dem Betrag, der in `umsatz` enthalten ist. Sie sind neben der Pauschale abziehbar, das Ergebnis enthält sie nicht (Rz 4127a).
+
+### Vergleich mit der Einnahmen-Ausgaben-Rechnung
+
+`vergleicheBasispauschalierungAT(eingabe)` rechnet aus denselben Einnahmen und Ausgaben den vorläufigen Gewinn mit den tatsächlichen Betriebsausgaben (`ear`) und mit der Pauschale (`basispauschalierung`). [§ 17 Abs. 1 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889) · [EStR 2000 Rz 4109 und 4112](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906)
+
+`vergleich` nennt die Methode mit dem niedrigeren vorläufigen Gewinn und die Differenz. Ist die Pauschalierung nicht zulässig oder eine Angabe offen, ist er `null`: Statt des pauschalen Gewinns stehen dann alle Gründe oder alle offenen Angaben im Ergebnis, die `ear` wird trotzdem gerechnet.
+
+Die Angaben sind dieselben wie in den Abschnitten oben, mit diesen Unterschieden:
+
+- `voraussetzungen`: ohne `sperrfrist`, sie ergibt sich aus `vorgeschichte`.
+- `betriebseinnahmen`: alle steuerpflichtigen Betriebseinnahmen, auch solche, die kein `umsatz` sind, etwa Versicherungsentschädigungen (Rz 4109).
+- `ausgaben`: alle Betriebsausgaben, mit dem Betrag, der ohne Pauschalierung abziehbar ist, bei Anlagen also die Abschreibung. `abgegolten`, `steuerberatung` und `unbekannt` zählen in der `ear` voll. Die ersetzten Reisekosten für die Pauschale nimmt die Funktion aus dieser Liste.
+- `earAbziehbar`: nur bei der Zeitkarte der nachgewiesene betriebliche Anteil in Cent. Ohne ihn zählen auch in der `ear` 50 % ([§ 4 Abs. 4 Z 5 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4)).
+
+Drei Warnungen kommen dazu:
+
+- `folgejahrUmsatzgrenzeUeberschritten`: Der bisherige `umsatz` liegt schon über der Grenze, die im Folgejahr gilt. Ist dessen Rechtsstand noch nicht hinterlegt, ist die Grenze des geprüften Jahres der Richtwert (`rechtsstand`). Hochgerechnet wird nicht.
+- `wechselZurEar`: Folge für die [Sperrfrist](#sperrfrist-nach-einem-wechsel), wenn das Vorjahr pauschaliert war und in diesem Jahr die tatsächlichen Betriebsausgaben gelten sollen. Der Wechsel gilt als freiwillig, wenn die Pauschalierung zulässig wäre, und als erzwungen, wenn die Umsatzgrenze überschritten ist, sonst als ungeklärt.
+- `gewaehlteMethodeUnguenstiger`: Die andere Methode als `gewaehlteMethode` ist zulässig und ergibt den niedrigeren vorläufigen Gewinn.
+
+**Die Differenz ist keine Steuerersparnis**, und der Vergleich ist vorläufig:
+
+- **Freibeträge fehlen.** Den Grundfreibetrag gibt es mit beiden Methoden, den investitionsbedingten Gewinnfreibetrag ([§ 10 Abs. 1 Z 6 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P10/NOR40279887)) und den Investitionsfreibetrag ([§ 11 Abs. 1 Z 4](https://ris.bka.gv.at/eli/bgbl/1988/400/P11/NOR40254893)) nur ohne Pauschalierung.
+- **Steuerberatung** mindert den pauschalen Gewinn nicht, ist aber als Sonderausgabe abziehbar. Der Betrag steht in `sonderausgabenSteuerberatung`.
+- **Umsatzsteuer:** Der Vergleich stimmt nur für das Nettosystem. Beim Bruttosystem und bei Kleinunternehmern fehlt neben der Pauschale die [Umsatzsteuer auf abgegoltene Ausgaben](#zusätzlich-abziehbare-betriebsausgaben), der pauschale Gewinn ist dann zu hoch.
 
 ## Verzugszinsen und Betreibungskosten
 
