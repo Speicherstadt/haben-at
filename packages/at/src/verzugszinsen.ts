@@ -58,7 +58,7 @@ function halbjahre(von: string, bis: string): { beginn: string; ende: string }[]
   return jahre
     .flatMap((jahr) => {
       const { von: jaenner, bis: dezember } = kalenderjahrZeitraum(jahr);
-      const jahrText = jaenner.slice(0, 4);
+      const jahrText = String(jahr).padStart(4, "0");
       return [
         { beginn: jaenner, ende: `${jahrText}-06-30` },
         { beginn: `${jahrText}-07-01`, ende: dezember },
