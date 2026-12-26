@@ -11,14 +11,13 @@ import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/
 import { join } from "node:path";
 import { compose, ZEITLIMIT } from "./ausfuehren.ts";
 import { envSchreiben, envSetzen, envWerte } from "./env-datei.ts";
-import { adresse, pruefeFirmenname } from "./firmen.ts";
+import { adresse, nurMitGruppen, pruefeFirmenname } from "./firmen.ts";
 import { type Instanz, instanzen } from "./instanzen.ts";
 import { abbrechen, type Kontext } from "./kontext.ts";
 import { tabelle } from "./liste.ts";
 import { KEIN_ZEICHEN, logoPruefen, sha256, type Zeichen, zeichenAus } from "./portal-zeichen.ts";
 import { dienste, lauf, wartenAufApp } from "./zustand.ts";
 
-const MAX_FIRMEN = 50;
 const MAX_GRUPPE = 100;
 /** So lange darf `haben status` oder `haben kennzeichen` brauchen, bevor die Instanz als nicht erreicht gilt */
 const ABFRAGE_ZEITLIMIT_MS = 60_000;
@@ -90,7 +89,6 @@ async function auswaehlen(k: Kontext): Promise<{ mitSso: { i: Instanz; laeuft: b
     if (zustand === "neustart") abbrechen(`${i.name}: Die App startet ständig neu; siehe: cd ${i.dir} && docker compose logs app. Nichts geändert.`);
     mitSso.push({ i, laeuft: zustand === "laeuft" });
   }
-  if (mitSso.length > MAX_FIRMEN) abbrechen(`Höchstens ${MAX_FIRMEN} Firmen im Firmenportal, mit SSO sind es ${mitSso.length}; nichts geändert.`);
   return { mitSso, ohneSso };
 }
 
@@ -206,9 +204,9 @@ async function schreiben(dateien: Datei[]): Promise<void> {
 }
 
 /**
- * Die geänderten .env-Dateien der Instanzen: mit SSO die Adresse des Firmenportals und HABEN_FIRMEN leer (die App
- * lehnt beides zusammen ab); ohne SSO die Adresse wieder heraus, die das Werkzeug gesetzt hat (die App lehnt sie
- * ohne OIDC_ONLY ab)
+ * Die geänderten .env-Dateien der Instanzen: mit SSO die Adresse des Firmenportals und HABEN_FIRMEN leer, außer jeder
+ * Eintrag nennt eine Gruppe (#3918; ohne Gruppe sähe jeder Inhaber die Firma, anders als im Firmenportal); ohne SSO die
+ * Adresse wieder heraus, die das Werkzeug gesetzt hat (die App lehnt sie ohne OIDC_ONLY ab)
  */
 async function instanzDateien(liste: Eintrag[], ohneSso: Instanz[], portalUrl: string, geleert: string[]): Promise<{ i: Instanz; datei: Datei }[]> {
   const dateien: { i: Instanz; datei: Datei }[] = [];
@@ -220,7 +218,8 @@ async function instanzDateien(liste: Eintrag[], ohneSso: Instanz[], portalUrl: s
   for (const { instanz: i } of liste)
     await pruefen(i, (alt) => {
       const neu = envSetzen(alt, "HABEN_FIRMENPORTAL_URL", portalUrl);
-      if (!envWerte(neu).get("HABEN_FIRMEN")) return neu;
+      const firmen = envWerte(neu).get("HABEN_FIRMEN");
+      if (!firmen || nurMitGruppen(firmen)) return neu;
       geleert.push(i.name);
       return envSetzen(neu, "HABEN_FIRMEN", "", true);
     });
@@ -316,6 +315,8 @@ async function neuStarten(k: Kontext, portalDir: string, offen: Set<string>, sta
 export async function abgleichen(k: Kontext, portalDir: string, erstmals: boolean): Promise<void> {
   const envPfad = join(portalDir, ".env");
   const envAlt = await readFile(envPfad, "utf8");
+  if (envWerte(envAlt).get("PORTAL_FIRMEN_FILE"))
+    abbrechen(`${envPfad} nennt PORTAL_FIRMEN_FILE. portal schreibt PORTAL_FIRMEN, und mit beidem startet das Firmenportal nicht; nichts geändert.`);
   const portalUrl = envWerte(envAlt).get("PORTAL_URL") ?? "";
   const { mitSso, ohneSso } = await auswaehlen(k);
   const neueLogos = new Map<string, Uint8Array>();
