@@ -11,6 +11,7 @@ import {
   leistungNichtAusgefuehrt,
   leistungsdatum,
   paidTaxShares,
+  vorsteuerSchluesselSatz,
   type InvoiceTotals,
   type TaxShare,
   type Prozent,
@@ -46,7 +47,8 @@ export async function belegTotals(tx: Tx, doc: { id: string; net: number; tax: n
 
 /**
  * Steuersatz zum Steuerschlüssel der Vorsteuer: 19 %, 7 % und der eigene Satz des Belegs (#696), für den VStAndere
- * steht; je Beleg gibt es höchstens einen (customRateProblem)
+ * steht; je Beleg gibt es höchstens einen (customRateProblem). Ein Schlüssel `VSt:<Basispunkte>` (Haben AT, haben-at#43)
+ * nennt seinen Satz selbst
  */
 export function satzZumSchluessel(code: string | null, customRate: number | null = null): number | null {
   if (code === "VSt19") return 1900;
@@ -54,7 +56,7 @@ export function satzZumSchluessel(code: string | null, customRate: number | null
   if (code === "VSt16") return 1600;
   if (code === "VSt5") return 500;
   if (code === "VStAndere") return customRate;
-  return null;
+  return vorsteuerSchluesselSatz(code);
 }
 
 /** Der eigene Satz des Belegs (#696), null ohne */

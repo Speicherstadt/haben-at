@@ -58,15 +58,4 @@ export const steuersatzAnbieterAT = {
     if (doc.currency !== "EUR" || doc.vorsteuerAbzug) return `${fremdText(fremd, doc.date)}: Wähle 0 % und lass die Steuer im Aufwand.`;
     return null;
   },
-
-  /**
-   * Alle österreichischen Sätze tragen im Journal denselben Schlüssel (`VStAndere`), und Haben liest ihn je Beleg als
-   * genau einen Satz, etwa beim Skonto. Bis haben-at#43 sie trennt, hält deshalb jeder zweite Satz an, auch einer ohne
-   * Abzug, sobald der Beleg überhaupt Vorsteuer trägt.
-   */
-  mehrereSaetze(saetze: readonly BasisPoints[], mitVorsteuer: boolean): string | null {
-    if (!mitVorsteuer) return null;
-    const mitSteuer = [...new Set(saetze)].filter((satz) => satz > 0);
-    return mitSteuer.length > 1 ? `Haben AT bucht Vorsteuer noch nicht, wenn ein Beleg mehrere Sätze hat (${liste(mitSteuer)})` : null;
-  },
 };

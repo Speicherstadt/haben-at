@@ -1,5 +1,6 @@
-import { LEGACY_TAX_TYPES, type TaxCode, inBasisPoints, inCents } from "@haben/core";
+import { CUSTOM_RATE_MAX, LEGACY_TAX_TYPES, type TaxCode, inBasisPoints, inCents } from "@haben/core";
 import { z } from "zod";
+import { land } from "../../../lib/land.ts";
 
 // z.int() hält sich an den sicheren Zahlenbereich; Cent-Spalten sind bigint (#2587)
 const cents = inCents(z.number().int());
@@ -103,6 +104,8 @@ const taxCodes = [
   "VStIGE",
   "EUSt",
 ] as const satisfies readonly TaxCode[];
+// Die eigenen Schlüssel des Lands (Haben AT: VSt:<Satz> je Satz der Satztabelle, haben-at#43); in Deutschland keine
+const landCodes = Array.from({ length: CUSTOM_RATE_MAX }, (_, i) => land.vorsteuerSchluessel(i + 1)).filter((code): code is TaxCode => code !== null);
 export const externalJournalSchema = z.strictObject({
   kind: z.literal("journal"),
   externalId: key,
@@ -122,7 +125,10 @@ export const externalJournalSchema = z.strictObject({
           account: z.string().regex(/^\d{4,8}$/),
           debit: cents.nonnegative(),
           credit: cents.nonnegative(),
-          taxCode: z.enum(taxCodes).nullable().default(null),
+          taxCode: z
+            .enum([...taxCodes, ...landCodes])
+            .nullable()
+            .default(null),
           basis: cents.optional(),
         })
         .refine((l) => l.debit === 0 || l.credit === 0, "Eine Buchungszeile hat nur Soll oder Haben."),

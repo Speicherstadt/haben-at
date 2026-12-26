@@ -1,6 +1,10 @@
 import { LAND_DE, type Land } from "@haben/core";
 import { kilometergeldAT } from "./kilometergeld-anbieter.ts";
 import { LANDESVORGABEN_AT } from "./laendervorgaben.ts";
+import { STEUERSAETZE_AT } from "./steuersaetze.ts";
+
+/** Die Sätze der Tabelle mit Steuer; 0 % hat keine Vorsteuer und behält „keineVSt“ */
+const SAETZE_MIT_VORSTEUER = new Set(STEUERSAETZE_AT.map((satz) => satz.rate).filter((rate) => rate > 0));
 
 /**
  * Das Land Österreich für die Nahtstelle `Land` in Haben (Speicherstadt/haben#2359), eingeschaltet in
@@ -12,4 +16,6 @@ export const LAND_AT: Land = {
   kilometergeld: kilometergeldAT,
   // Die deutsche Entfernungspauschale (§ 9 Abs. 1 Satz 3 Nr. 4 dEStG) gibt es in Österreich nicht
   entfernungspauschale: false,
+  // Je österreichischem Satz ein eigener Schlüssel im Journal (haben-at#43)
+  vorsteuerSchluessel: (rate) => (SAETZE_MIT_VORSTEUER.has(rate) ? `VSt:${rate}` : null),
 };

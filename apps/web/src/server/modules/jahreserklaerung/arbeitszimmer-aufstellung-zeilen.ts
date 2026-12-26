@@ -5,6 +5,7 @@ import {
   mitSelbstGeschuldeterSteuer,
   roundHalfAwayFromZero,
   selbstGeschuldeteSteuerzeilen,
+  vorsteuerSchluesselSatz,
   type AufstellungBelegQuelle,
   type Kontenrahmen,
 } from "@haben/core";
@@ -32,7 +33,9 @@ export const KONTEN: string[] = [EXPENSE_CATEGORIES.arbeitszimmer.SKR03, EXPENSE
  * nach § 13b UStG 19 % und 7 %.
  */
 const STEUERSCHLUESSEL: Readonly<Record<string, number>> = { VSt19: 1900, VSt7: 700, VSt16: 1600, VSt5: 500, IGE19: 1900, IGE7: 700 };
-const satzAusSchluessel = (schluessel: string | null): number | null => (schluessel === null ? null : (STEUERSCHLUESSEL[schluessel] ?? null));
+// VSt:<Basispunkte> (Haben AT, haben-at#43) nennt den Satz selbst
+const satzAusSchluessel = (schluessel: string | null): number | null =>
+  schluessel === null ? null : (STEUERSCHLUESSEL[schluessel] ?? vorsteuerSchluesselSatz(schluessel));
 
 /** Die Konten der abziehbaren Vorsteuer im Rahmen der Buchung (Blocker 3, Tabelle 3.1; kontenplan.ts) */
 function vorsteuerKonten(kontenrahmen: Kontenrahmen): Set<string> {
