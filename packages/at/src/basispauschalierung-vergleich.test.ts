@@ -101,6 +101,31 @@ describe("Betriebseinnahmen und Umsatz", () => {
   });
 });
 
+describe("Umsatzsteuer (EStR 2000 Rz 4131)", () => {
+  // Rz 4132: Anlagen 30.000 € netto auf 10 Jahre, sonstige Ausgaben 20.000 € netto
+  const abgegolten: Angabe[] = [["abgegolten", 2_000_000], ["abgegolten", 300_000]]; // biome-ignore format: Tabelle
+
+  it.each<[string, number, Angabe[]]>([
+    ["Nettosystem", 20_000_000, [["waren", 12_000_000]]],
+    // Zahllast, Vorsteuer aus Anlagen und Vorsteuer auf abgegoltene Ausgaben
+    ["Bruttosystem", 24_000_000, [["waren", 14_400_000], ["umsatzsteuer", 600_000], ["umsatzsteuer", 600_000], ["umsatzsteuer", 400_000]]], // biome-ignore format: Tabelle
+  ])("ergibt im Beispiel aus Rz 4132 denselben Gewinn: %s", (_fall, betriebseinnahmen, angaben) => {
+    const alle = ausgaben(2026, ["loehne", 3_000_000], ...abgegolten, ...angaben);
+    expect(vergleiche({ umsatz: 20_000_000, betriebseinnahmen, ausgaben: alle })).toMatchObject({
+      ear: { vorlaeufigerGewinn: 2_700_000 },
+      basispauschalierung: { pauschale: 3_000_000, vorlaeufigerGewinn: 2_000_000 },
+    });
+  });
+
+  it("zieht bei Kleinunternehmern die Umsatzsteuer auf abgegoltene Ausgaben neben der Pauschale ab", () => {
+    expect(vergleiche({ umsatz: 4_000_000, ausgaben: ausgaben(2026, ["abgegolten", 550_000], ["umsatzsteuer", 110_000]) })).toMatchObject({
+      ear: { vorlaeufigerGewinn: 3_340_000 },
+      basispauschalierung: { vorlaeufigerGewinn: 3_290_000 },
+      vergleich: { niedrigererGewinn: BASIS, differenz: 50_000 },
+    });
+  });
+});
+
 describe("Ausgaben, die in beiden Methoden verschieden zählen", () => {
   it("zieht ersetzte Reisekosten zweimal: von der Bemessungsgrundlage und als Ausgabe (EStR 2000 Rz 4127a)", () => {
     const angaben = ausgaben(2026, ["ersetzte-reisekosten", 60_000], ["ersetzte-reisekosten", 40_000], ["abgegolten", 500_000]);
@@ -224,6 +249,17 @@ describe("Umsatzgrenze im Folgejahr (§ 17 Abs. 2 Z 2 EStG 1988)", () => {
   });
 });
 
+describe("Kein eigener Umsatz im Vorjahr", () => {
+  it.each(["neugruendung", "einzelrechtsnachfolge"] as const)("%s: zulässig ohne Betrieb im Vorjahr, sonst offen", (art) => {
+    expect(vergleiche({ vorjahr: { art }, vorgeschichte: vorgeschichte(2026, "noch-kein-betrieb") })).toMatchObject({
+      basispauschalierung: { status: "berechnet" },
+    });
+    expect(vergleiche({ vorjahr: { art }, vorgeschichte: vorgeschichte(2026).filter(({ jahr }) => jahr !== 2025) })).toMatchObject({
+      basispauschalierung: { status: "klaerungsbedarf", offen: [{ grund: "vorgeschichte" }] },
+    });
+  });
+});
+
 describe("Folge eines Wechsels zur EAR im verglichenen Jahr (§ 17 Abs. 3 EStG 1988, EStR 2000 Rz 4134)", () => {
   const bisherPauschaliert = { jahr: 2027, vorgeschichte: vorgeschichte(2027, BASIS) };
   const freiwillig = { status: "gesperrt", wechseljahr: 2027, fruehesteRueckkehr: 2032 };
@@ -276,6 +312,8 @@ describe("Nicht unterstützte Jahre und ungültige Eingaben", () => {
   it.each<[feld: string, aenderung: object, ausgabeId?: string]>([
     ["jahr", { jahr: 2026.5, vorgeschichte: [] }],
     ["vorjahr.art", { vorjahr: { art: "geschaetzt" } }],
+    ["vorjahr.art", { vorjahr: { art: "neugruendung" } }], // die Vorgeschichte nennt einen Betrieb im Vorjahr
+    ["vorjahr.art", { vorjahr: { art: "einzelrechtsnachfolge" } }],
     ["vorjahr.umsatz", { vorjahr: { art: "bestaetigt", umsatz: -1 } }],
     ["vorgeschichte", { vorgeschichte: null }],
     ["vorgeschichte.art", { vorgeschichte: [{ jahr: 2025, art: "geschaetzt" }] }],

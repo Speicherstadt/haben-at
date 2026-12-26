@@ -229,15 +229,20 @@ Der Aufrufer ordnet jede Ausgabe einer `art` zu:
 | `ersetzte-reisekosten` | voll | Eigene Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht. Sie mindern auch den Umsatz, von dem die Pauschale berechnet wird. Der Rest ist eine eigene Ausgabe mit `abgegolten` (Rz 4127a) |
 | `oeffi-zeitkarte` | 50 % | Nicht übertragbare, auch betrieblich genutzte Wochen-, Monats- oder Jahreskarte für eine Person. `betrag` sind die ganzen Kosten ohne Aufpreise für Familie, Übertragbarkeit, Hund oder Fahrrad; eine Karte für die 1. Klasse zählt ganz ([Rz 1700a](https://findok.bmf.gv.at/findok/resources/pdf/3b218d14-2bda-4e40-8c02-c708b4041a70/19973.24.1.pdf#page=512)). Der tatsächliche Anteil zählt nicht (Rz 4127a) |
 | `arbeitsplatzpauschale` | voll, ab 2027 nicht mehr | Zustehender Betrag, höchstens 1.200 € und einmal je Wirtschaftsjahr ([§ 4 Abs. 4 Z 8](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4&FassungVom=2026-07-01) und [§ 124b Z 495 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=124b), Rz 4127) |
+| `umsatzsteuer` | voll | Nur beim Bruttosystem und bei Kleinunternehmern (Rz 4131, siehe unten) |
 | `abgegolten` | nein | Alles andere, etwa Miete, Telefon, Abschreibungen, Werbung (Rz 4127b) |
 | `steuerberatung` | nein | Keine Betriebsausgabe neben der Pauschale, aber Sonderausgabe, wenn sie an berufsrechtlich befugte Personen geht (Rz 4116a, [§ 18 Abs. 1 Z 6 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=18)) |
 | `unbekannt` | offen | Einordnung ungeklärt: Das Ergebnis ist `klaerungsbedarf` mit den Kennungen, ohne Summe |
 
-`abzugsjahr` ist das Jahr, in dem die Ausgabe nach [§ 19 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=19) abgeflossen ist, in der Regel das der Zahlung, beim Arbeitsplatzpauschale das Wirtschaftsjahr. Ausgaben anderer Jahre zählen nicht mit.
+`abzugsjahr` ist das Jahr, in dem die Ausgabe nach [§ 19 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=19) abgeflossen ist, in der Regel das der Zahlung, beim Arbeitsplatzpauschale das Wirtschaftsjahr, bei Abschreibungen und verteilten Ausgaben das Jahr, für das sie abziehbar sind. Ausgaben anderer Jahre zählen nicht mit.
 
-`betrag` ist in Cent, Skonti und Preisnachlässe sind schon abgezogen (Rz 4110). Beim Nettosystem ist er ohne abziehbare Vorsteuer, beim Bruttosystem und bei Kleinunternehmern einschließlich Umsatzsteuer ([EStR 2000 Rz 4130 und 4131](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)).
+`betrag` ist in Cent, Skonti und Preisnachlässe sind schon abgezogen (Rz 4110). Beim Nettosystem ist er ohne abziehbare Vorsteuer, beim Bruttosystem und bei Kleinunternehmern einschließlich Umsatzsteuer, außer bei `abgegolten` ([EStR 2000 Rz 4130 und 4131](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)).
 
-**Eigene Umsatzsteuerposten des Bruttosystems fehlen noch:** Zahllast, Vorsteuer aus Anlagen und Umsatzsteuer auf abgegoltene Ausgaben (bei Vorsteuerpauschalierung der Pauschalbetrag) sind zusätzlich abziehbar (Rz 4131), die Summe enthält sie nicht. Die Umsatzsteuer auf abgegoltene Ausgaben betrifft auch Kleinunternehmer.
+**Umsatzsteuer neben der Pauschale:** Die Pauschale ist eine Nettogröße, die Umsatzsteuer kommt deshalb als eigene Ausgabe `umsatzsteuer` dazu (Rz 4131):
+
+- **Nettosystem:** nichts.
+- **Bruttosystem:** Zahllast, Vorsteuer aus Anlagen und Umsatzsteuer auf abgegoltene Ausgaben, bei Vorsteuerpauschalierung statt der letzten der Pauschalbetrag.
+- **Kleinunternehmer:** die tatsächliche Umsatzsteuer auf abgegoltene Ausgaben. Ob das auch für Anlagen gilt, sagt Rz 4131 nicht.
 
 **Gutschriften über den Ausgaben des Jahres sind offen:** Übersteigt eine Gutschrift aus einem Vorjahr, etwa der SVS, die Ausgaben dieser Art, ist fachlich ungeklärt, ob sie die abziehbaren Ausgaben mindert oder eine Betriebseinnahme ist. Einen negativen `betrag` weist die Funktion zurück.
 
@@ -259,13 +264,14 @@ Der Aufrufer bestimmt:
 
 `vergleicheBasispauschalierungAT(eingabe)` rechnet aus denselben Einnahmen und Ausgaben den vorläufigen Gewinn mit den tatsächlichen Betriebsausgaben (`ear`) und mit der Pauschale (`basispauschalierung`). [§ 17 Abs. 1 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889) · [EStR 2000 Rz 4109 und 4112](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906)
 
-`vergleich` nennt die Methode mit dem niedrigeren vorläufigen Gewinn und die Differenz. Ist die Pauschalierung nicht zulässig oder eine Angabe offen, ist er `null`: Statt des pauschalen Gewinns stehen dann alle Gründe oder alle offenen Angaben im Ergebnis, die `ear` wird trotzdem gerechnet.
+`vergleich` nennt die Methode mit dem niedrigeren vorläufigen Gewinn und die Differenz. Ist die Pauschalierung nicht zulässig oder eine Angabe offen, ist er `null`: Statt des pauschalen Gewinns stehen dann alle Gründe oder alle offenen Angaben im Ergebnis, die `ear` wird trotzdem gerechnet. Bei `buchfuehrung` ist auch sie nicht zulässig ([§ 4 Abs. 3 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4)).
 
 Die Angaben sind dieselben wie in den Abschnitten oben, mit diesen Unterschieden:
 
 - `voraussetzungen`: ohne `sperrfrist`, sie ergibt sich aus `vorgeschichte`.
-- `betriebseinnahmen`: alle steuerpflichtigen Betriebseinnahmen, auch solche, die kein `umsatz` sind, etwa Versicherungsentschädigungen (Rz 4109).
-- `ausgaben`: alle Betriebsausgaben, mit dem Betrag, der ohne Pauschalierung abziehbar ist, bei Anlagen also die Abschreibung. `abgegolten`, `steuerberatung` und `unbekannt` zählen in der `ear` voll. Die ersetzten Reisekosten für die Pauschale nimmt die Funktion aus dieser Liste.
+- `vorjahr`: `neugruendung` und `einzelrechtsnachfolge` sind ungültig, wenn die `vorgeschichte` im Vorjahr einen Betrieb nennt.
+- `betriebseinnahmen`: alle Betriebseinnahmen, auch solche, die kein `umsatz` sind, etwa Versicherungsentschädigungen (Rz 4109), beim Bruttosystem mit Umsatzsteuer. Grundstücks- und Kapitaleinkünfte, die neben der Pauschalierung gesondert zu ermitteln sind (Rz 4107a), und ihre Ausgaben gehören nicht in den Vergleich.
+- `ausgaben`: alle Betriebsausgaben, mit dem Betrag, der ohne Pauschalierung abziehbar ist, bei Anlagen also die Abschreibung, ohne Investitionsfreibetrag. Ein Arbeitszimmer schließt das Arbeitsplatzpauschale aus (§ 4 Abs. 4 Z 8), beide zusammen zieht die `ear` doppelt ab. `abgegolten`, `steuerberatung` und `unbekannt` zählen in der `ear` voll. Die ersetzten Reisekosten für die Pauschale nimmt die Funktion aus dieser Liste.
 - `earAbziehbar`: nur bei der Zeitkarte der nachgewiesene betriebliche Anteil in Cent. Ohne ihn zählen auch in der `ear` 50 % ([§ 4 Abs. 4 Z 5 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4)).
 
 Drei Warnungen kommen dazu:
@@ -277,8 +283,8 @@ Drei Warnungen kommen dazu:
 **Die Differenz ist keine Steuerersparnis**, und der Vergleich ist vorläufig:
 
 - **Freibeträge fehlen.** Den Grundfreibetrag gibt es mit beiden Methoden, den investitionsbedingten Gewinnfreibetrag ([§ 10 Abs. 1 Z 6 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P10/NOR40279887)) und den Investitionsfreibetrag ([§ 11 Abs. 1 Z 4](https://ris.bka.gv.at/eli/bgbl/1988/400/P11/NOR40254893)) nur ohne Pauschalierung.
-- **Steuerberatung** mindert den pauschalen Gewinn nicht, ist aber als Sonderausgabe abziehbar. Der Betrag steht in `sonderausgabenSteuerberatung`.
-- **Umsatzsteuer:** Der Vergleich stimmt nur für das Nettosystem. Beim Bruttosystem und bei Kleinunternehmern fehlt neben der Pauschale die [Umsatzsteuer auf abgegoltene Ausgaben](#zusätzlich-abziehbare-betriebsausgaben), der pauschale Gewinn ist dann zu hoch.
+- **Steuerberatung** mindert den pauschalen Gewinn nicht, ist aber als Sonderausgabe abziehbar. Ist der Betrag (`sonderausgabenSteuerberatung`) größer als die Differenz, kann das die Reihenfolge umkehren.
+- **Vorsteuerpauschalierung** unterstützt der Vergleich nicht: Neben der Pauschale zählt der Pauschalbetrag, in der `ear` die tatsächliche Umsatzsteuer.
 
 ## Verzugszinsen und Betreibungskosten
 

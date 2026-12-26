@@ -19,6 +19,7 @@ describe("Voll abziehbare Ausgaben (§ 17 Abs. 1 EStG 1988, EStR 2000 Rz 4117 bi
     ["fremdloehne", 400_000],
     ["pflichtversicherung", 800_000],
     ["ersetzte-reisekosten", 100_000],
+    ["umsatzsteuer", 1_600_000], // Rz 4131
   ] as const)("%s: %i Cent", (art, betrag) => {
     expect(berechne([[art, betrag]])).toEqual({ status: "berechnet", rechtsstand: 2026, summe: betrag, ausgaben: [einzeln("a1", "abziehbar", betrag)] });
   });

@@ -47,7 +47,10 @@ export interface BasispauschalierungVergleichEingabeAT {
   /** Wie bei der Betriebsausgabenpauschale, aber ohne die Sperrfrist: Sie ergibt sich aus `vorgeschichte`. */
   voraussetzungen: Exclude<BetriebsausgabenpauschaleEingabeAT["voraussetzungen"], "sperrfrist">;
   satz: BetriebsausgabenpauschaleEingabeAT["satz"];
-  /** Alle steuerpflichtigen Betriebseinnahmen des Jahres, auch die, die kein Umsatz nach § 125 BAO sind (EStR 2000 Rz 4109). */
+  /**
+   * Betriebseinnahmen des Jahres, auch die, die kein Umsatz nach § 125 BAO sind (EStR 2000 Rz 4109), beim Bruttosystem mit
+   * Umsatzsteuer. Ohne Grundstücks- und Kapitaleinkünfte, die neben der Pauschalierung gesondert zu ermitteln sind (Rz 4107a).
+   */
   betriebseinnahmen: Cents;
   /** Umsatz des Jahres nach § 125 BAO, wie bei der Betriebsausgabenpauschale. */
   umsatz: Cents;
@@ -99,7 +102,7 @@ export type BasispauschalierungVergleichAT =
       status: "verglichen";
       rechtsstand: number;
       betriebseinnahmen: Cents;
-      /** Einnahmen-Ausgaben-Rechnung mit den tatsächlichen Betriebsausgaben. */
+      /** Einnahmen-Ausgaben-Rechnung mit den tatsächlichen Betriebsausgaben. Bei Buchführung ist auch sie nicht zulässig (§ 4 Abs. 3 EStG 1988). */
       ear: { betriebsausgaben: Cents; vorlaeufigerGewinn: Cents };
       basispauschalierung: BasispauschalierungGewinnAT;
       /** Null, solange die Pauschalierung nicht zulässig oder etwas offen ist. Die Differenz ist kein Steuervorteil. */
@@ -120,11 +123,18 @@ function pruefeZusatzangaben({
   betriebseinnahmen,
   ausgaben,
   gewaehlteMethode,
+  jahr,
   voraussetzungen,
+  vorgeschichte,
+  vorjahr,
 }: BasispauschalierungVergleichEingabeAT): UngueltigeEingabe | null {
   if (!Number.isSafeInteger(betriebseinnahmen) || betriebseinnahmen < 0) return { status: "ungueltige-eingabe", feld: "betriebseinnahmen" };
   if (gewaehlteMethode !== undefined && !METHODEN.includes(gewaehlteMethode)) return { status: "ungueltige-eingabe", feld: "gewaehlteMethode" };
   if ((voraussetzungen as string) === "sperrfrist") return { status: "ungueltige-eingabe", feld: "voraussetzungen" };
+  // Ohne eigenes Vorjahr gilt keine Umsatzgrenze, mit einem Betrieb im Vorjahr schon.
+  const imVorjahr = vorgeschichte.find((eintrag) => eintrag.jahr === jahr - 1)?.art ?? "unbekannt";
+  const ohneVorjahr = vorjahr.art === "neugruendung" || vorjahr.art === "einzelrechtsnachfolge";
+  if (ohneVorjahr && imVorjahr !== "noch-kein-betrieb" && imVorjahr !== "unbekannt") return { status: "ungueltige-eingabe", feld: "vorjahr.art" };
   const falsch = ausgaben.find(
     ({ art, betrag, earAbziehbar }) =>
       earAbziehbar !== undefined && (art !== "oeffi-zeitkarte" || !Number.isSafeInteger(earAbziehbar) || earAbziehbar < 0 || earAbziehbar > betrag),
@@ -218,8 +228,8 @@ function gewinnMitPauschale(
 
 /**
  * Vergleicht für ein Veranlagungsjahr den vorläufigen Gewinn mit tatsächlichen Betriebsausgaben und mit der Basispauschalierung
- * (§ 4 Abs. 3 und § 17 Abs. 1 bis 3 EStG 1988), beide aus denselben Einnahmen und Ausgaben nach dem Nettosystem. Freibeträge
- * nach § 10 und § 11 EStG 1988 fehlen. Die Funktion speichert nichts, ein Vergleich ist also kein Wechsel. Umfang im README.
+ * (§ 4 Abs. 3 und § 17 Abs. 1 bis 3 EStG 1988), beide aus denselben Einnahmen und Ausgaben. Freibeträge nach § 10 und § 11
+ * EStG 1988 fehlen. Die Funktion speichert nichts, ein Vergleich ist also kein Wechsel. Umfang im README.
  */
 export function vergleicheBasispauschalierungAT(eingabe: BasispauschalierungVergleichEingabeAT): BasispauschalierungVergleichAT {
   const { jahr, vorjahr, vorgeschichte, voraussetzungen, satz, betriebseinnahmen, umsatz, ausgaben, gewaehlteMethode } = eingabe;
