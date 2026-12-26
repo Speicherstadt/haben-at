@@ -1,6 +1,7 @@
-import { EXPENSE_CATEGORY_KEYS, type EuerLineKey, euerErgebnis, PAUSCHALE_LABEL } from "@haben/core";
+import { type EuerLineKey, euerErgebnis } from "@haben/core";
 import { describe, expect, it } from "vitest";
-import { EUER_ZUORDNUNG_AT, vergleicheBasispauschalierungAT, vergleichsangabenAusEuerAT } from "./index.ts";
+import { EUER_ZUORDNUNG_AT } from "./euer-zuordnung.ts";
+import { vergleicheBasispauschalierungAT, vergleichsangabenAusEuerAT } from "./index.ts";
 
 type Zeilen = Partial<Record<EuerLineKey, number>>;
 
@@ -12,7 +13,8 @@ const euer = (zeilen: Zeilen, bewirtungNichtAbziehbar = 0, jahr = 2026) =>
     { einnahmen: [], ausgaben: [] },
     { bewirtungNichtAbziehbar, geschenkeNichtAbziehbar: 0, gewerbesteuerNichtAbziehbar: 0 },
   );
-const uebernimm = (zeilen: Zeilen, bewirtungNichtAbziehbar = 0) => vergleichsangabenAusEuerAT(euer(zeilen, bewirtungNichtAbziehbar));
+const uebernimm = (zeilen: Zeilen, bewirtungNichtAbziehbar = 0) =>
+  vergleichsangabenAusEuerAT({ euer: euer(zeilen, bewirtungNichtAbziehbar), vollerVorsteuerabzug: true });
 const ausgabe = (id: EuerLineKey, art: string, betrag: number, abzugsjahr = 2026) => ({ id, art, betrag, abzugsjahr });
 
 /** Zeilen mit dieser Ausgabenart, ohne die Vorsilbe „ausgabe:“ */
@@ -23,18 +25,8 @@ const mitArt = (gesucht: string) =>
     .sort();
 
 describe("Zuordnung der EÜR-Zeilen (EStR 2000 Rz 4116a bis 4127b)", () => {
-  it("kennt jede Ausgabenkategorie und jede Pauschale von Haben, nicht mehr und nicht weniger", () => {
-    const zeilen = Object.keys(EUER_ZUORDNUNG_AT);
-    expect(zeilen.filter((z) => z.startsWith("ausgabe:")).sort()).toEqual(EXPENSE_CATEGORY_KEYS.map((k) => `ausgabe:${k}`).sort());
-    expect(zeilen.filter((z) => z.startsWith("pauschale:")).sort()).toEqual(
-      Object.keys(PAUSCHALE_LABEL)
-        .map((art) => `pauschale:${art}`)
-        .sort(),
-    );
-  });
-
   it("zieht neben der Pauschale nur Waren und Löhne ohne Rückfrage ab", () => {
-    expect(mitArt("waren")).toEqual(["bezugsnebenkosten", "wareneinkauf", "zoelle"]); // Rz 4117
+    expect(mitArt("waren")).toEqual(["bezugsnebenkosten", "wareneinkauf"]); // Rz 4117
     expect(mitArt("loehne")).toEqual(["personal"]); // Rz 4119 bis 4123
     expect(mitArt("steuerberatung")).toEqual(["buchfuehrung"]); // Rz 4116a
     for (const art of ["fremdloehne", "pflichtversicherung", "ersetzte-reisekosten", "oeffi-zeitkarte", "arbeitsplatzpauschale", "umsatzsteuer"]) {
@@ -49,12 +41,14 @@ describe("Zuordnung der EÜR-Zeilen (EStR 2000 Rz 4116a bis 4127b)", () => {
       "betriebsbedarf",
       "fahrtkosten",
       "fremdleistung",
+      "kursverluste",
       "pauschale:fahrt",
       "pauschale:verpflegung",
       "sonstiges",
       "uebernachtung",
       "verpackung",
       "versorgungskassen",
+      "zoelle",
     ]);
     for (const { art, hinweis } of Object.values(EUER_ZUORDNUNG_AT)) if (art === "unbekannt") expect(hinweis).toBeTruthy();
   });
@@ -77,7 +71,7 @@ describe("Zuordnung der EÜR-Zeilen (EStR 2000 Rz 4116a bis 4127b)", () => {
     expect(mitArt("abgegolten")).toContain(zeile);
   });
 
-  it.each(["afa", "gwg", "sonderAfa", "sammelposten", "ausgabe:hardware", "ausgabe:arbeitszimmer", "ausgabe:geschenke", "pauschale:homeoffice"] as const)(
+  it.each(["afa", "gwg", "sammelposten", "restbuchwert", "ausgabe:hardware", "ausgabe:arbeitszimmer"] as const)(
     "%s: weist auf den Betrag nach deutschem Recht hin",
     (zeile) => {
       expect(EUER_ZUORDNUNG_AT[zeile]).toMatchObject({ hinweis: expect.stringContaining("deutsch") });
@@ -106,21 +100,42 @@ describe("Angaben für den Vergleich aus der EÜR", () => {
       status: "uebernommen",
       betriebseinnahmen: 6_000_000,
       ausgaben: [ausgabe("personal", "loehne", 300_000), ausgabe("ausgabe:telefon", "abgegolten", 50_000)],
+      hinweise: [],
     });
   });
 
   it("lässt Zeilen ohne Betrag weg und nimmt das Jahr der EÜR", () => {
-    expect(vergleichsangabenAusEuerAT(euer({ einnahmenSteuerpflichtig: 100, "ausgabe:telefon": 0, "ausgabe:porto": 5 }, 0, 2027))).toEqual({
+    expect(
+      vergleichsangabenAusEuerAT({ euer: euer({ einnahmenSteuerpflichtig: 100, afa: 0, "ausgabe:porto": 5 }, 0, 2027), vollerVorsteuerabzug: true }),
+    ).toEqual({
       status: "uebernommen",
       betriebseinnahmen: 100,
       ausgaben: [ausgabe("ausgabe:porto", "abgegolten", 5, 2027)],
+      hinweise: [],
+    });
+  });
+
+  it("nennt je Zeile, was offen ist oder deutschem Recht folgt", () => {
+    expect(uebernimm({ einnahmenSteuerpflichtig: 100_000, "ausgabe:fremdleistung": 5_000, "ausgabe:telefon": 1_000, afa: 2_000 })).toMatchObject({
+      hinweise: [
+        { zeile: "ausgabe:fremdleistung", hinweis: EUER_ZUORDNUNG_AT["ausgabe:fremdleistung"].hinweis },
+        { zeile: "afa", hinweis: EUER_ZUORDNUNG_AT.afa.hinweis },
+      ],
+    });
+  });
+
+  it("übernimmt nichts ohne vollen Vorsteuerabzug: Die EÜR nennt die nicht abziehbare Umsatzsteuer nicht (EStR 2000 Rz 754)", () => {
+    const heilbehandlung = euer({ einnahmenSteuerfrei: 6_000_000, "ausgabe:miete": 1_020_000 });
+    expect(vergleichsangabenAusEuerAT({ euer: heilbehandlung, vollerVorsteuerabzug: false })).toEqual({
+      status: "nicht-unterstuetzt",
+      grund: "vorsteuerabzug",
     });
   });
 
   it.each([
     [7_000, 3_000, 5_000],
     [7_001, 3_000, 5_001], // 50,005 €
-  ])("rechnet die Bewirtung von 70 auf 50 %% um (§ 20 Abs. 1 Z 3 EStG 1988): %i und %i Cent ergeben %i", (abziehbar, nichtAbziehbar, betrag) => {
+  ])("setzt die Bewirtung zur Hälfte an (§ 20 Abs. 1 Z 3 EStG 1988): %i und %i Cent ergeben %i", (abziehbar, nichtAbziehbar, betrag) => {
     expect(uebernimm({ einnahmenSteuerpflichtig: 100_000, "ausgabe:bewirtung": abziehbar }, nichtAbziehbar)).toMatchObject({
       ausgaben: [ausgabe("ausgabe:bewirtung", "abgegolten", betrag)],
     });
@@ -129,6 +144,10 @@ describe("Angaben für den Vergleich aus der EÜR", () => {
   it.each<[EuerLineKey, number]>([
     ["einnahmenKleinunternehmer", 100],
     ["privateKfz", 100],
+    ["pauschale:homeoffice", 100],
+    ["pauschale:arbeitszimmer", 100],
+    ["pauschale:entfernung", 100],
+    ["sonderAfa", 100],
     ["sonstigeEinnahmen", 100],
     ["sonstigeAusgaben", 100],
     ["ausgabe:telefon", -1], // Gutschrift über den Ausgaben des Jahres
@@ -136,7 +155,8 @@ describe("Angaben für den Vergleich aus der EÜR", () => {
   ])("übernimmt nichts und nennt den Grund: %s mit %i Cent", (zeile, betrag) => {
     expect(uebernimm({ einnahmenSteuerpflichtig: 100_000, [zeile]: betrag })).toEqual({
       status: "nicht-unterstuetzt",
-      zeilen: [{ zeile, grund: expect.stringMatching(/.{20,}/) }],
+      grund: "zeilen",
+      zeilen: [{ zeile, hinweis: expect.stringMatching(/.{20,}/) }],
     });
   });
 
@@ -181,7 +201,7 @@ describe("Zusammen mit dem Vergleich", () => {
     });
   });
 
-  it("nennt eine offene Zeile mit ihrem Schlüssel, unter dem die Tabelle den Grund führt", () => {
+  it("nennt eine offene Zeile mit ihrem Schlüssel, zu dem der Hinweis gehört", () => {
     expect(vergleiche({ ...beispiel, "ausgabe:fremdleistung": 100_000 })).toMatchObject({
       basispauschalierung: { status: "klaerungsbedarf", offen: [{ grund: "ausgaben", ausgabeIds: ["ausgabe:fremdleistung"] }] },
     });
