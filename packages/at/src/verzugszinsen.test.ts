@@ -116,7 +116,23 @@ describe("Ungültige Eingaben", () => {
   });
 
   it("ergibt 0 bei offenem Betrag 0, auch ohne hinterlegten Basiszinssatz", () => {
-    expect(zinsen({ offen: 0 })).toBe(0);
+    expect(verzugszinsenAT(eingabe({ offen: 0 }))).toEqual({ status: "berechnet", zinsen: 0, abschnitte: [] });
+    expect(verzugszinsenAT(eingabe({ stichtag: eingabe().faelligkeit }))).toEqual({ status: "berechnet", zinsen: 0, abschnitte: [] });
     expect(zinsen({ offen: 0, faelligkeit: "2012-01-31", stichtag: "2012-03-31" })).toBe(0);
+  });
+
+  it("liefert im ABGB-Zweig den vollständigen Einzelabschnitt ab dem Tag nach Fälligkeit", () => {
+    expect(verzugszinsenAT(eingabe({ geschaeft: "verbraucher", faelligkeit: "2026-11-30", stichtag: "2026-12-10", offen: 100_000 }))).toEqual({
+      status: "berechnet",
+      zinsen: 110,
+      abschnitte: [{ von: "2026-12-01", bis: "2026-12-10", tage: 10, satz: 400 }],
+    });
+  });
+
+  it("meldet auch bei Jahren unter 1000 das zweite Halbjahr korrekt", () => {
+    expect(verzugszinsenAT(eingabe({ faelligkeit: "0002-07-01", stichtag: "0002-07-15" }))).toEqual({
+      status: "basiszinssatz-fehlt",
+      halbjahr: "0002-07-01",
+    });
   });
 });

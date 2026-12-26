@@ -138,6 +138,26 @@ describe("Land Österreich", () => {
       [konten.verbindlichkeiten, 0, 6000, null],
     ]);
   });
+
+  it.each(rahmen)("meldet VSt:2000 auf einem falschen Vorsteuerkonto als Abweichung (%s)", (kr) => {
+    const konten = ACCOUNTS[kr];
+    const zeilen: PostingLine[] = [
+      { account: "4930", debit: 10_000, credit: 0, taxCode: "VSt:2000" },
+      { account: konten.vorsteuer[1600], debit: 2000, credit: 0, taxCode: "VSt:2000" },
+      { account: konten.verbindlichkeiten, debit: 0, credit: 12_000, taxCode: null },
+    ];
+    expect(verprobeBuchung(kr, "soll", zeilen)).toEqual([{ satz: 2000, art: "vorsteuer", bemessung: 10_000, steuer: 0, erwartet: 2000 }]);
+  });
+
+  it.each(rahmen)("verprobt 20 % sauber, auch wenn ein Land 19 % als VSt:1900 anmeldet (%s)", (kr) => {
+    meldeVorsteuerSchluessel((satz) => (satz === 1900 ? "VSt:1900" : LAND_AT.vorsteuerSchluessel(satz)));
+    try {
+      const lines = documentPosting(summen([2000, 10_000, 2000]), "buero", kr, "einzelunternehmen", "bank");
+      expect(verprobeBuchung(kr, "soll", lines)).toEqual([]);
+    } finally {
+      meldeVorsteuerSchluessel(LAND_AT.vorsteuerSchluessel);
+    }
+  });
 });
 
 describe("Gegenbuchung einer Altbuchung", () => {
