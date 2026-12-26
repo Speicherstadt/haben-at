@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 /*
- * Eingangsbelege mit österreichischen Steuersätzen buchen (haben-at#77), gegen Postgres. Je Beleg bucht Haben AT vorerst
- * einen Satz mit Vorsteuer: Alle österreichischen Sätze tragen im Journal den Schlüssel VStAndere, bis haben-at#43 sie trennt.
+ * Eingangsbelege mit österreichischen Steuersätzen buchen (haben-at#77), gegen Postgres. Jeder Satz trägt im Journal seinen
+ * Schlüssel VSt:<Basispunkte> (haben-at#43); Skonto, Freigabe und Altbuchungen prüft vorsteuer-buchen.test.ts.
  */
 
 const APP = "../../../apps/web/src"; // Variable, damit tsc für packages/at die App-Dateien nicht mitprüft
@@ -71,34 +71,35 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
       await firma(kontenrahmen, versteuerung);
       const id = await entwurf([{ taxRate: 2000, net: 10_000, tax: 2_000 }]);
       await documents.bookDocument("at", id);
-      expect((await vorsteuer(id)).map((z) => [Number(z.debit), z.tax_code])).toEqual([[2_000, "VStAndere"]]);
+      expect((await vorsteuer(id)).map((z) => [Number(z.debit), z.tax_code])).toEqual([[2_000, "VSt:2000"]]);
     });
   }
-
-  it("erfasst 20 und 10 % an einem Beleg, bucht ihn mit Vorsteuer aber noch nicht", async () => {
-    await firma("SKR03", "ist");
-    const zeilen = [
-      { taxRate: 2000, net: 10_000, tax: 2_000 },
-      { taxRate: 1000, net: 5_000, tax: 500 },
-    ];
-    const id = await entwurf(zeilen);
-    const [gespeichert] = await sql`select count(*)::int as anzahl from document_amounts where document_id = ${id}`;
-    expect(gespeichert.anzahl).toBe(2);
-    await expect(documents.bookDocument("at", id)).rejects.toThrow(/mehrere Sätze hat/);
-  });
 
   for (const [kontenrahmen, versteuerung] of [
     ["SKR03", "ist"],
     ["SKR04", "soll"],
   ] as const) {
-    it(`bucht 20 % mit und 10 % ohne Vorsteuer an einem Beleg nicht: VStAndere steht je Beleg für einen Satz (${kontenrahmen}, ${versteuerung})`, async () => {
-      // Sonst läse das Skonto für beide Sätze dieselbe Vorsteuerzeile (umsatzsteuer/vorsteuer-belege.ts) und minderte sie doppelt
+    it(`bucht 20 und 10 % an einem Beleg mit zwei Vorsteuerzeilen (${kontenrahmen}, ${versteuerung})`, async () => {
+      await firma(kontenrahmen, versteuerung);
+      const id = await entwurf([
+        { taxRate: 2000, net: 10_000, tax: 2_000 },
+        { taxRate: 1000, net: 5_000, tax: 500 },
+      ]);
+      await documents.bookDocument("at", id);
+      expect((await vorsteuer(id)).map((z) => [Number(z.debit), z.tax_code])).toEqual([
+        [500, "VSt:1000"],
+        [2_000, "VSt:2000"],
+      ]);
+    });
+
+    it(`bucht 20 % mit und 10 % ohne Vorsteuer an einem Beleg (${kontenrahmen}, ${versteuerung})`, async () => {
       await firma(kontenrahmen, versteuerung);
       const id = await entwurf([
         { taxRate: 2000, net: 10_000, tax: 2_000 },
         { taxRate: 1000, net: 10_000, tax: 1_000, vorsteuerAnteil: 0 },
       ]);
-      await expect(documents.bookDocument("at", id)).rejects.toThrow(/mehrere Sätze hat/);
+      await documents.bookDocument("at", id);
+      expect((await vorsteuer(id)).map((z) => [Number(z.debit), z.tax_code])).toEqual([[2_000, "VSt:2000"]]);
     });
   }
 
@@ -108,7 +109,7 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
     const id = await entwurf([{ taxRate: 1000, net: 10_000, tax: 1_000 }], leistung);
     await documents.bookDocument("at", id);
     await entwurf([{ taxRate: 1000, net: -2_000, tax: -200 }], { ...leistung, documentDate: "2026-08-10" }).then((g) => documents.bookDocument("at", g));
-    const zeilen = await sql`select sum(l.debit - l.credit)::int as vorsteuer from journal_lines l where l.account = '1400' and l.tax_code = 'VStAndere'`;
+    const zeilen = await sql`select sum(l.debit - l.credit)::int as vorsteuer from journal_lines l where l.account = '1400' and l.tax_code = 'VSt:1000'`;
     expect(zeilen[0].vorsteuer).toBe(800);
   });
 

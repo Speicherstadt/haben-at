@@ -7,14 +7,14 @@ import type { ReverseChargeIn } from "./reverse-charge-in.ts";
 import { ACCOUNTS, type Kontenrahmen, type Versteuerung } from "./kontenplan.ts";
 import { paidTaxShares, type TaxShare } from "./steueranteile.ts";
 import { CUSTOM_RATE_MAX, CUSTOM_RATE_MIN } from "./tax-rate.ts";
-import type { TaxCode } from "./posting-tax-code.ts";
+import { landVorsteuerSchluessel, vorsteuerSchluesselSatz, type TaxCode } from "./posting-tax-code.ts";
 import { istZahlungsanteil, mitBetragOderBasis } from "./ist-zahlung.ts";
 import { kost1Kennung, kost1Teile, nachKost1, steuerzeilen, type Kost1JeSatz } from "./steuer-kost1.ts";
 
 export * from "./kontenplan.ts";
 export { ownerAccount } from "./inhaberkonto.ts";
 export type { TaxCode } from "./posting-tax-code.ts";
-export { nullsatzOhneKennzahl } from "./posting-tax-code.ts";
+export { nullsatzOhneKennzahl, meldeVorsteuerSchluessel, vorsteuerSchluesselSatz, type VorsteuerSchluessel } from "./posting-tax-code.ts";
 export {
   invoiceRevenueShares,
   schlussErloesPositionen,
@@ -154,6 +154,9 @@ export function invoicePosting(
 
 /** Steuerschlüssel der Vorsteuer je Satz; ein eigener Satz am Eingangsbeleg (#696, 0,01 bis 25 %) trägt VStAndere */
 export function inputTaxCode(rate: BasisPoints): TaxCode {
+  // Haben AT (haben-at#43): Das Land kann je Satz einen eigenen Schlüssel vergeben
+  const eigener = landVorsteuerSchluessel(rate);
+  if (eigener !== null) return eigener;
   if (rate === 1900) return "VSt19";
   if (rate === 700) return "VSt7";
   if (rate === 0) return "keineVSt";
@@ -171,6 +174,7 @@ export function inputTaxCode(rate: BasisPoints): TaxCode {
 export function inputTaxAccount(kontenrahmen: Kontenrahmen, rate: BasisPoints): string {
   const konten = ACCOUNTS[kontenrahmen].vorsteuer;
   const code = inputTaxCode(rate);
+  if (vorsteuerSchluesselSatz(code) !== null) return konten.custom;
   return code === "VSt16" || code === "VSt5" || code === "VStAndere" ? konten.custom : konten[vatRate(rate)];
 }
 

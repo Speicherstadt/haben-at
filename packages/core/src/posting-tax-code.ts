@@ -1,3 +1,6 @@
+import type { BasisPoints } from "./money.ts";
+import { CUSTOM_RATE_MAX, CUSTOM_RATE_MIN } from "./tax-rate.ts";
+
 /**
  * Steuerschlüssel einer Buchungszeile, mit Kennzahl der Voranmeldung: USt19 (Kz 81), USt7 (86), USt0 (87, Photovoltaik nach
  * § 12 Abs. 3 UStG, #3407), frei (0 % ohne Kennzahl: freie Buchung, Rechnungen von vor #3407 und aus der Vorgänger-Buchhaltung),
@@ -23,6 +26,8 @@ export type TaxCode =
   | "VSt16"
   | "VSt5"
   | "VStAndere"
+  /** Vorsteuer je Satz eines anderen Lands (Haben AT, haben-at#43), Satz in Basispunkten: VSt:2000 = 20 % (66) */
+  | `VSt:${number}`
   | "keineVSt"
   | "RC13bEU"
   | "RC13bDrittland"
@@ -35,6 +40,28 @@ export type TaxCode =
   | "IGE7"
   | "VStIGE"
   | "EUSt";
+
+/**
+ * Der Satz eines Schlüssels `VSt:<Basispunkte>`, sonst null. Nur die kanonische Schreibweise im erlaubten Bereich zählt:
+ * `VSt:02000`, `VSt:0` oder `VSt:abc` sind keine Schlüssel. Gelesen wird ohne Blick auf das Land, der Satz steht im Schlüssel.
+ */
+export function vorsteuerSchluesselSatz(code: string | null | undefined): BasisPoints | null {
+  const satz = Number(/^VSt:([1-9]\d*)$/.exec(code ?? "")?.[1]);
+  return satz >= CUSTOM_RATE_MIN && satz <= CUSTOM_RATE_MAX ? satz : null;
+}
+
+/** Den eigenen Schlüssel eines Lands zum Satz, null = Haben entscheidet (`Land.vorsteuerSchluessel`) */
+export type VorsteuerSchluessel = (rate: BasisPoints) => TaxCode | null;
+
+// let: Modulzustand, den das Land beim Laden einmal setzt
+let vorsteuerSchluessel: VorsteuerSchluessel = () => null;
+
+/** Meldet die Schlüssel des Lands an (apps/web/src/lib/land.ts, haben-at#43); ohne Anmeldung gilt Deutschland */
+export function meldeVorsteuerSchluessel(anbieter: VorsteuerSchluessel): void {
+  vorsteuerSchluessel = anbieter;
+}
+
+export const landVorsteuerSchluessel: VorsteuerSchluessel = (rate) => vorsteuerSchluessel(rate);
 
 /**
  * Zeilen zu einer Rechnung aus der Vorgänger-Buchhaltung (Lexoffice, sevDesk, Datenimport): Haben übernimmt sie als „regulär“

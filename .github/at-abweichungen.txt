@@ -1,7 +1,7 @@
 # Dateien von Haben, die Haben AT vorläufig selbst ändert (.claude/rules/haben-at.md, Abschnitt „Erst im Fork“).
 # Eine Zeile je Datei: Pfad, Leerzeichen, Issue in Haben, bei Bedarf eine kurze Begründung.
 # Beispiel: packages/core/src/posting.ts Speicherstadt/haben#2808
-apps/web/src/lib/land.ts Speicherstadt/haben#2359 LAND_AT bei VITE_HABEN_LAND=AT, die vorgesehene Stelle für Forks (haben-at#46)
+apps/web/src/lib/land.ts Speicherstadt/haben#2359 LAND_AT bei VITE_HABEN_LAND=AT, die vorgesehene Stelle für Forks (haben-at#46); meldet die Vorsteuerschlüssel an (Speicherstadt/haben#2802, haben-at#43)
 apps/web/package.json Speicherstadt/haben#2359 Abhängigkeit @haben/at für land.ts
 Containerfile Speicherstadt/haben#2359 package.json von packages/at vor bun install, sonst fehlt @haben/at im Build
 apps/firmenportal/Containerfile Speicherstadt/haben#2359 package.json von packages/at vor bun install, sonst bricht bun install --frozen-lockfile ab
@@ -23,3 +23,18 @@ apps/web/src/server/modules/belege/beleg-schema.ts Speicherstadt/haben#2804 Sät
 apps/web/src/server/modules/belege/buchungsreife.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
 apps/web/src/server/modules/belege/kostenstellen-vorgabe.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
 apps/web/src/server/modules/belege/steuersatz-lesen.ts Speicherstadt/haben#2804 Sätze am Eingangsbeleg aus lib/steuersaetze.ts (haben-at#77)
+apps/web/src/server/modules/auswertungen/gesamtumsatz-journal.ts Speicherstadt/haben#2802 VSt:<Satz> zählt als Eingang (haben-at#43)
+apps/web/src/server/modules/bank/skonto-vorsteuer.ts Speicherstadt/haben#2802 gebuchte Vorsteuer je Satz statt je Schlüssel (haben-at#43)
+apps/web/src/server/modules/buchhaltung/ledger.ts Speicherstadt/haben#2802 Haben AT lehnt neue Belegbuchungen mit VStAndere ab (haben-at#43)
+apps/web/src/server/modules/datenimport/external-schema.ts Speicherstadt/haben#2802 Datenimport nimmt in Haben AT VSt:<Satz> an (haben-at#43)
+apps/web/src/server/modules/jahreserklaerung/arbeitszimmer-aufstellung-zeilen.ts Speicherstadt/haben#2802 Satz aus VSt:<Satz> (haben-at#43)
+apps/web/src/server/modules/umsatzsteuer/index.ts Speicherstadt/haben#2802 satzZumSchluessel für bank/skonto-vorsteuer.ts (haben-at#43)
+apps/web/src/server/modules/umsatzsteuer/vorsteuer-anteile.ts Speicherstadt/haben#2802 Satz aus VSt:<Satz> (haben-at#43)
+apps/web/src/server/modules/umsatzsteuer/vorsteuer-belege.ts Speicherstadt/haben#2802 gebuchte Skontosteuer je Satz statt je Schlüssel (haben-at#43)
+apps/web/src/server/modules/umsatzsteuer/vorsteuer-freigabe.ts Speicherstadt/haben#2802 Zwischenkonto je Satz, alte und neue Schlüssel zusammen (haben-at#43)
+packages/core/src/gegenbuchung.ts Speicherstadt/haben#2802 Altbuchung mit VStAndere unverändert gegenbuchen (haben-at#43)
+packages/core/src/laenderpaket.ts Speicherstadt/haben#2802 Land.vorsteuerSchluessel (haben-at#43)
+packages/core/src/legacy-input-tax-lines.ts Speicherstadt/haben#2802 VSt:<Satz> zählt als Vorsteuer (haben-at#43)
+packages/core/src/posting-tax-code.ts Speicherstadt/haben#2802 Schlüssel VSt:<Satz> und Anmeldung des Lands (haben-at#43)
+packages/core/src/posting.ts Speicherstadt/haben#2802 Vorsteuerschlüssel und -konto je Satz (haben-at#43)
+packages/core/src/ust-verprobung.ts Speicherstadt/haben#2802 Verprobung je Satz für VSt:<Satz> (haben-at#43)

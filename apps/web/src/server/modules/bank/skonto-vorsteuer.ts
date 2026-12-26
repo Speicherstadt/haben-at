@@ -3,7 +3,7 @@ import {
   abziehbareSteuerDesSatzes,
   documentWriteOffPosting,
   gespeicherterAnteil,
-  inputTaxCode,
+  isTableRate,
   paidTaxShares,
   type InvoiceTotals,
   type Kontenrahmen,
@@ -12,7 +12,7 @@ import {
 } from "@haben/core";
 import { sql } from "drizzle-orm";
 import type { Tx } from "../../db/index.ts";
-import { abzugZeilen, belegTotals, vorsteuerkontoGewichte, zwischenkontoGewichte, ZWISCHENKONTEN } from "../umsatzsteuer/index.ts";
+import { abzugZeilen, belegTotals, satzZumSchluessel, vorsteuerkontoGewichte, zwischenkontoGewichte, ZWISCHENKONTEN } from "../umsatzsteuer/index.ts";
 import { vorsteuerAbschreibung } from "./vorsteuer-ausgleich.ts";
 
 /** Gemeinsame Skontobuchung: Originalbeträge, kumulierter Abzug und gegebenenfalls der Rest des Zwischenkontos. */
@@ -74,16 +74,16 @@ async function skontoVorsteuer(
       konten.map((konto) => sql`${konto}`),
       sql`, `,
     )}) group by l.tax_code`);
+  const customRate = totals.taxes.find((t) => !isTableRate(t.rate))?.rate ?? null;
   return paidTaxShares(totals, -(Number(stand?.amount ?? 0) + amount)).map((s) => {
     // § 17 Abs. 1 Satz 2 UStG: nur Sätze mit Vorsteuerschlüssel mit bereits gebuchter Vorsteuer verrechnen (#2033)
-    // Je Beleg höchstens ein eigener Satz (#696): VStAndere steht dann eindeutig für ihn
-    const code = s.rate === 0 ? null : inputTaxCode(s.rate);
-    if (code === null) return { ...s, tax: 0 };
+    if (s.rate === 0) return { ...s, tax: 0 };
     return {
       ...s,
       tax:
         abziehbareSteuerDesSatzes(s.tax, gespeicherterAnteil(doc, totals.taxes.find((t) => t.rate === s.rate)?.vorsteuerAnteil), zeilen, s.rate) -
-        bisher.filter((r) => r.tax_code === code).reduce((sum, r) => sum + Number(r.tax), 0),
+        // Verglichen wird der Satz: VStAndere (je Beleg höchstens ein eigener Satz, #696) und VSt:<Satz> (haben-at#43)
+        bisher.filter((r) => satzZumSchluessel(r.tax_code, customRate) === s.rate).reduce((sum, r) => sum + Number(r.tax), 0),
     };
   });
 }
