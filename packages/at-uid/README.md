@@ -27,21 +27,35 @@ Stelle erhalten. Erst der VIES-Aufruf prüft die Registrierung.
   Name, Anschrift und weitere Geschäftsdaten erscheinen, wenn VIES
   sie liefert.
 - `ungueltig` mit `grund: "lokales_format"` bezeichnet eine lokal
-  abgewiesene UID. `INVALID_INPUT` beim Basisaufruf bezeichnet eine vom
-  Dienst abgewiesene Eingabe. Beide Fälle liefern kein Registerergebnis.
+  abgewiesene UID. Der SOAP-Fehler `INVALID_INPUT` bedeutet einen ungültigen
+  Ländercode oder eine leere Nummer und ist kein Nachweis für eine
+  Nichtregistrierung. Er wird als `nicht_pruefbar` mit `faultCode` ausgegeben.
 - `nicht_pruefbar` enthält den Grund und `erneutVersuchen`. Bei
-  vorübergehenden Dienstausfällen oder Parallelitätsgrenzen kann der
-  Aufrufer später erneut abfragen. Der Client wiederholt keine Anfrage,
+  vorübergehenden Dienstausfällen, Parallelitätsgrenzen oder unterbrochener
+  Übertragung kann der Aufrufer später erneut abfragen. Bei HTTP-Erfolg ist
+  vollständig empfangenes, fehlerhaftes XML ein Antwortfehler ohne
+  Wiederholungshinweis. Der Client wiederholt keine Anfrage,
   beendet sie standardmäßig nach zehn Sekunden und akzeptiert ein
   `AbortSignal`. Beim erweiterten Aufruf kann `INVALID_INPUT` auch die
   Abgleichdaten oder die eigene UID betreffen und bleibt daher
   `nicht_pruefbar`.
+
+Die SOAP-Fehler `GLOBAL_MAX_CONCURRENT_REQ_TIME` und
+`MS_MAX_CONCURRENT_REQ_TIME` sind vorübergehend und setzen
+`erneutVersuchen: true`. `IP_BLOCKED`, `VAT_BLOCKED` und
+`INVALID_REQUESTER_INFO` setzen `erneutVersuchen: false`. Alle fünf liefern
+`grund: "soap_fault"` und ihren exakten `faultCode`. Unbekannte Rechtsformcodes
+aus `checkVatApprox` und der zugehörige Abgleichwert werden ausgelassen,
+ohne ein ansonsten gültiges Registerergebnis zu verwerfen.
 
 Der erweiterte Aufruf akzeptiert Name, Rechtsformcode, Straße, PLZ, Ort und
 optional `eigeneUid`. Die eigene UID dient zur Zuordnung der Abfrage. Eine
 von VIES gelieferte Abfragekennung wird als `kennung` zurückgegeben.
 Abgleichwerte sind `VALID`, `INVALID` oder `NOT_PROCESSED`. Fehlende
 Abgleichwerte bleiben ausgelassen.
+Bei getesteten österreichischen `checkVatApprox`-Antworten fehlten teilweise
+die `...Match`-Felder; die entsprechenden Einträge entfallen. Fehlen alle,
+entfällt auch `abgleich`. Die Beobachtung gilt nur für die getesteten Antworten.
 
 VIES unterstützt einzelne Abfragen im Rahmen innergemeinschaftlicher
 Geschäfte. Daten und Verfügbarkeit hängen von den nationalen Registern ab.
@@ -60,3 +74,5 @@ Für die Registerabfrage ist `@haben/at-uid` zuständig.
 `bun run test packages/at-uid` führt die Tests mit synthetischen Antworten
 und eingesetztem Transport aus. Dafür sind weder Internetzugang noch
 Datenbank erforderlich.
+Live-Service-Tests decken nur die konkret getesteten Antworten ab; sie
+bestätigen nicht das Verhalten aller nationalen VIES-Dienste.

@@ -119,16 +119,83 @@ describe("VIES", () => {
     },
   );
 
+  it.each([
+    ["GLOBAL_MAX_CONCURRENT_REQ_TIME", true],
+    ["MS_MAX_CONCURRENT_REQ_TIME", true],
+    ["IP_BLOCKED", false],
+    ["VAT_BLOCKED", false],
+    ["INVALID_REQUESTER_INFO", false],
+  ])("liefert den SOAP-Fehler %s mit Wiederholungshinweis %s", async (code, erneutVersuchen) => {
+    const fetch = transport(umschlag(`<s:Fault><faultstring>${code}</faultstring></s:Fault>`), 500);
+    expect(await pruefeUidVies(UID, { fetch })).toEqual({ status: "nicht_pruefbar", grund: "soap_fault", faultCode: code, erneutVersuchen });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it.each(["INVALID_INPUT", "UNBEKANNT"])("leitet aus Fault %s keine Registergültigkeit ab", async (code) => {
     const fetch = transport(umschlag(`<s:Fault><faultcode>s:Server</faultcode><faultstring>${code}</faultstring></s:Fault>`), 500);
     expect(await pruefeUidVies(UID, { fetch })).toEqual({
-      status: code === "INVALID_INPUT" ? "ungueltig" : "nicht_pruefbar",
-      ...(code === "INVALID_INPUT" ? { grund: code, uid: { uid: UID, land: "AT", nummer: "U12345678" } } : { grund: "soap_fault", erneutVersuchen: false }),
+      status: "nicht_pruefbar",
+      grund: code === "INVALID_INPUT" ? code : "soap_fault",
+      ...(code === "INVALID_INPUT" ? { faultCode: code } : {}),
+      erneutVersuchen: false,
     });
   });
 
+  it("liefert INVALID_INPUT auch beim Abgleich ohne Registerurteil", async () => {
+    const fetch = transport(umschlag("<s:Fault><faultstring>INVALID_INPUT</faultstring></s:Fault>"), 500);
+    expect(await pruefeUidViesMitAbgleich(UID, {}, { fetch })).toEqual({
+      status: "nicht_pruefbar",
+      grund: "INVALID_INPUT",
+      faultCode: "INVALID_INPUT",
+      erneutVersuchen: false,
+    });
+  });
+
+  it("ignoriert eine unbekannte Rechtsform und deren Abgleich, erhält aber andere Felder", async () => {
+    const xml = antwort(
+      "<valid>true</valid><traderCompanyType>000</traderCompanyType><traderCompanyTypeMatch>2</traderCompanyTypeMatch><traderName>Test</traderName><traderNameMatch>1</traderNameMatch><requestIdentifier>ID</requestIdentifier>",
+      "checkVatApprox",
+    );
+    const ergebnis = await pruefeUidViesMitAbgleich(UID, {}, { fetch: transport(xml) });
+    expect(ergebnis).toEqual({
+      status: "gueltig",
+      uid: { uid: UID, land: "AT", nummer: "U12345678" },
+      abfragedatum: "2026-12-20",
+      name: "Test",
+      abgleich: { name: "VALID" },
+      kennung: "ID",
+    });
+  });
+
+  it("lässt fehlende österreichische Abgleichfelder und die fehlende Rechtsform aus", async () => {
+    const xml = antwort("<valid>true</valid><traderName>Test</traderName><requestIdentifier>ID</requestIdentifier>", "checkVatApprox");
+    const ergebnis = await pruefeUidViesMitAbgleich(UID, { name: "Anderer Name", rechtsform: "AT-1" }, { fetch: transport(xml) });
+    expect(ergebnis).toMatchObject({ status: "gueltig", name: "Test", kennung: "ID" });
+    expect(ergebnis).not.toHaveProperty("rechtsform");
+    expect(ergebnis).not.toHaveProperty("abgleich");
+  });
+
+  it("meldet einen Abbruch nach dem ersten gelesenen Chunk als vorübergehenden Transportfehler", async () => {
+    const pull = vi.fn<(controller: ReadableStreamDefaultController<Uint8Array>) => void>();
+    pull.mockImplementationOnce((controller) => controller.enqueue(new TextEncoder().encode("<partial>")));
+    pull.mockImplementationOnce((controller) => controller.error(new Error("Antwortstrom unterbrochen")));
+    const fetch = vi.fn(async () => new Response(new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 })));
+    expect(await pruefeUidVies(UID, { fetch })).toEqual({ status: "nicht_pruefbar", grund: "netzwerk", erneutVersuchen: true });
+    expect(pull).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("meldet vollständig gelesenes fehlerhaftes XML als nicht wiederholbaren Antwortfehler", async () => {
+    const fetch = transport("<partial>");
+    expect(await pruefeUidVies(UID, { fetch })).toEqual({ status: "nicht_pruefbar", grund: "antwort", erneutVersuchen: false });
+  });
+
+  it("meldet ungültiges UTF-8 trotz TypeError als nicht wiederholbaren Antwortfehler", async () => {
+    const fetch = vi.fn(async () => new Response(new Uint8Array([0xff])));
+    expect(await pruefeUidVies(UID, { fetch })).toEqual({ status: "nicht_pruefbar", grund: "antwort", erneutVersuchen: false });
+  });
+
   it.each([
-    "<malformed",
     antwort(""),
     antwort("<valid>yes</valid>"),
     antwort("<valid>true</valid><valid>false</valid>"),
@@ -156,6 +223,15 @@ describe("VIES", () => {
       throw new Error("vertrauliche Testdaten");
     });
     expect(await pruefeUidVies(UID, { fetch })).toEqual({ status: "nicht_pruefbar", grund: "netzwerk", erneutVersuchen: true });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("gibt einen Programmierfehler des eingesetzten Transports weiter", async () => {
+    const fehler = new TypeError("Programmierfehler");
+    const fetch = vi.fn(() => {
+      throw fehler;
+    });
+    await expect(pruefeUidVies(UID, { fetch })).rejects.toBe(fehler);
     expect(fetch).toHaveBeenCalledOnce();
   });
 

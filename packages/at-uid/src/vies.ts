@@ -1,8 +1,10 @@
 import { pruefeUidFormat, type ViesUid } from "./normalisieren.ts";
-import { feld, kind, leseBody, leseXml, SOAP_NS, VIES_NS, xmlText } from "./soap.ts";
+import { feld, kind, LESEN_UNTERBROCHEN, leseBody, leseXml, SOAP_NS, VIES_NS, xmlText } from "./soap.ts";
 
 const ENDPUNKT = "https://ec.europa.eu/taxation_customs/vies/services/checkVatService";
 const TEMPORAERE_FEHLER = ["SERVICE_UNAVAILABLE", "MS_UNAVAILABLE", "TIMEOUT", "GLOBAL_MAX_CONCURRENT_REQ", "MS_MAX_CONCURRENT_REQ"] as const;
+const TEMPORAERE_SOAP_FEHLER = ["GLOBAL_MAX_CONCURRENT_REQ_TIME", "MS_MAX_CONCURRENT_REQ_TIME"] as const;
+const SOAP_FEHLER = ["IP_BLOCKED", "VAT_BLOCKED", "INVALID_REQUESTER_INFO"] as const;
 
 export type ViesMatch = "VALID" | "INVALID" | "NOT_PROCESSED";
 
@@ -37,6 +39,7 @@ type NichtPruefbar = {
     | "antwort"
     | "soap_fault"
     | "INVALID_INPUT";
+  faultCode?: string;
   erneutVersuchen: boolean;
   httpStatus?: number;
 };
@@ -55,11 +58,7 @@ type Registerantwort = {
   kennung?: string;
 };
 
-export type ViesErgebnis =
-  | Registerantwort
-  | { status: "ungueltig"; grund: "lokales_format" }
-  | { status: "ungueltig"; grund: "INVALID_INPUT"; uid: ViesUid }
-  | NichtPruefbar;
+export type ViesErgebnis = Registerantwort | { status: "ungueltig"; grund: "lokales_format" } | NichtPruefbar;
 
 const haendlerFelder = {
   name: "traderName",
@@ -76,11 +75,13 @@ function nichtPruefbar(grund: NichtPruefbar["grund"], erneutVersuchen = false): 
   return { status: "nicht_pruefbar", grund, erneutVersuchen };
 }
 
-function fault(code: string | undefined, uid: ViesUid, operation: Operation): ViesErgebnis {
+function fault(code: string | undefined): NichtPruefbar {
   const temporaer = TEMPORAERE_FEHLER.find((wert) => wert === code);
   if (temporaer) return nichtPruefbar(temporaer, true);
+  if (TEMPORAERE_SOAP_FEHLER.some((wert) => wert === code)) return { ...nichtPruefbar("soap_fault", true), faultCode: code };
+  if (SOAP_FEHLER.some((wert) => wert === code)) return { ...nichtPruefbar("soap_fault"), faultCode: code };
   if (code === "INVALID_INPUT") {
-    return operation === "checkVat" ? { status: "ungueltig", grund: "INVALID_INPUT", uid } : nichtPruefbar("INVALID_INPUT");
+    return { ...nichtPruefbar("INVALID_INPUT"), faultCode: code };
   }
   return nichtPruefbar("soap_fault");
 }
@@ -124,7 +125,7 @@ function ergaenzeAbgleich(antwort: NonNullable<ReturnType<typeof kind>>, ergebni
   for (const name of feldnamen) {
     const xmlName = haendlerFelder[name];
     const wert = geschaeftsdaten(feld(antwort, xmlName));
-    if (name === "rechtsform" && wert && !rechtsformMuster.test(wert)) throw new Error("Ungültige Rechtsform");
+    if (name === "rechtsform" && wert && !rechtsformMuster.test(wert)) continue;
     if (wert) ergebnis[name] = wert;
     const match = feld(antwort, `${xmlName}Match`);
     if (match !== undefined) abgleich[name] = matchStatus(match);
@@ -169,9 +170,10 @@ async function auswerten(antwort: Response, operation: Operation, uid: ViesUid, 
   try {
     const body = leseBody(await leseXml(antwort, signal));
     const fehler = kind(body, "Fault", SOAP_NS);
-    if (fehler) return fault(feld(fehler, "faultstring", ""), uid, operation);
+    if (fehler) return fault(feld(fehler, "faultstring", ""));
     return antwort.ok ? registerantwort(body, operation, uid) : httpFehler;
-  } catch {
+  } catch (error) {
+    if (error === LESEN_UNTERBROCHEN) return nichtPruefbar("netzwerk", true);
     return antwort.ok ? nichtPruefbar("antwort") : httpFehler;
   }
 }
@@ -194,17 +196,22 @@ async function sende(operation: Operation, uid: ViesUid, zusatz: string, optione
     body: anfrage(operation, uid, zusatz),
     signal,
   };
-  return new Promise((resolve) => {
+  return new Promise<ViesErgebnis>((resolve, reject) => {
     const abbrechen = () => resolve(abbruchErgebnis());
     signal.addEventListener("abort", abbrechen, { once: true });
     void Promise.resolve()
       .then(() => {
         signal.throwIfAborted();
-        return fetch(ENDPUNKT, init);
+        // Nur eine Ablehnung des Fetch-Promises gilt hier als Transportfehler.
+        return fetch(ENDPUNKT, init).then(
+          (antwort) => auswerten(antwort, operation, uid, signal),
+          () => nichtPruefbar("netzwerk", true),
+        );
       })
-      .then((antwort) => auswerten(antwort, operation, uid, signal))
-      .then(resolve)
-      .catch(() => resolve(signal.aborted ? abbruchErgebnis() : nichtPruefbar("netzwerk", true)))
+      .then(
+        (ergebnis) => resolve(signal.aborted ? abbruchErgebnis() : ergebnis),
+        (fehler: unknown) => (signal.aborted ? resolve(abbruchErgebnis()) : reject(fehler)),
+      )
       .finally(() => signal.removeEventListener("abort", abbrechen));
   });
 }

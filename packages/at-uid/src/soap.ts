@@ -4,6 +4,7 @@ export const SOAP_NS = "http://schemas.xmlsoap.org/soap/envelope/";
 export const VIES_NS = "urn:ec.europa.eu:taxud:vies:services:checkVat:types";
 const XSI_NS = "http://www.w3.org/2001/XMLSchema-instance";
 const MAX_ANTWORT_BYTES = 64 * 1024;
+export const LESEN_UNTERBROCHEN = Symbol("VIES-Antwortstrom unterbrochen");
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -97,7 +98,9 @@ export async function leseXml(antwort: Response, signal: AbortSignal): Promise<s
   try {
     signal.throwIfAborted();
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch(() => {
+        throw LESEN_UNTERBROCHEN;
+      });
       signal.throwIfAborted();
       if (done) return new TextDecoder("utf-8", { fatal: true }).decode(puffer.subarray(0, laenge));
       if (laenge + value.length > puffer.length) throw new Error("VIES-Antwort zu groß");
