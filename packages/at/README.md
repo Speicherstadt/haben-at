@@ -27,7 +27,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
 | Nutzungsdauer beweglicher Anlagegüter für die lineare AfA prüfen, Mindestnutzungsdauer bei Pkw und Kombi | `src/nutzungsdauer.ts` | [haben-at#34](https://github.com/Speicherstadt/haben-at/issues/34) |
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
-| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr, Berechnung der Betriebsausgabenpauschale, zusätzlich abziehbare Betriebsausgaben | `src/basispauschalierung.ts`, `src/betriebsausgabenpauschale.ts`, `src/zusaetzliche-betriebsausgaben.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
+| Basispauschalierung: Pauschalsätze und Höchstbeträge je Veranlagungsjahr ab 2024, Prüfung der Umsatzgrenze am Vorjahr, Sperrfrist nach einem freiwilligen Wechsel, Berechnung der Betriebsausgabenpauschale, zusätzlich abziehbare Betriebsausgaben | `src/basispauschalierung.ts`, `src/basispauschalierung-sperrfrist.ts`, `src/betriebsausgabenpauschale.ts`, `src/zusaetzliche-betriebsausgaben.ts`, Werte in `src/basispauschalierung-saetze.ts` | [haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40) |
 | Tagesgeld für eintägige betriebliche Inlandsreisen von Selbständigen nach Verwaltungspraxis ab 2025: Zwölftel, Kürzung für Geschäftsessen, Grund bei 0 € oder offener Prüfung | `src/tagesgeld.ts`, Sätze in `src/tagesgeld-saetze.ts` | [haben-at#35](https://github.com/Speicherstadt/haben-at/issues/35) |
 | Zuordnung der Ausgabenkategorien und der Erlöse nach Steuersatz zum Kontenrahmen SAF-T des BMF (EKR), je Konto mit Seite im [Handbuch SAF-T AT](https://www.bmf.gv.at/dam/jcr:e72ff5be-25d5-432b-8102-e5a6775c9edd/Handbuch_SAF-T_AT.pdf); ohne eindeutiges Konto offen mit Grund, so auch Erlöse zu 13, 4,9 und 0 % | `src/ekr.ts` | [haben-at#95](https://github.com/Speicherstadt/haben-at/issues/95) |
 | Gesetzliche Rechnungsmerkmale gewöhnlicher Inlandsrechnungen, Kleinbetrags- und Kleinunternehmerrechnung, Empfänger-UID (ab 2025) | `src/rechnungsmerkmale.ts`, `src/empfaenger-uid.ts` | [haben-at#39](https://github.com/Speicherstadt/haben-at/issues/39) |
@@ -155,7 +155,7 @@ Nach UStR 2000 Rz 996, Beispiel 2, erhält der gesamte Umsatz, der bei bestätig
 
 `pruefeBasispauschalierungUmsatzgrenzeAT({ jahr, vorjahr })` vergleicht den Umsatz des vorangegangenen Wirtschaftsjahres mit der Grenze des Veranlagungsjahres. Ein Umsatz genau in Höhe der Grenze hält sie ein. Unterstützt sind 2024 bis 2027, für andere Jahre ist das Ergebnis `rechtsstand-nicht-unterstuetzt`. Die Grenzen und ihre Fassungen stehen in `src/basispauschalierung-saetze.ts`. [§ 17 Abs. 2 Z 2 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889)
 
-`eingehalten` heißt nicht, dass die Pauschalierung zulässig ist. Buchführung, Sperrfrist und die Einordnung der Tätigkeit prüft das Paket noch nicht ([haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40)).
+`eingehalten` heißt nicht, dass die Pauschalierung zulässig ist. Die [Sperrfrist](#sperrfrist-nach-einem-wechsel) prüft eine eigene Funktion, Buchführung und die Einordnung der Tätigkeit prüft das Paket noch nicht ([haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40)).
 
 Der Aufrufer bestimmt den Umsatz je Betrieb ohne Umsatzsteuer nach [§ 125 BAO](https://www.ris.bka.gv.at/eli/bgbl/1961/194/P125/NOR40225602) und gibt mit `vorjahr.art` an, woher er kommt. [EStR 2000 Rz 4102 und 4103](https://findok.bmf.gv.at/findok/iwg/84/84275/84275.1.pdf#page=31) · [§ 4 Abs. 10 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=4)
 
@@ -164,7 +164,47 @@ Der Aufrufer bestimmt den Umsatz je Betrieb ohne Umsatzsteuer nach [§ 125 BAO](
 - `gesamtrechtsnachfolge` (etwa Erbschaft) im Veranlagungsjahr: Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers.
 - `unbekannt`: Das Ergebnis ist `klaerungsbedarf`. Fehlende Daten sind weder 0 € noch eine Neugründung. Auch eine Gesamtrechtsnachfolge schon im Vorjahr übergibt der Aufrufer als `unbekannt`, weil Rz 4103 nicht sagt, wessen Umsatz dann zählt. Die Funktion erkennt den Fall nicht.
 
-Ein neues Veranlagungsjahr: § 17 Abs. 1 und 2 sowie § 4 Abs. 4 Z 5 und 8 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
+Ein neues Veranlagungsjahr: § 17 Abs. 1 bis 3 sowie § 4 Abs. 4 Z 5 und 8 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
+
+### Sperrfrist nach einem Wechsel
+
+Wer freiwillig von der Basispauschalierung zur vollständigen Einnahmen-Ausgaben-Rechnung oder zur Buchführung wechselt, darf frühestens nach fünf Wirtschaftsjahren wieder pauschalieren. Das Wechseljahr zählt mit: Wechsel 2027, Rückkehr frühestens 2032. Gesetz und EStR sagen das nicht ausdrücklich, das [Beispiel des BMF im USP](https://www.usp.gv.at/themen/steuern-finanzen/steuerliche-gewinnermittlung/weitere-informationen-zur-steuerlichen-gewinnermittlung/pauschalierung-weitere-infos/basispauschalierung-einkommensteuer.html) rechnet so (Wechsel 2025, Rückkehr 2030). [§ 17 Abs. 3 EStG 1988](https://ris.bka.gv.at/eli/bgbl/1988/400/P17/NOR40279889) · [EStR 2000 Rz 4133 und 4134](https://findok.bmf.gv.at/findok/volltext?segmentId=e8863184-e3bb-465d-99c6-4b719f3b6a51)
+
+- `pruefeBasispauschalierungSperrfristAT({ jahr, vorgeschichte })` sagt aus den fünf Jahren davor, ob `jahr` gesperrt ist. Frühere und spätere Einträge ändern das Ergebnis nicht, müssen aber gültig sein.
+- `pruefeWechselVonBasispauschalierungAT({ wechseljahr, wechselgrund })` nennt die Folge eines geplanten Wechsels zur vollständigen Einnahmen-Ausgaben-Rechnung oder zur Buchführung. Das Jahr davor muss pauschaliert besteuert sein, die Funktion prüft das nicht.
+
+Das Ergebnis ist:
+
+- `keine-sperrfrist`
+- `gesperrt` mit `wechseljahr` und `fruehesteRueckkehr`, auch wenn anderes offen ist; klärt sich das, kann die Rückkehr noch später liegen
+- `klaerungsbedarf` mit den offenen Jahren und Gründen
+- `rechtsstand-nicht-unterstuetzt`, wenn `jahr` oder `wechseljahr` nicht in 2024 bis 2027 liegt; die Vorgeschichte darf früher beginnen
+- `ungueltige-eingabe`, etwa bei einem doppelten Jahr oder `noch-kein-betrieb` nach einem Jahr mit Betrieb
+
+Wirtschaftsjahr ist hier das Kalenderjahr. Beide Funktionen speichern nichts, eine Vergleichsrechnung löst also keine Sperrfrist aus.
+
+Je Jahr gibt der Aufrufer mit `art` an, welche Gewinnermittlung der Besteuerung **endgültig** zugrunde liegt, nach einem Rücktritt die neue. Ein Wechsel ist es nur, wenn das Vorjahr pauschaliert besteuert wurde. Der Rücktritt von der erstmals beanspruchten Pauschalierung löst deshalb keine Sperrfrist aus ([VwGH 21.9.2006, 2006/15/0041](https://www.ris.bka.gv.at/Dokumente/Vwgh/JWT_2006150041_20060921X00/JWT_2006150041_20060921X00.html)).
+
+| `art` | Bedeutung |
+| --- | --- |
+| `basispauschalierung` | § 17 Abs. 1 EStG 1988 |
+| `einnahmen-ausgaben-rechnung` | § 4 Abs. 3 mit den tatsächlichen Betriebsausgaben |
+| `buchfuehrung` | § 4 Abs. 1 oder § 5 |
+| `kleinunternehmerpauschalierung` | § 17 Abs. 3a. Direkt nach der Basispauschalierung ist das Ergebnis `klaerungsbedarf`: Rz 4134 gibt die Rückkehr nur frei, wenn die Kleinunternehmergrenze überschritten wurde, und sagt zur freiwilligen nichts |
+| `noch-kein-betrieb` | Vor der Eröffnung oder der Übernahme. Die Sperrfrist trifft Rechtsnachfolger nicht (Rz 4134) |
+| `unbekannt` | Nicht bekannt, auch eine Branchenpauschalierung. Ein fehlendes Jahr gilt ebenso als unbekannt. `keine-sperrfrist` gibt es nur, wenn alle fünf Jahre bekannt sind, auch wenn ein offenes Jahr am Ergebnis nichts mehr ändern könnte |
+
+Im ersten Jahr nach der Basispauschalierung gehört der `wechselgrund` dazu:
+
+- `freiwillig`: Nichts erzwang den Wechsel, ohne ihn wäre die Pauschalierung im Wechseljahr zulässig gewesen. Dazu gehört auch der Wechsel zur freiwilligen Buchführung (Rz 4134; „freiwillig“ wie in [Rz 4139p](https://findok.bmf.gv.at/findok/volltext?segmentId=7e49571f-7316-4f9f-859c-c6477ee6bcbb) zur Kleinunternehmerpauschalierung).
+- `umsatzgrenze`: Der Umsatz des Jahres **vor** dem Wechsel lag über der Grenze des Wechseljahres. Ab dem Wechseljahr 2024 ergibt `pruefeBasispauschalierungUmsatzgrenzeAT` dann `ueberschritten`; für 2020 bis 2023 prüft der Aufrufer selbst, die Grenze war 220.000 €. Es gibt keine Sperrfrist (Rz 4134). Ein hoher Umsatz erst im Wechseljahr zwingt nicht zum Wechsel.
+- `unbekannt`: Das Ergebnis ist `klaerungsbedarf`.
+
+**Offen, daher `unbekannt` übergeben:**
+
+- **Mehrere Betriebe**, als `art` im Jahr des anderen Wechsels (außer dieser Betrieb wechselt im selben Jahr selbst freiwillig): ob ein freiwilliger Wechsel in einem anderen Betrieb derselben Person mitzählt. Die Funktion erkennt den Fall nicht.
+- **Unterbrochener Betrieb**, als `art` der Jahre ohne Betrieb: ob sie zu den fünf Wirtschaftsjahren zählen.
+- **Anderer Zwang zum Wechsel**, etwa Buchführungspflicht, als `wechselgrund`: Rz 4134 nennt ausdrücklich nur Umsatzgrenzen.
 
 ### Zusätzlich abziehbare Betriebsausgaben
 
@@ -202,7 +242,7 @@ Einen Betrag gibt es nur mit `status: "berechnet"`. Ist die Umsatzgrenze im Vorj
 Der Aufrufer bestimmt:
 
 - `vorjahr`: wie bei der Umsatzgrenze oben.
-- `voraussetzungen`: `bestaetigt`, wenn die Einkünfte aus einer aktiv ausgeübten selbständigen oder gewerblichen Tätigkeit stammen (§§ 22 und 23 EStG 1988) und weder Buchführungspflicht noch freiwillige Buchführung noch eine Sperrfrist besteht (§ 17 Abs. 1, Abs. 2 Z 1 und Abs. 3 EStG 1988, [EStR 2000 Rz 4101](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906) und 4113a). Sonst der Grund, der entgegensteht: `einkunftsart`, `buchfuehrung` oder `sperrfrist`. Steht nichts entgegen, ist aber etwas offen: `unbekannt`.
+- `voraussetzungen`: `bestaetigt`, wenn die Einkünfte aus einer aktiv ausgeübten selbständigen oder gewerblichen Tätigkeit stammen (§§ 22 und 23 EStG 1988) und weder Buchführungspflicht noch freiwillige Buchführung noch eine Sperrfrist besteht (§ 17 Abs. 1, Abs. 2 Z 1 und Abs. 3 EStG 1988, [EStR 2000 Rz 4101](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906) und 4113a). Sonst der Grund, der entgegensteht: `einkunftsart`, `buchfuehrung` oder `sperrfrist` ([Prüfung](#sperrfrist-nach-einem-wechsel)). Steht nichts entgegen, ist aber etwas offen: `unbekannt`.
 - `satz`: `allgemein` oder `reduziert` nach der ausgeübten Tätigkeit. Mehrere Berufsbilder mit verschiedenen Sätzen übergibt er als `unbekannt`: Rz 4114 setzt die Sätze dann je Einkünfteteil an, sagt aber nicht, wie die Höchstbeträge zusammenwirken.
 - `umsatz`: Umsatz des Veranlagungsjahres nach § 125 BAO in Cent, auch beim Bruttosystem ohne Umsatzsteuer ([EStR 2000 Rz 4130 bis 4132](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)). Er enthält die ersetzten Reisekosten. Ob bei Sollbesteuerung der vereinbarte oder der vereinnahmte Umsatz zählt, sagen diese Stellen nicht.
 - `ersetzteReisekosten`: Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht, mit dem Betrag, der in `umsatz` enthalten ist. Sie sind neben der Pauschale abziehbar, das Ergebnis enthält sie nicht (Rz 4127a).
