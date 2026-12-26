@@ -257,5 +257,9 @@ describe("Keine Prüfung", () => {
     expect(pruefe(2027, zeitraum(2021, 2021, "kleinunternehmerpauschalierung"), zeitraum(2022, 2026, "noch-kein-betrieb"))).toEqual(unterbrochen);
     // 2021 fehlt, der Betrieb davor ist trotzdem bekannt.
     expect(pruefe(2027, zeitraum(2020, 2020, "basispauschalierung"), zeitraum(2022, 2026, "noch-kein-betrieb"))).toEqual(unterbrochen);
+    // Genau ein Jahr mit Betrieb, direkt danach genau ein Jahr ohne.
+    expect(
+      pruefe(2027, zeitraum(2022, 2024, "noch-kein-betrieb"), zeitraum(2025, 2025, "basispauschalierung"), zeitraum(2026, 2026, "noch-kein-betrieb")),
+    ).toEqual(unterbrochen);
   });
 });

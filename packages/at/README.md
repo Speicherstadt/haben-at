@@ -202,7 +202,7 @@ Im ersten Jahr nach der Basispauschalierung gehört der `wechselgrund` dazu:
 
 **Offen, daher `unbekannt` übergeben:**
 
-- **Mehrere Betriebe**, als `art` im Jahr des anderen Wechsels: ob ein freiwilliger Wechsel in einem anderen Betrieb derselben Person mitzählt. Die Funktion erkennt den Fall nicht.
+- **Mehrere Betriebe**, als `art` im Jahr des anderen Wechsels (außer dieser Betrieb wechselt im selben Jahr selbst freiwillig): ob ein freiwilliger Wechsel in einem anderen Betrieb derselben Person mitzählt. Die Funktion erkennt den Fall nicht.
 - **Unterbrochener Betrieb**, als `art` der Jahre ohne Betrieb: ob sie zu den fünf Wirtschaftsjahren zählen.
 - **Anderer Zwang zum Wechsel**, etwa Buchführungspflicht, als `wechselgrund`: Rz 4134 nennt ausdrücklich nur Umsatzgrenzen.
 
