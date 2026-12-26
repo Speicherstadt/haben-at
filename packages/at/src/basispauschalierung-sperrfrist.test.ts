@@ -239,6 +239,7 @@ describe("Keine Prüfung", () => {
       feld: "vorgeschichte",
     });
     expect(pruefe(2027, [null as unknown as GewinnermittlungJahrAT])).toEqual({ status: "ungueltige-eingabe", feld: "vorgeschichte" });
+    expect(pruefe(2027, ["2026" as unknown as GewinnermittlungJahrAT])).toEqual({ status: "ungueltige-eingabe", feld: "vorgeschichte" });
     expect(pruefeBasispauschalierungSperrfristAT({ jahr: 2027, vorgeschichte: {} as unknown as [] })).toEqual({
       status: "ungueltige-eingabe",
       feld: "vorgeschichte",

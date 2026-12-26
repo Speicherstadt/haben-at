@@ -71,25 +71,27 @@ export function verprobeBuchung(kontenrahmen: Kontenrahmen, versteuerung: Verste
   // Umbuchung danach trägt keine Bemessungsgrundlage; beide Buchungen prüft die Verprobung nicht
   if (zeilen.some((z) => z.account === a.vorsteuerNochNichtAbziehbar)) return result;
   const steuerkonten = new Set<string>(Object.values(a.vorsteuer));
-  const vorsteuer: { satz: BasisPoints; bemessung: Cents; steuer: Cents; erwartet: Cents }[] = ([1900, 1600, 700, 500] as const).map((satz) => {
-    const code = inputTaxCode(satz);
-    const account = inputTaxAccount(kontenrahmen, satz);
-    // Die Vorsteuerzeile trägt den Schlüssel auch; Bemessungsgrundlage ist die Aufwandszeile
-    const bemessung = zeilen.filter((z) => z.taxCode === code && !steuerkonten.has(z.account)).reduce((s, z) => s + (z.basis ?? z.debit - z.credit), 0);
-    // 16 % und 5 % (2020) stehen je nach Buchungsjahr auf ihren damaligen Konten oder auf „Abziehbare Vorsteuer“ neben dem
-    // eigenen Satz (input-tax-2020.ts): über den Schlüssel; 19 % und 7 % über ihr Konto
-    const byCode = satz === 1600 || satz === 500;
-    const steuer = zeilen
-      .filter((z) => (byCode ? steuerkonten.has(z.account) && z.taxCode === code : z.account === account))
-      .reduce((s, z) => s + z.debit - z.credit, 0);
-    return { satz, bemessung, steuer, erwartet: steuerZu(bemessung, satz) };
-  });
-  // Haben AT (haben-at#43): je Schlüssel `VSt:<Satz>` im Journal; die Steuer zählt über den Schlüssel, nicht über das Konto
+  const vorsteuer: { satz: BasisPoints; bemessung: Cents; steuer: Cents; erwartet: Cents }[] = ([1900, 1600, 700, 500] as const)
+    .filter((satz) => vorsteuerSchluesselSatz(inputTaxCode(satz)) === null)
+    .map((satz) => {
+      const code = inputTaxCode(satz);
+      const account = inputTaxAccount(kontenrahmen, satz);
+      // Die Vorsteuerzeile trägt den Schlüssel auch; Bemessungsgrundlage ist die Aufwandszeile
+      const bemessung = zeilen.filter((z) => z.taxCode === code && !steuerkonten.has(z.account)).reduce((s, z) => s + (z.basis ?? z.debit - z.credit), 0);
+      // 16 % und 5 % (2020) stehen je nach Buchungsjahr auf ihren damaligen Konten oder auf „Abziehbare Vorsteuer“ neben dem
+      // eigenen Satz (input-tax-2020.ts): über den Schlüssel; 19 % und 7 % über ihr Konto
+      const byCode = satz === 1600 || satz === 500;
+      const steuer = zeilen
+        .filter((z) => (byCode ? steuerkonten.has(z.account) && z.taxCode === code : z.account === account))
+        .reduce((s, z) => s + z.debit - z.credit, 0);
+      return { satz, bemessung, steuer, erwartet: steuerZu(bemessung, satz) };
+    });
+  // Haben AT (haben-at#43): je Schlüssel `VSt:<Satz>` auf „Abziehbare Vorsteuer“ (custom), passend zu journal-kennzahlen.ts
   for (const code of new Set(zeilen.map((z) => z.taxCode))) {
     const satz = vorsteuerSchluesselSatz(code);
     if (satz === null) continue;
     const bemessung = zeilen.filter((z) => z.taxCode === code && !steuerkonten.has(z.account)).reduce((s, z) => s + (z.basis ?? z.debit - z.credit), 0);
-    const steuer = zeilen.filter((z) => z.taxCode === code && steuerkonten.has(z.account)).reduce((s, z) => s + z.debit - z.credit, 0);
+    const steuer = zeilen.filter((z) => z.taxCode === code && z.account === a.vorsteuer.custom).reduce((s, z) => s + z.debit - z.credit, 0);
     vorsteuer.push({ satz, bemessung, steuer, erwartet: steuerZu(bemessung, satz) });
   }
   const erlaubt = toleranz(vorsteuer);
