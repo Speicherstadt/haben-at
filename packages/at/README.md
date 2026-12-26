@@ -297,7 +297,7 @@ Drei Warnungen kommen dazu:
 - **Offene Zeilen** (`unbekannt`), etwa Fremdleistungen, Reisekosten oder Beiträge: Die Kategorie allein entscheidet nicht, ob sie neben der Pauschale abziehbar sind. Der Aufrufer ersetzt die Zeile durch eine oder mehrere Ausgaben mit eigener Kennung, sonst bleibt der Vergleich bei `klaerungsbedarf`.
 - **`hinweise`** nennt je Zeile, was zu klären oder zu prüfen ist, etwa Abschreibungen und GWG nach deutschem Recht.
 - **Bewirtung** zählt zur Hälfte statt mit 70 %. Das gilt, wenn sie nachweislich der Werbung dient und der betriebliche Anlass weitaus überwiegt ([§ 20 Abs. 1 Z 3 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=20)). Ganz abziehbar ist sie etwa als Teil der Leistung, sonst meist gar nicht ([EStR 2000 Rz 4814 bis 4823](https://findok.bmf.gv.at/findok/volltext?segmentId=0c2190b5-9190-4ca1-952c-39bae543c7ba)).
-- **`nicht-unterstuetzt`** gibt es auch bei Zeilen, mit denen der Gewinn nicht stimmt: private Kfz-Nutzung, Pauschalen und Sonderabschreibungen, die es nur in Deutschland gibt, Zeilen von GmbH und UG und negative Ausgaben oder Betriebseinnahmen.
+- **`nicht-unterstuetzt`** gibt es auch bei Zeilen, mit denen der Gewinn nicht stimmt: private Kfz-Nutzung, Pauschalen und Sonderabschreibungen, die es nur in Deutschland gibt, Zeilen von GmbH und UG, Ausgaben mit negativem Betrag und eine negative Summe der Betriebseinnahmen.
 
 **Was die EÜR nicht zeigt**, muss der Aufrufer ergänzen oder klären:
 

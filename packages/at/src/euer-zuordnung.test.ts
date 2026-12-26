@@ -126,6 +126,14 @@ describe("Angaben für den Vergleich aus der EÜR", () => {
     expect(uebernimm({ einnahmenSteuerpflichtig: -100_000, "ausgabe:miete": 50_000 })).toEqual({ status: "nicht-unterstuetzt", grund: "betriebseinnahmen" });
   });
 
+  it("prüft die Betriebseinnahmen ohne Umsatzsteuer", () => {
+    expect(uebernimm({ einnahmenSteuerpflichtig: -10_000, erstatteteUst: 20_000 })).toEqual({ status: "nicht-unterstuetzt", grund: "betriebseinnahmen" });
+  });
+
+  it("übernimmt ein Jahr ohne Betriebseinnahmen", () => {
+    expect(uebernimm({ "ausgabe:miete": 50_000 })).toMatchObject({ status: "uebernommen", betriebseinnahmen: 0 });
+  });
+
   it("lässt eine Kleinunternehmerzeile mit 0 € nicht entgegenstehen", () => {
     expect(uebernimm({ einnahmenKleinunternehmer: 0, einnahmenSteuerpflichtig: 100_000 })).toMatchObject({ status: "uebernommen", betriebseinnahmen: 100_000 });
   });
@@ -135,6 +143,13 @@ describe("Angaben für den Vergleich aus der EÜR", () => {
     expect(vergleichsangabenAusEuerAT({ euer: mitGeschenken, vollerVorsteuerabzug: true })).toMatchObject({
       ausgaben: [],
       hinweise: [{ zeile: "ausgabe:geschenkeNichtAbziehbar", hinweis: expect.stringContaining("50 €") }],
+    });
+  });
+
+  it("nennt die Hinweise aller Zeilen und die Geschenke dazu", () => {
+    const zeilen: Zeilen = { einnahmenSteuerpflichtig: 100_000, kursgewinne: 100, "ausgabe:buchfuehrung": 20, "ausgabe:wareneinkauf": 10 };
+    expect(vergleichsangabenAusEuerAT({ euer: { ...euer(zeilen), geschenkeNichtAbziehbar: 12_000 }, vollerVorsteuerabzug: true })).toMatchObject({
+      hinweise: [{ zeile: "kursgewinne" }, { zeile: "ausgabe:buchfuehrung" }, { zeile: "ausgabe:wareneinkauf" }, { zeile: "ausgabe:geschenkeNichtAbziehbar" }],
     });
   });
 

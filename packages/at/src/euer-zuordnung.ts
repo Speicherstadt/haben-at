@@ -133,7 +133,7 @@ export type VergleichsangabenAusEuerAT =
       betriebseinnahmen: Cents;
       /** Die Kennung ist die Zeile der EÜR. */
       ausgaben: readonly (VergleichsAusgabeAT & { id: EuerLineKey })[];
-      /** Was an übernommenen Zeilen offen oder zu prüfen ist. */
+      /** Was an übernommenen Zeilen offen oder zu prüfen ist, und nicht enthaltene Geschenke über 50 €. */
       hinweise: readonly ZeilenhinweisAT[];
     }
   | { status: "nicht-unterstuetzt"; grund: "vorsteuerabzug" | "betriebseinnahmen" }
