@@ -50,6 +50,7 @@ Auf der Anmeldeseite wählst du „Mit Passkey anmelden“. Über „Passwort ve
 
 Passkeys verwaltest du unter **Einstellungen › Sicherheit › Passkeys**: weitere hinzufügen (z. B. für Handy und Laptop), umbenennen oder alte nach einer Rückfrage entfernen.
 
+- **Hinzufügen** geht nur in den ersten fünf Minuten nach der Anmeldung. Sonst melde dich ab und wieder an.
 - **Name:** Beim Hinzufügen fragt Haben nach einem Namen mit höchstens 60 Zeichen und schlägt Browser und Gerät vor; ältere Passkeys heißen „Haben“, bis du sie umbenennst. Der Name gilt nur in Haben: Im Schlüsselbund deines Systems (etwa iCloud oder Google Passwortmanager) steht beim Passkey die E-Mail deines Zugangs.
 - **Domain:** Passkeys hängen an der Domain aus `BETTER_AUTH_URL`; bei einem Domainwechsel musst du sie neu anlegen und die alten entfernen.
 
@@ -124,12 +125,13 @@ Unter **Einstellungen › Bereiche** öffnet „Fragen erneut durchgehen“ die 
 
 Unter **Einstellungen › Bereiche** stehen die Menüpunkte in denselben Gruppen wie in der Navigation, darunter die Funktionen ohne Menüpunkt. Mit einem Haken blendest du jeden einzeln ein oder aus, mit dem Haken der Gruppe alle auf einmal; ist nur ein Teil ausgeblendet, steht er halb. Im Einrichtungsassistenten blendet „Nein“ die Menüpunkte der Frage aus, „Ja“ zeigt sie, „Weiß ich noch nicht“ lässt sie, wie sie sind.
 
-- **Menüpunkte:** Haben nimmt sie aus Navigation und [Schnellsuche](suche.md). Einige nehmen Knöpfe an anderer Stelle mit:
+- **Menüpunkte:** Haben nimmt sie aus Navigation und [Schnellsuche](suche.md). Einige nehmen Knöpfe oder Hinweise an anderer Stelle mit:
 
     | Menüpunkt | Fällt auch weg |
     | --- | --- |
+    | Angebote | der Hinweis auf [ablaufende Angebote](angebote.md#nachfassen) unter **Zu erledigen** |
     | Auftragsbestätigungen | die Knöpfe zur Auftragsbestätigung am Angebot |
-    | Lieferscheine | „Lieferschein anlegen“ an Auftragsbestätigung und Rechnung, und solange es noch keinen Lieferschein gibt, die Karte „Lieferscheine“ an Auftragsbestätigung, Rechnung und Angebot |
+    | Lieferscheine | „Lieferschein anlegen“ an Auftragsbestätigung und Rechnung, und solange es noch keinen Lieferschein gibt, „Lieferscheine“ an Auftragsbestätigung, Rechnung und Angebot |
     | Artikel | die Rabatte auf Artikel am Kontakt |
     | Zeiteinträge | der Knopf „Zeiteinträge“ am Kontakt |
     | Textbausteine | der Link in den Firmendaten |
@@ -149,6 +151,8 @@ Darunter legt **Schnellsuche** fest, ob die [Schnellsuche](suche.md) auch Belege
 **Zu erledigen** steht oben auf der Übersicht und zeigt die Aufgaben nach Dringlichkeit, Fristen der nächsten zwei Wochen zuerst. Sind es mehr als sechs, stehen die fünf dringendsten da, die übrigen hinter **n weitere**, ab 21 Aufgaben unter **Alle n Aufgaben** in einem eigenen Fenster. Überfälliges ist als „Überfällig seit … Tagen“ markiert; mehrere überfällige [Fristen](fristen.md) stehen als eine Aufgabe mit Link auf **Fristen**. Die Kennzahlen darunter erscheinen, sobald es Rechnungen, offene Posten, eine Zahllast oder einen Kontostand gibt.
 
 Offene [Belege](belege.md) unter **Zu prüfen** stehen dort als „n Belege zu prüfen“ mit „Noch nicht gebucht“ und führen direkt zur Belegliste mit diesem Filter; gibt es keinen, fehlt der Eintrag.
+
+Mit **Anpassen** oben auf der Seite ordnest du Kennzahlen, Letzte Voranmeldungen und Letzte Rechnungen mit den Pfeilen und blendest aus, was du nicht brauchst. Die Wahl hängt an deinem Zugang: Sie gilt auf allen deinen Geräten und ändert nichts bei weiteren Inhabern. **Zu erledigen** bleibt immer oben, damit keine Frist verschwindet. **Zurücksetzen** und dann **Speichern** stellt alles wieder her. Bringt ein Update eine neue Karte mit, erscheint sie von selbst.
 
 Voranmeldungen für Zeiträume vor dem [eingestellten Beginn](fristen.md#beginn-nach-einem-umzug), ohne Angabe vor deinem ersten Buchungsmonat, zeigt die Übersicht nicht als fällig. War dein Unternehmen damals schon tätig, bleiben sie trotzdem beim Finanzamt abzugeben, wenn das niemand getan hat (§ 18 Abs. 1 UStG).
 
@@ -194,7 +198,7 @@ Seltenes steht eingeklappt, mit dem Gesetzten in der Überschrift. Die Felder ge
 | Feld | Wofür |
 | --- | --- |
 | Name | Absender auf Rechnungen, Datenlieferant in der Voranmeldung. Pflicht für beides. Steht auch oben in der Navigation, damit du bei [mehreren Instanzen](installation-instanzen.md) siehst, in welcher Firma du gerade bist |
-| Namenszusatz | Optional, etwa „Inh. Max Mustermann“ zu einem Fantasienamen. Steht als eigene Zeile unter dem Namen im Fuß der Belege und dort, wo Klar (Kerndaten auf Karte, ohne Logo) und Atelier den Namen groß in den Briefkopf setzen; in der E-Rechnung hinter dem Namen (BT-27: „Lindenwerk Design, Inh. Max Mustermann“). Die kleine Absenderzeile über der Anschrift, die Grußformel der Mahnung, `{firma}` in Belegtexten, E-Mails, ELSTER, Lohn, Bescheinigungen, das Bankkonto und die Navigation nehmen nur den Namen. In einer [eigenen Fußzeile](beleggestaltung.md#fußzeile) setzt ihn `{namenszusatz}`; steht der Fuß auf dem Briefpapier, gehört er dorthin. Festgeschriebene Belege behalten ihren Stand |
+| Namenszusatz | Optional, etwa „Inh. Max Mustermann“ zu einem Fantasienamen. Steht als eigene Zeile unter dem Namen im Fuß der Belege und dort, wo Klar (Kerndaten auf Karte oder als Kacheln, ohne Logo) und Atelier den Namen groß in den Briefkopf setzen; in der E-Rechnung hinter dem Namen (BT-27: „Lindenwerk Design, Inh. Max Mustermann“). Die kleine Absenderzeile über der Anschrift, die Grußformel der Mahnung, `{firma}` in Belegtexten, E-Mails, ELSTER, Lohn, Bescheinigungen, das Bankkonto und die Navigation nehmen nur den Namen. In einer [eigenen Fußzeile](beleggestaltung.md#fußzeile) setzt ihn `{namenszusatz}`; steht der Fuß auf dem Briefpapier, gehört er dorthin. Festgeschriebene Belege behalten ihren Stand |
 | Art des Betriebs | z. B. „Softwareentwicklung“; für die Anlage EÜR (dort höchstens 25 Zeichen), bei GmbH und UG als Gegenstand des Unternehmens für die Gewerbesteuererklärung, siehe [Jahreserklärungen](jahreserklaerung.md) |
 | E-Mail | Absender auf Rechnungen. Pflicht zum Festschreiben einer Rechnung |
 | Straße und Hausnummer, PLZ, Ort | Anschrift für ELSTER, Lohn und Bescheinigungen, auf den Belegen nur, wenn keine [abweichende Postanschrift](#abweichende-postanschrift) eingetragen ist. Pflicht; die PLZ hat fünf Ziffern. Ein „c/o …“ gehört in die abweichende Postanschrift, nicht hierher: Sonst steht er bei ELSTER in der Straße, oder Haben findet die Hausnummer nicht („In der Anschrift fehlt die Hausnummer“) |
@@ -272,7 +276,7 @@ Die Rechtsform bestimmt, wohin Geld zwischen dem Unternehmen und dir gebucht wir
 | [Pauschalen](pauschalen.md), Spende | ja | nein | nein |
 | Anlage EÜR | bis zum Bilanzbeginn | ja, Abgabe in Mein ELSTER | nein |
 | [Feststellung](jahreserklaerung.md#feststellung-für-die-gbr): Gewinnanteile je Gesellschafter | nein | ja | nein |
-| [Gewinn für die Einkommensteuer](jahreserklaerung.md#für-die-einkommensteuer), [Herabsetzung der Einkommensteuer-Vorauszahlungen](finanzamt.md#vorauszahlungen-herabsetzen) | ja | nein | nein |
+| [Gewinn für die Einkommensteuer](jahreserklaerung.md#für-die-einkommensteuer), [Herabsetzung der Einkommensteuer-Vorauszahlungen](finanzamt.md#vorauszahlungen-herabsetzen), [Steuer-Rücklage](liquiditaet.md#steuer-rücklage) | ja | nein | nein |
 | [Gesellschafter-Geschäftsführer](lohn.md#was-haben-abrechnet) im Lohn | nein | nein | ja |
 | Voranmeldung, Umsatzsteuererklärung, DATEV-Export | ja | ja | ja |
 | [Manuelle und freie Buchungen](buchhaltung.md#manuelle-und-freie-buchungen) | ja | ja | ja |
@@ -509,11 +513,11 @@ Kläre einen Wechsel vorher mit deiner Steuerberatung.
 
 Rechnungsnummern haben ab Werk die Form `JAHR-NNN`, zum Beispiel `2026-034`; das Format lässt sich ändern ([Nummernformat](#nummernformat)). Fortlaufend und ohne Lücken außer den unten genannten Sprüngen sollen die Nummern sein, damit das Finanzamt bei einer Prüfung sieht, dass keine Rechnung fehlt.
 
-- **Zähler:** beginnt ab Werk jedes Jahr bei 1 oder läuft auf Wunsch weiter (siehe [Zähler](#zähler)); das Jahr kommt aus dem Rechnungsdatum.
+- **Zähler:** beginnt jedes Jahr neu, wahlweise jeden Monat neu, oder läuft weiter (siehe [Zähler](#zähler)); eigene Belege werden nach dem Belegdatum eingeordnet, übernommene Fremdrechnungen im eigenen Nummernformat nach ihrer Nummer.
 - **Vergabe:** erst beim Festschreiben, in derselben Transaktion wie PDF, XML und Buchung. Schlägt dabei etwas fehl, wird keine Nummer verbraucht. Entwürfe haben noch keine Nummer, deshalb entstehen keine Lücken.
 - **Rechnungen aus einem Fremdsystem** im selben Format: Übernimmst du eine mit einer höheren Nummer, springt der Zähler ihres Kreises dahinter: das Jahr in ihrer Nummer, bei durchlaufendem Zähler der eine Kreis, beim Zähler je Kunde der Kreis der Kundennummer in der Nummer ([Rechnungen aus einem Fremdsystem](rechnungen.md#rechnungen-aus-einem-fremdsystem)). Die übersprungenen Nummern sind eine Lücke wie beim Setzen der nächsten Nummer, zulässig wie unter [Zähler](#zähler). Den Sprung hält das Audit-Protokoll mit der übernommenen Rechnung fest.
 
-Unter **Einstellungen › Rechnungen › Rechnungsnummern** siehst du die nächste Nummer des laufenden Jahres, bei durchlaufendem Zähler die nächste überhaupt; darunter dasselbe für Angebote, [Auftragsbestätigungen und Lieferscheine](angebote.md#auftragsbestätigung-und-lieferschein).
+Unter **Einstellungen › Rechnungen › Rechnungsnummern** siehst du die nächste Nummer des laufenden Jahres oder Monats, bei durchlaufendem Zähler die nächste überhaupt; darunter dasselbe für Angebote, [Auftragsbestätigungen und Lieferscheine](angebote.md#auftragsbestätigung-und-lieferschein).
 
 - **Aus Lexoffice oder sevDesk:** Trag unter **Rechnungsnummern** die nächste laufende Nummer ein (z. B. `35`, wenn die letzte Rechnung `2026-034` war); bei den anderen Belegarten ebenso in ihrem Abschnitt. Die letzte Lexoffice-Nummer zeigt dir auch der Abgleich in [Umzug aus Lexoffice](lexoffice.md).
 - **Nur vorwärts:** Der Wert muss größer sein als die zuletzt vergebene Nummer; zurücksetzen geht nicht.
@@ -546,11 +550,14 @@ Neben jedem Format wählst du je Belegart, wie der Zähler läuft:
 | Zähler | Verhalten |
 | --- | --- |
 | beginnt jedes Jahr neu (ab Werk) | Im Januar wieder bei 1: `RE-2026-0412`, dann `RE-2027-0001`. Das Jahr muss im Format stehen. |
+| beginnt jeden Monat neu | Im Folgemonat wieder bei 1: `RE-2026-11-0042`, dann `RE-2026-12-0001`. Bei allen Belegarten müssen `{MM}` und `{JJ}` oder `{JJJJ}` im Format stehen. |
 | läuft weiter | Über den Jahreswechsel hinweg: `RE-2026-12-0412`, dann `RE-2027-01-0413`. Das Jahr im Format ist frei, `RE-{NNNN}` geht auch. |
 
-Beides ist zulässig; eine Rechnungsnummer muss nur einmalig sein (UStAE 14.5 Abs. 10).
+Alle drei Varianten sind zulässig; eine Rechnungsnummer muss nur einmalig sein (UStAE 14.5 Abs. 10).
 
-- **Auf „läuft weiter“ umschalten:** Haben zählt hinter der letzten Nummer des jüngsten Jahres weiter; die nächste Nummer kannst du danach im Abschnitt der Belegart setzen, etwa auf die nächste aus sevDesk oder Lexoffice: Mit dem Format `AB{NNNN}` folgt auf `AB0646` dort `AB0647` in Haben.
+- **Auf „läuft weiter“ umschalten:** Haben übernimmt den bisherigen Zählerstand und zählt dahinter weiter; die nächste Nummer kannst du danach im Abschnitt der Belegart setzen, etwa auf die nächste aus sevDesk oder Lexoffice: Mit dem Format `AB{NNNN}` folgt auf `AB0646` dort `AB0647` in Haben.
+- **Monatszähler:** Die Auswahl gibt es bei allen Belegarten nur mit `{MM}` und einem Jahresplatzhalter. Entfernst du einen davon, stellt Haben den jeweiligen Zähler auf „beginnt jedes Jahr neu“ zurück.
+- **Beim Einschalten des Monatszählers:** Haben übernimmt passende Nummern aus bereits festgeschriebenen Rechnungen, Angeboten, Auftragsbestätigungen und Lieferscheinen. Eine von Hand gesetzte nächste Nummer wird nicht übernommen und muss danach erneut gesetzt werden. Bereits gespeicherte Monatszählerstände bleiben erhalten.
 - **Zurück auf „beginnt jedes Jahr neu“:** geht nur mit dem Jahr im Format; der Zähler des Jahres steht dann, wo er vor dem Umschalten stand. Ergibt das eine schon vergebene Nummer, meldet Haben sie wie bei einem Formatwechsel (unten).
 - Storno und Korrektur zählen im selben Kreis wie Rechnungen.
 - **Eigener Zähler je Kunde** gibt es für Rechnungen und Angebote, mit beiden Zähler-Arten: Jeder Kunde zählt in einem eigenen Kreis, das Format braucht dann `{KUNDENNR}`. Beim Einschalten übernimmt der Kundenkreis den höchsten Zählerstand seiner bisherigen Belege und der übernommenen Fremdrechnungen mit seiner Kundennummer in der Nummer, sonst beginnt er bei 1; die nächste Nummer steht auf der Seite des Kontakts. Die Kundennummer muss über alle Kontakte eindeutig sein und ist gesperrt, sobald ein Beleg in ihrem Kreis festgeschrieben ist.
@@ -574,6 +581,10 @@ Unter **Einstellungen › Rechnungen › Standardanhänge für Angebote** hinter
 - Jedes **neue Angebot** bekommt sie beim ersten Speichern als Anhänge. Beim Versand sind sie vorausgewählt; im Entwurf nimmst du einen mit **Entfernen** nach einer Rückfrage heraus, wenn er für dieses Angebot nicht passt.
 - Mit dem Festschreiben sind sie wie alle Anhänge mit dem Angebot gesperrt. So bleibt nachvollziehbar, welche Fassung der AGB mit welchem Angebot ging.
 - Änderst du die Standardanhänge später, etwa mit neuen AGB, bekommen erst die danach angelegten Angebote die neue Fassung; bestehende Angebote und Entwürfe bleiben, wie sie sind. **Kopieren** übernimmt die Anhänge des kopierten Angebots, nicht die aktuellen Standardanhänge.
+
+### Ablaufende Angebote
+
+Unter **Einstellungen › Rechnungen › Ablaufende Angebote** stellst du ein, wie viele Tage vor „Gültig bis“ ein offenes Angebot zum [Nachfassen](angebote.md#nachfassen) unter **Zu erledigen** steht: ab Werk sieben, höchstens 90, mit 0 gar nicht.
 
 ### Kundennummern
 
