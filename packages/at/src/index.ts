@@ -20,6 +20,14 @@ export {
   pruefeBasispauschalierungSperrfristAT,
   pruefeWechselVonBasispauschalierungAT,
 } from "./basispauschalierung-sperrfrist.ts";
+export {
+  type BasispauschalierungAusschlussAT,
+  type BasispauschalierungOffenAT,
+  type BasispauschalierungVergleichAT,
+  type BasispauschalierungVergleichEingabeAT,
+  type VergleichsAusgabeAT,
+  vergleicheBasispauschalierungAT,
+} from "./basispauschalierung-vergleich.ts";
 export { type GwgAnlage, type GwgErgebnis, type GwgZahlung, gwgSofortabschreibung } from "./gwg.ts";
 export { type Kilometersatz, istFahrzeugAT, istKalenderdatum, kilometergeld, kilometersatz } from "./kilometergeld.ts";
 export { kilometergeldAT } from "./kilometergeld-anbieter.ts";

@@ -9,6 +9,7 @@ const ARTEN = [
   "ersetzte-reisekosten",
   "oeffi-zeitkarte",
   "arbeitsplatzpauschale",
+  "umsatzsteuer",
   "abgegolten",
   "steuerberatung",
   "unbekannt",
@@ -24,10 +25,14 @@ export interface ZusaetzlicheAusgabeAT {
   /**
    * Tatsächliche Kosten, bei der Zeitkarte die ganzen, beim Arbeitsplatzpauschale der zustehende Betrag. Beim Nettosystem ohne
    * abziehbare Vorsteuer, beim Bruttosystem und bei Kleinunternehmern einschließlich Umsatzsteuer (EStR 2000 Rz 4130, 4131).
+   * Ohne Umsatzsteuer sind „abgegolten“ und beim Bruttosystem ersetzte Reisekosten und Steuerberatung: Sie ist dort eine eigene Ausgabe.
    * https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05
    */
   betrag: Cents;
-  /** Jahr, in dem die Ausgabe nach § 19 EStG 1988 abgeflossen ist, beim Arbeitsplatzpauschale das Wirtschaftsjahr. */
+  /**
+   * Jahr, in dem die Ausgabe nach § 19 EStG 1988 abgeflossen ist, beim Arbeitsplatzpauschale das Wirtschaftsjahr, bei
+   * Abschreibungen und verteilten Ausgaben das Jahr, für das sie abziehbar sind.
+   */
   abzugsjahr: number;
 }
 
@@ -75,7 +80,10 @@ function pruefeAusgaben(ausgaben: readonly ZusaetzlicheAusgabeAT[]): UngueltigeE
 }
 
 /** Null, wenn die Einordnung einer Ausgabe dieses Jahres offen ist. */
-function entscheide({ id, art, betrag, abzugsjahr }: ZusaetzlicheAusgabeAT, stand: BasispauschalierungRechtsstandAT): ZusaetzlicheAusgabeEntscheidungAT | null {
+export function entscheideAusgabe(
+  { id, art, betrag, abzugsjahr }: ZusaetzlicheAusgabeAT,
+  stand: BasispauschalierungRechtsstandAT,
+): ZusaetzlicheAusgabeEntscheidungAT | null {
   if (abzugsjahr !== stand.jahr) return { id, status: "anderes-jahr", abziehbar: 0 };
   switch (art) {
     // § 17 Abs. 1 EStG 1988, EStR 2000 Rz 4117 bis 4127a
@@ -84,6 +92,7 @@ function entscheide({ id, art, betrag, abzugsjahr }: ZusaetzlicheAusgabeAT, stan
     case "fremdloehne":
     case "pflichtversicherung":
     case "ersetzte-reisekosten":
+    case "umsatzsteuer": // Rz 4131
       return { id, status: "abziehbar", abziehbar: betrag };
     case "abgegolten":
       return { id, status: "abgegolten", abziehbar: 0 };
@@ -102,8 +111,8 @@ function entscheide({ id, art, betrag, abzugsjahr }: ZusaetzlicheAusgabeAT, stan
 
 /**
  * Betriebsausgaben, die neben der Pauschale der Basispauschalierung abziehbar sind (§ 17 Abs. 1 EStG 1988), je Ausgabe und
- * als Summe für ein Veranlagungsjahr. Ist eine Ausgabe dieses Jahres nicht zugeordnet, gibt es keine Summe. Eigene
- * Umsatzsteuerposten des Bruttosystems (EStR 2000 Rz 4131) fehlen, die Zulässigkeit der Pauschalierung prüft die Funktion nicht.
+ * als Summe für ein Veranlagungsjahr. Ist eine Ausgabe dieses Jahres nicht zugeordnet, gibt es keine Summe. Die Zulässigkeit
+ * der Pauschalierung prüft die Funktion nicht.
  */
 export function berechneZusaetzlicheBetriebsausgabenAT({
   jahr,
@@ -119,7 +128,7 @@ export function berechneZusaetzlicheBetriebsausgabenAT({
   const ungueltig = pruefeAusgaben(ausgaben) ?? pruefeArbeitsplatzpauschale(ausgaben, stand);
   if (ungueltig) return ungueltig;
 
-  const ergebnisse = ausgaben.map((ausgabe) => entscheide(ausgabe, stand));
+  const ergebnisse = ausgaben.map((ausgabe) => entscheideAusgabe(ausgabe, stand));
   const offen = ausgaben.filter((_, i) => ergebnisse[i] === null);
   if (offen.length > 0) return { status: "klaerungsbedarf", grund: "art", ausgabeIds: offen.map(({ id }) => id) };
 
