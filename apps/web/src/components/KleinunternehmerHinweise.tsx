@@ -1,16 +1,19 @@
 import { formatEuro, umsatzgrenzeNahe } from "@haben/core";
 import { Link } from "@tanstack/react-router";
 import type { kleinunternehmerStand } from "../server/modules/auswertungen/index.ts";
+import { land } from "../lib/land.ts";
 
 export function KleinunternehmerHinweise({ stand }: { stand: Awaited<ReturnType<typeof kleinunternehmerStand>> }) {
   const { aktuell, vorjahr, jahr, gruendungsjahr, naheAktuell, vorjahresgrenzeUeberschritten, jahresgrenze, vorjahresgrenze } = stand;
   const naheFolgejahr = umsatzgrenzeNahe(aktuell.netto, vorjahresgrenze);
   if (!naheAktuell && !naheFolgejahr && !vorjahresgrenzeUeberschritten) return null;
   const ungeklaert = aktuell.ungeklaert || vorjahr.ungeklaert;
+  // Haben AT (haben-at#87): Grenze 55.000 € auch im Gründungsjahr, die Befreiung entfällt erst über der Toleranz
+  const toleranzgrenze = "toleranzgrenze" in stand ? stand.toleranzgrenze : null;
   return (
     <section className="banner banner-warn" aria-label="Umsatzgrenzen für Kleinunternehmer">
       <div>
-        <strong>Umsatzgrenzen nach § 19 UStG</strong>
+        <strong>Umsatzgrenzen nach {land.inland === "AT" ? "§ 6 Abs. 1 Z 27 UStG" : "§ 19 UStG"}</strong>
         <ul className="banner-list">
           {vorjahresgrenzeUeberschritten && (
             <li>
@@ -30,9 +33,15 @@ export function KleinunternehmerHinweise({ stand }: { stand: Awaited<ReturnType<
           )}
           {naheAktuell && (
             <li>
-              {aktuell.netto > jahresgrenze
-                ? `Der gebuchte Betrag liegt über der Grenze ${gruendungsjahr ? "im Gründungsjahr" : "für das laufende Jahr"} von ${formatEuro(jahresgrenze)}. Prüfe, ab welchem Umsatz die Befreiung entfällt.`
-                : `Die Grenze ${gruendungsjahr ? "im Gründungsjahr" : "für das laufende Jahr"} liegt bei ${formatEuro(jahresgrenze)}. Die Befreiung entfällt ab dem Umsatz, der sie überschreitet.`}
+              {toleranzgrenze !== null
+                ? aktuell.netto > toleranzgrenze
+                  ? `Der gebuchte Betrag liegt über der Toleranzgrenze von ${formatEuro(toleranzgrenze)}. Prüfe, ab welchem Umsatz die Befreiung entfällt.`
+                  : aktuell.netto > jahresgrenze
+                    ? `Der gebuchte Betrag liegt über der Grenze von ${formatEuro(jahresgrenze)}, aber innerhalb der Toleranz bis ${formatEuro(toleranzgrenze)}. Die Befreiung gilt in diesem Jahr weiter und entfällt ab dem Umsatz, der die Toleranzgrenze überschreitet.`
+                    : `Die Grenze liegt bei ${formatEuro(jahresgrenze)}, in diesem Jahr mit Toleranz bis ${formatEuro(toleranzgrenze)}. Die Befreiung entfällt ab dem Umsatz, der die Toleranzgrenze überschreitet.`
+                : aktuell.netto > jahresgrenze
+                  ? `Der gebuchte Betrag liegt über der Grenze ${gruendungsjahr ? "im Gründungsjahr" : "für das laufende Jahr"} von ${formatEuro(jahresgrenze)}. Prüfe, ab welchem Umsatz die Befreiung entfällt.`
+                  : `Die Grenze ${gruendungsjahr ? "im Gründungsjahr" : "für das laufende Jahr"} liegt bei ${formatEuro(jahresgrenze)}. Die Befreiung entfällt ab dem Umsatz, der sie überschreitet.`}
             </li>
           )}
           {naheFolgejahr && (

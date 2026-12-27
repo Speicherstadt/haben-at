@@ -38,3 +38,5 @@ packages/core/src/legacy-input-tax-lines.ts Speicherstadt/haben#2802 VSt:<Satz> 
 packages/core/src/posting-tax-code.ts Speicherstadt/haben#2802 Schlüssel VSt:<Satz> und Anmeldung des Lands (haben-at#43)
 packages/core/src/posting.ts Speicherstadt/haben#2802 Vorsteuerschlüssel und -konto je Satz (haben-at#43)
 packages/core/src/ust-verprobung.ts Speicherstadt/haben#2802 Verprobung je Satz für VSt:<Satz> (haben-at#43)
+apps/web/src/server/modules/auswertungen/kleinunternehmer.ts Speicherstadt/haben#434 Grenzen und Warnungen der Kleinunternehmerregelung aus packages/at (haben-at#87)
+apps/web/src/components/KleinunternehmerHinweise.tsx Speicherstadt/haben#434 § 6 Abs. 1 Z 27 UStG und Toleranz in den Hinweisen zur Kleinunternehmergrenze (haben-at#87)
