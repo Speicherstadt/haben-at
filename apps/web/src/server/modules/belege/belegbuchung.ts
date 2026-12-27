@@ -11,6 +11,8 @@ import {
   istReverseChargeIn,
   wirksameVorsteuer,
 } from "@haben/core";
+import { vorsteuerWartetAufZahlungAT } from "@haben/at";
+import { land } from "../../../lib/land.ts";
 import type { Db, schema, Tx } from "../../db/index.ts";
 import { UserError } from "../../errors.ts";
 import { datevKostenstellenProblem, type openBooks, post } from "../buchhaltung/index.ts";
@@ -114,11 +116,30 @@ export function leistungNochNichtAusgefuehrt(doc: Document, positionen: readonly
  * (documentPosting), auch für Anlagen, Einfuhrumsatzsteuer und Erwerb, ebenso nur Entnahmen (ganzPrivat); mehrere wie eine
  * Aufteilung (documentSplitPosting).
  */
+/**
+ * Haben AT (haben-at#44): Bei Istbesteuerung parkt die Vorsteuer eines über die Bank bezahlten Belegs bis zur Zahlung,
+ * auch wenn die Leistung schon ausgeführt ist (§ 12 Abs. 1 Z 1 lit. a UStG 1994); frei wird sie mit dem Ausgleich.
+ * § 13b, Erwerb, Einfuhrumsatzsteuer und Gutschriften behalten ihren eigenen Zeitpunkt wie in steuerWartetAufAusfuehrung.
+ */
+function bisZurZahlungAT(doc: Document, positionen: readonly Belegposition[], versteuerung: "ist" | "soll" | undefined): boolean {
+  return (
+    land.inland === "AT" &&
+    versteuerung !== undefined &&
+    vorsteuerWartetAufZahlungAT(versteuerung) &&
+    doc.payment === "bank" &&
+    doc.documentDate !== null &&
+    doc.gross > 0 &&
+    !doc.erstattetBezahltes &&
+    !doc.reverseCharge &&
+    belegKategorie(positionen) !== "einfuhrumsatzsteuer"
+  );
+}
+
 export function belegZeilen(
   doc: Document,
   amounts: Amount[],
   positionen: readonly Belegposition[],
-  books: { kontenrahmen: Kontenrahmen; rechtsform: Rechtsform },
+  books: { kontenrahmen: Kontenrahmen; rechtsform: Rechtsform; versteuerung?: "ist" | "soll" },
   vorsteuerAbzug: boolean | number,
   /** Eigene Sachkonten (#270): ID → Nummer; eine Position mit eigenem Konto bucht dort statt auf das Konto der Kategorie */
   eigene: ReadonlyMap<string, string> = new Map(),
@@ -134,7 +155,7 @@ export function belegZeilen(
   if (doc.abrechnung) {
     const privat = abrechnungPrivatteil(amounts, positionen);
     if (privat.verschieden) throw new UserError(ABRECHNUNG_VERSCHIEDENE_ANTEILE);
-    const spaeterAbrechnung = leistungNochNichtAusgefuehrt(doc, positionen);
+    const spaeterAbrechnung = leistungNochNichtAusgefuehrt(doc, positionen) || bisZurZahlungAT(doc, positionen, books.versteuerung);
     // Eigenes Konto und Kostenstellen gehen wie im regulären Pfad mit; mehrere Kontierungen hält buchungsreife.ts an
     const eineAbrechnung = einzigeKontierung(positionen, (p) => {
       const { kost1, kost2 } = kostenstellen.get(p) ?? {};
@@ -165,7 +186,7 @@ export function belegZeilen(
   });
   // Anlage: auf das Anlagekonto statt in den Aufwand; ohne Vorsteuerabzug gehört die Steuer zu den Anschaffungskosten
   const konten = anlagekonten(doc, positionen, books.kontenrahmen);
-  const spaeter = leistungNochNichtAusgefuehrt(doc, positionen);
+  const spaeter = leistungNochNichtAusgefuehrt(doc, positionen) || bisZurZahlungAT(doc, positionen, books.versteuerung);
   if (!eineMitKostenstellen && !ganzPrivat(positionen)) {
     // Bei gleichem Sachkonto lösen unterschiedliche Kostenstellen erstmals die vorhandene Aufteilung aus, ebenso mehrere
     // Anlagen eines Belegs (#1469).

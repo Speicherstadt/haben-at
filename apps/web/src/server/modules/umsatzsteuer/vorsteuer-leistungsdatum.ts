@@ -16,11 +16,11 @@ import {
   type TaxShare,
   type VatPeriod,
 } from "@haben/core";
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import { abzugZeilen } from "./abzug-zeilen.ts";
 import { nebenbuecherLaden, type Nebenbuecher } from "./vorsteuer-nebenbuecher.ts";
-import { ZWISCHENKONTEN } from "./vorsteuer-anteile.ts";
+import { vorsteuerBeiZahlungAT, ZWISCHENKONTEN } from "./vorsteuer-anteile.ts";
 import { belegKategorieSql } from "../../db/beleg-kategorie.ts";
 
 /*
@@ -137,7 +137,7 @@ function stornoDerSkontoAufhebung(
 }
 
 /** Belege mit Leistungszeitraum, deren Buchung die Vorsteuer auf das Zwischenkonto gelegt hat */
-async function kandidatenLaden(q: Db | Tx) {
+async function kandidatenLaden(q: Db | Tx, auchOhneLeistungszeitraum = false) {
   const d = schema.documents;
   // Auch Belege nach dem Periodenende: Ein Skonto zur Vorkasse kann vor dem Rechnungsdatum liegen und mindert dann nichts
   // (skontoOhneMinderung); ihre Zeilen liegen nie vor dem Belegdatum und fallen am Ende aus dem Zeitraum.
@@ -166,7 +166,8 @@ async function kandidatenLaden(q: Db | Tx) {
         eq(d.status, "gebucht"),
         isNull(d.lexofficeVoucherId),
         isNotNull(d.documentDate),
-        or(isNotNull(d.serviceFrom), isNotNull(d.serviceTo)),
+        // Haben AT (haben-at#44): bei Istbesteuerung parkt auch ein Beleg ohne Leistungszeitraum bis zur Zahlung
+        auchOhneLeistungszeitraum ? undefined : or(isNotNull(d.serviceFrom), isNotNull(d.serviceTo)),
         // Nachweis ist die Buchung, wie im Ausgleich (vorsteuer-ausgleich.ts): Nur ein Beleg, dessen Buchung die Vorsteuer
         // auf das Zwischenkonto gelegt hat, zählt nach dem Leistungsdatum. Altbestand ohne Zwischenkonto, bar oder privat
         // bezahlte Belege bleiben beim Belegdatum wie im Journal; ein Update ändert keine gemeldeten Monate
@@ -190,6 +191,26 @@ function zaehltNachLeistungsdatum(k: Kandidat): boolean {
     gross: k.gross,
     erstattetBezahltes: k.erstattetBezahltes,
   });
+}
+
+/**
+ * Haben AT (haben-at#44): Bei Istbesteuerung zählt die Vorsteuer eines per Bank bezahlten Belegs nur mit der Zahlung,
+ * frühestens zum Rechnungsdatum, ob die Leistung schon ausgeführt ist oder nicht (Anzahlung; § 12 Abs. 1 Z 1 lit. a und b
+ * UStG 1994). Dieselbe Regel wie beim Buchen (bisZurZahlungAT in belegbuchung.ts).
+ */
+function zaehltNachZahlungAT(k: Kandidat): boolean {
+  return k.payment === "bank" && k.gross > 0 && !k.reverseCharge && !k.erstattetBezahltes && k.category !== "einfuhrumsatzsteuer";
+}
+
+/** Haben AT (haben-at#44): Belege mit einer Freigabe zur Ausführung (auch einer aufgehobenen), wie hatFreigabe */
+async function belegeMitFreigabe(q: Db | Tx, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const e = schema.journalEntries;
+  const rows = await q
+    .selectDistinct({ id: e.sourceId })
+    .from(e)
+    .where(and(eq(e.sourceType, "freigabe"), inArray(e.sourceId, ids)));
+  return new Set(rows.map((r) => r.id).filter((id): id is string => id !== null));
 }
 
 /** Zahlungen auf den Beleg, wie die Zahlungsart sie kennt; `datum` ist das Belegdatum */
@@ -281,7 +302,7 @@ function zeilenDerZahlungen(
  * Zeilen eines Belegs über alle Zeiträume und die Skontos vor der Ausführung (`erlass`); null, wenn es nichts abzuziehen
  * gibt (Kleinunternehmer, Beleg ohne Abzug, ohne Beträge).
  */
-function zeilenDesBelegs(k: Kandidat, nb: Nebenbuecher): { zeilen: VorsteuerZeile[]; erlass: Skonto[] } | null {
+function zeilenDesBelegs(k: Kandidat, nb: Nebenbuecher, nachZahlung = false): { zeilen: VorsteuerZeile[]; erlass: Skonto[] } | null {
   if (!k.vorsteuerAbzug || !k.datum) return null;
   const saetze = belegSaetze(nb.betraege, k.id, Math.abs);
   const gross = Math.abs(k.gross);
@@ -292,8 +313,16 @@ function zeilenDesBelegs(k: Kandidat, nb: Nebenbuecher): { zeilen: VorsteuerZeil
   // Skonto vor der Ausführung erlässt den Rest, bevor seine Steuer abziehbar war: Es zählt als erledigt, ohne Zeile, und
   // die gewöhnliche Minderung im Skontomonat entfällt (wie im Journal, vorsteuer-ausgleich.ts). Seine Aufhebung vor der
   // Ausführung nimmt das zurück; eine Aufhebung danach zählt wie gewohnt im Monat der Aufhebung.
-  const erlass = nb.skontos.filter((x) => x.documentId === k.id && x.date < ausgefuehrt);
-  const zahlungen = zahlungenBisZurAusfuehrung(zahlungenDesBelegs(k, k.datum, gross, nb), erlass, ausgefuehrt, gross);
+  // Haben AT (haben-at#44): nur die Zahlungen, ohne Rest zur Ausführung; jedes Skonto erlässt Steuer, die nie abgezogen war.
+  // Am selben Tag zuerst die Aufhebung eines Skontos, dann die Zahlung, zuletzt ein neues Skonto
+  const erlass = nb.skontos.filter((x) => x.documentId === k.id && (nachZahlung || x.date < ausgefuehrt));
+  const gezahlt = zahlungenDesBelegs(k, k.datum, gross, nb);
+  const rang = (z: Zahlung) => (z.erlass ? (z.amount < 0 ? 0 : 2) : 1);
+  const zahlungen = nachZahlung
+    ? [...gezahlt, ...erlass.map((x) => ({ date: x.date, amount: x.reversesId ? -Math.abs(x.amount) : Math.abs(x.amount), erlass: true }))].sort(
+        (x, y) => x.date.localeCompare(y.date) || rang(x) - rang(y),
+      )
+    : zahlungenBisZurAusfuehrung(gezahlt, erlass, ausgefuehrt, gross);
   const storno = nb.stornoAm.get(k.id);
   const zeilen = zeilenDerZahlungen({ ...k, datum: k.datum }, totals, zahlungen, storno, nb.entnahme.get(k.id) ?? []);
   // Ein Skonto vor der Ausführung, das erst nach ihr aufgehoben wird, gibt seine Steuer im Monat der Aufhebung frei; das
@@ -308,7 +337,18 @@ function zeilenDesBelegs(k: Kandidat, nb: Nebenbuecher): { zeilen: VorsteuerZeil
  */
 export async function vorsteuerNachLeistungsdatum(period: VatPeriod, q: Db | Tx = db): Promise<VorsteuerNachLeistungsdatum> {
   const { start, end } = periodRange(period);
-  const vorzeitig = (await kandidatenLaden(q)).filter(zaehltNachLeistungsdatum);
+  const beiZahlung = await vorsteuerBeiZahlungAT(q);
+  const kandidaten = await kandidatenLaden(q, beiZahlung);
+  // Haben AT (haben-at#44): Ein Beleg, der schon eine Freigabe zur Ausführung trägt (gebucht vor haben-at#44), bleibt bei
+  // der Regel, nach der er gebucht ist; wie fuehrtFreigabe sagt die Buchung, nicht die heutige Einstellung
+  const mitFreigabe = beiZahlung
+    ? await belegeMitFreigabe(
+        q,
+        kandidaten.map((k) => k.id),
+      )
+    : new Set<string>();
+  const nachZahlung = (k: Kandidat) => beiZahlung && !mitFreigabe.has(k.id) && zaehltNachZahlungAT(k);
+  const vorzeitig = kandidaten.filter((k) => nachZahlung(k) || zaehltNachLeistungsdatum(k));
   const belege = new Set(vorzeitig.map((k) => k.id));
   const skontoOhneMinderung = new Set<string>();
   if (vorzeitig.length === 0) return { belege, zeilen: [], skontoOhneMinderung };
@@ -318,7 +358,7 @@ export async function vorsteuerNachLeistungsdatum(period: VatPeriod, q: Db | Tx 
   const nb = await nebenbuecherLaden(q, [...belege]);
   const zeilen: VorsteuerZeile[] = [];
   for (const k of vorzeitig) {
-    const beleg = zeilenDesBelegs(k, nb);
+    const beleg = zeilenDesBelegs(k, nb, nachZahlung(k));
     if (!beleg) continue;
     for (const x of beleg.erlass) skontoOhneMinderung.add(x.id);
     zeilen.push(...beleg.zeilen);

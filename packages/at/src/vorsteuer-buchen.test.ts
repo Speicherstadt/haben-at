@@ -196,9 +196,16 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer mit mehreren österreichischen Sät
       async (kontenrahmen, versteuerung) => {
         await firma(kontenrahmen, versteuerung);
         const id = await gebucht([satz(2000, 2906, 582), satz(1000, 291, 29)]);
-        expect(await vorsteuer()).toEqual({ "VSt:1000": 29, "VSt:2000": 582 });
-        expect(await kz66(7)).toBe(611);
+        const jeSatz = { "VSt:1000": 29, "VSt:2000": 582 };
+        // Ist (haben-at#44): bis zur Zahlung auf dem Zwischenkonto, Kz 66 erst im Monat der Zahlung
+        const ist = versteuerung === "ist";
+        expect(await vorsteuer()).toEqual(ist ? {} : jeSatz);
+        expect(await saldo(zwischenkonto)).toEqual(ist ? jeSatz : {});
+        expect(await kz66(7)).toBe(ist ? 0 : 611);
         await zahlen(id, "2026-07-10", -3808);
+        expect(await vorsteuer()).toEqual(jeSatz);
+        expect(await saldo(zwischenkonto)).toEqual({});
+        expect(await kz66(7)).toBe(611);
         expect(await euerVorsteuer()).toBe(611);
         expect((await reports.euerForYear(2026)).totalAusgaben).toBe(3808);
         await stimmig(versteuerung);
@@ -225,8 +232,12 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer mit mehreren österreichischen Sät
       async (kontenrahmen, versteuerung) => {
         await firma(kontenrahmen, versteuerung);
         const id = await gebucht(VIER);
-        expect(await vorsteuer()).toEqual({ "VSt:1000": 1000, "VSt:1300": 1300, "VSt:2000": 2000, "VSt:490": 490 });
+        const voll = { "VSt:1000": 1000, "VSt:1300": 1300, "VSt:2000": 2000, "VSt:490": 490 };
+        // Ist (haben-at#44): bis zur Zahlung auf dem Zwischenkonto
+        expect(await vorsteuer()).toEqual(versteuerung === "ist" ? {} : voll);
+        expect(await saldo(zwischenkonto)).toEqual(versteuerung === "ist" ? voll : {});
         await zahlenMitSkonto(id, "2026-08-10", -40_311);
+        expect(await saldo(zwischenkonto)).toEqual({});
         expect(await vorsteuer()).toEqual({ "VSt:1000": 900, "VSt:1300": 1170, "VSt:2000": 1800, "VSt:490": 441 });
         expect(await kz66Gesamt()).toBe(4790 - 479);
         expect(await euerVorsteuer()).toBe(4790 - 479);
@@ -243,8 +254,12 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer mit mehreren österreichischen Sät
         const id = await gebucht(VIER);
         await skonto(id, "2026-08-03", -2239);
         await skonto(id, "2026-08-04", -2240);
-        expect(await vorsteuer()).toEqual({ "VSt:1000": 900, "VSt:1300": 1170, "VSt:2000": 1800, "VSt:490": 441 });
+        const rest = { "VSt:1000": 900, "VSt:1300": 1170, "VSt:2000": 1800, "VSt:490": 441 };
+        // Ist (haben-at#44): Das Skonto mindert die geparkte Vorsteuer, abziehbar wird sie erst mit der Zahlung
+        expect(await vorsteuer()).toEqual(versteuerung === "ist" ? {} : rest);
+        expect(await saldo(zwischenkonto)).toEqual(versteuerung === "ist" ? rest : {});
         await zahlen(id, "2026-08-10", -40_311);
+        expect(await vorsteuer()).toEqual(rest);
         expect(await kz66Gesamt()).toBe(4311);
         await stimmig(versteuerung);
       },
@@ -273,12 +288,31 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer mit mehreren österreichischen Sät
       60_000,
     );
 
+    // Aus der Gemini-Prüfung zu haben-at#44: Am selben Tag hebt die Aufhebung das Skonto vor der Zahlung auf
+    it.each(PROFILE)(
+      "Skonto aufgehoben und am selben Tag voll bezahlt: volle Vorsteuer, Nebenbuch wie Journal (%s, %s)",
+      async (kontenrahmen, versteuerung) => {
+        await firma(kontenrahmen, versteuerung);
+        const id = await gebucht([satz(2000, 10_000, 2000)]);
+        await skonto(id, "2026-08-03", -1200);
+        const [erhalten] = await sql`select id from write_offs where document_id = ${id} and reverses_id is null`;
+        await bank.reverseWriteOff(AKTEUR, erhalten.id, "2026-08-10");
+        await zahlen(id, "2026-08-10", -12_000);
+        expect(summe(await vorsteuer())).toBe(2000);
+        expect(await kz66Gesamt()).toBe(2000);
+        await stimmig(versteuerung);
+      },
+      60_000,
+    );
+
     it.each(PROFILE)(
       "Vorsteueranteil, ein Satz mit und einer ohne Abzug (%s, %s)",
       async (kontenrahmen, versteuerung) => {
         await firma(kontenrahmen, versteuerung);
         const id = await gebucht([satz(2000, 10_000, 2000, 6000), satz(1000, 10_000, 1000, 0)]);
-        expect(await vorsteuer()).toEqual({ "VSt:2000": 1200 });
+        // Ist (haben-at#44): bis zur Zahlung auf dem Zwischenkonto
+        expect(await vorsteuer()).toEqual(versteuerung === "ist" ? {} : { "VSt:2000": 1200 });
+        expect(await saldo(zwischenkonto)).toEqual(versteuerung === "ist" ? { "VSt:2000": 1200 } : {});
         await zahlenMitSkonto(id, "2026-08-10", -20_700);
         expect(await vorsteuer()).toEqual({ "VSt:2000": 1080 });
         expect(await kz66Gesamt()).toBe(1080);
@@ -306,9 +340,12 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer mit mehreren österreichischen Sät
             await sql`select tax_code, kost1, sum(debit - credit)::int as saldo from journal_lines where account = ${konto}
             group by tax_code, kost1 having sum(debit - credit) <> 0 order by tax_code, kost1`
           ).map((r: { tax_code: string; kost1: string; saldo: number }) => `${r.tax_code}|${r.kost1}|${r.saldo}`);
-        expect(await jeKost1(zwischenkonto)).toEqual([]);
-        expect(await jeKost1(vorsteuerKonto)).toEqual(["VSt:1000|KOST_B|1000", "VSt:2000|KOST_A|1200", "VSt:2000|KOST_B|800"]);
+        const voll = ["VSt:1000|KOST_B|1000", "VSt:2000|KOST_A|1200", "VSt:2000|KOST_B|800"];
+        // Ist (haben-at#44): bis zur Zahlung auf dem Zwischenkonto, ebenso je Kostenstelle
+        expect(await jeKost1(zwischenkonto)).toEqual(versteuerung === "ist" ? voll : []);
+        expect(await jeKost1(vorsteuerKonto)).toEqual(versteuerung === "ist" ? [] : voll);
         await zahlenMitSkonto(id, "2026-10-10", -20_700);
+        expect(await jeKost1(zwischenkonto)).toEqual([]);
         expect(await jeKost1(vorsteuerKonto)).toEqual(["VSt:1000|KOST_B|900", "VSt:2000|KOST_A|1080", "VSt:2000|KOST_B|720"]);
         await stimmig(versteuerung);
       },
@@ -320,15 +357,18 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer mit mehreren österreichischen Sät
       async (kontenrahmen, versteuerung) => {
         await firma(kontenrahmen, versteuerung);
         const id = await gebucht([satz(2000, 10_000, 2000), satz(1000, 10_000, 1000)], { serviceFrom: "2026-09-15", serviceTo: "2026-09-15" });
-        expect(await saldo(zwischenkonto)).toEqual({});
-        expect([await kz66(7), await kz66(9)]).toEqual([0, 3000]);
+        const voll = { "VSt:1000": 1000, "VSt:2000": 2000 };
+        // Ist (haben-at#44): Die Ausführung gibt nichts frei, nur die Zahlung, auch die Vorkasse (§ 12 Abs. 1 Z 1 lit. b UStG 1994)
+        const ist = versteuerung === "ist";
+        expect(await saldo(zwischenkonto)).toEqual(ist ? voll : {});
+        expect([await kz66(7), await kz66(9)]).toEqual([0, ist ? 0 : 3000]);
         const zuordnung = await zahlen(id, "2026-08-03", -11_500);
-        expect([await kz66(8), await kz66(9)]).toEqual([1500, 1500]);
+        expect([await kz66(8), await kz66(9)]).toEqual([1500, ist ? 0 : 1500]);
         await stimmig(versteuerung);
         await bank.reverseAllocation(AKTEUR, zuordnung, "2026-08-20");
-        expect(await saldo(zwischenkonto)).toEqual({});
-        expect(await vorsteuer()).toEqual({ "VSt:1000": 1000, "VSt:2000": 2000 });
-        expect([await kz66(8), await kz66(9)]).toEqual([0, 3000]);
+        expect(await saldo(zwischenkonto)).toEqual(ist ? voll : {});
+        expect(await vorsteuer()).toEqual(ist ? {} : voll);
+        expect([await kz66(8), await kz66(9)]).toEqual([0, ist ? 0 : 3000]);
         await stimmig(versteuerung);
       },
       60_000,
@@ -345,10 +385,12 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer mit mehreren österreichischen Sät
           const stand = async (konto: string) => summe(await saldo(konto));
           const aufwand = core.EXPENSE_CATEGORIES.telefon[kr];
           expect([await stand(aufwand), await stand(vorsteuerKonto), await stand(k.privatentnahmen), await stand(k.verbindlichkeiten)]).toEqual(
-            kleinunternehmer ? [4200, 0, 1800, -6000] : [3500, 700, 1800, -6000],
+            // Ist (haben-at#44): die 7,00 € Vorsteuer bis zur Zahlung auf dem Zwischenkonto
+            kleinunternehmer ? [4200, 0, 1800, -6000] : [3500, versteuerung === "ist" ? 0 : 700, 1800, -6000],
           );
           await zahlen(id, "2026-07-10", -6000);
           expect(await stand(k.verbindlichkeiten)).toBe(0);
+          expect([await stand(vorsteuerKonto), await stand(zwischenkonto)]).toEqual([kleinunternehmer ? 0 : 700, 0]);
           expect(await euerVorsteuer()).toBe(kleinunternehmer ? 0 : 700);
         }
         await stimmig(versteuerung);
@@ -530,14 +572,22 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer mit mehreren österreichischen Sät
       expect([await kz66(8), await kz66(9)]).toEqual([780, 0]);
     }, 60_000);
 
+    // Ist (haben-at#44): Die Ausführung gibt bei Istbesteuerung nichts frei, die Vorsteuer wartet auf die Zahlung
+    const LAEUFE = [
+      ["soll", 1],
+      ["ist", 0],
+    ] as const;
+
     it("A3 Freigabelauf für eine Altbuchung 7,8 % mit Leistung im Folgejahr", async () => {
-      await firma("SKR03", "ist");
-      const id = await alt({ serviceFrom: "2027-01-15", serviceTo: "2027-01-15" });
-      const freigaben = await import(`${APP}/server/modules/umsatzsteuer/index.ts`);
-      vi.setSystemTime(new Date("2027-01-20T10:00:00Z"));
-      const lauf = await freigaben.runDueFreigaben("2027-01-20").finally(() => vi.useRealTimers());
-      expect(lauf).toEqual({ gebucht: 1, fehler: [] });
-      expect(id).toBeTruthy();
+      for (const [versteuerung, freigaben] of LAEUFE) {
+        await firma("SKR03", versteuerung);
+        const id = await alt({ serviceFrom: "2027-01-15", serviceTo: "2027-01-15" });
+        const umsatzsteuer = await import(`${APP}/server/modules/umsatzsteuer/index.ts`);
+        vi.setSystemTime(new Date("2027-01-20T10:00:00Z"));
+        const lauf = await umsatzsteuer.runDueFreigaben("2027-01-20").finally(() => vi.useRealTimers());
+        expect(lauf, versteuerung).toEqual({ gebucht: freigaben, fehler: [] });
+        expect(id).toBeTruthy();
+      }
     }, 60_000);
 
     it("A4 Aufheben einer vor #43 gebuchten Vorauszahlung (7,8 %)", async () => {
@@ -563,11 +613,13 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer mit mehreren österreichischen Sät
     }, 60_000);
 
     it("A3k Kontrolle: derselbe Lauf mit 20 %", async () => {
-      await firma("SKR03", "ist");
-      await altbestand(() => gebucht([satz(2000, 10_000, 2000)], { serviceFrom: "2027-01-15", serviceTo: "2027-01-15" }));
-      const freigaben = await import(`${APP}/server/modules/umsatzsteuer/index.ts`);
-      vi.setSystemTime(new Date("2027-01-20T10:00:00Z"));
-      expect(await freigaben.runDueFreigaben("2027-01-20").finally(() => vi.useRealTimers())).toEqual({ gebucht: 1, fehler: [] });
+      for (const [versteuerung, freigaben] of LAEUFE) {
+        await firma("SKR03", versteuerung);
+        await altbestand(() => gebucht([satz(2000, 10_000, 2000)], { serviceFrom: "2027-01-15", serviceTo: "2027-01-15" }));
+        const umsatzsteuer = await import(`${APP}/server/modules/umsatzsteuer/index.ts`);
+        vi.setSystemTime(new Date("2027-01-20T10:00:00Z"));
+        expect(await umsatzsteuer.runDueFreigaben("2027-01-20").finally(() => vi.useRealTimers()), versteuerung).toEqual({ gebucht: freigaben, fehler: [] });
+      }
     }, 60_000);
 
     it("A6 Storno einer Altbuchung 7,8 % geht", async () => {

@@ -75,7 +75,7 @@ const imJahr = (year: number) =>
   and(gte(schema.journalEntries.date, kalenderjahrZeitraum(year).von), lte(schema.journalEntries.date, kalenderjahrZeitraum(year).bis));
 
 /** Belege: je Konto die Buchung gegen die Zeilen aus den Angaben des Belegs */
-async function belege(year: number, q: Db | Tx, rechtsform: Rechtsform): Promise<VorgangZeile[]> {
+async function belege(year: number, q: Db | Tx, rechtsform: Rechtsform, versteuerung?: "ist" | "soll"): Promise<VorgangZeile[]> {
   const e = schema.journalEntries;
   const d = schema.documents;
   const rows = await q
@@ -140,7 +140,7 @@ async function belege(year: number, q: Db | Tx, rechtsform: Rechtsform): Promise
           getrennt.has(doc.id) ? { ...doc, payment: "bank" } : doc,
           amounts.filter((a) => a.documentId === r.doc.id),
           positionen.get(r.doc.id) ?? [],
-          { kontenrahmen: r.kontenrahmen as Kontenrahmen, rechtsform },
+          { kontenrahmen: r.kontenrahmen as Kontenrahmen, rechtsform, versteuerung: doc === r.doc ? versteuerung : undefined }, // Ist parkt (haben-at#44), der Bestand nicht
           r.doc.vorsteuerAbzug,
           eigene,
           kostenstellen,
@@ -389,9 +389,9 @@ async function erledigteIstRechnungen(year: number, q: Db | Tx): Promise<Vorgang
 
 /** Alle Vorgänge, deren Buchung im Jahr liegt, mit Abweichungen zu ihrer Buchung */
 export async function vorgangZeilen(year: number, q: Db | Tx = db): Promise<VorgangZeile[]> {
-  const [firma] = await q.select({ rechtsform: schema.company.rechtsform }).from(schema.company).limit(1);
+  const [firma] = await q.select({ rechtsform: schema.company.rechtsform, versteuerung: schema.company.versteuerung }).from(schema.company).limit(1);
   return [
-    ...(firma ? await belege(year, q, firma.rechtsform) : []),
+    ...(firma ? await belege(year, q, firma.rechtsform, firma.versteuerung) : []),
     ...(await zuordnungen(year, q)),
     ...(await kasse(year, q)),
     ...(await pauschalen(year, q)),
