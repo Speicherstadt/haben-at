@@ -433,7 +433,7 @@ Rechts erscheint der beste Treffer als **Vorschlag**, alle Gründe stehen hinter
 - **Verwendungszweck der Rechnung**, bei einer [Rechnung aus einem Fremdsystem](rechnungen.md#rechnungen-aus-einem-fremdsystem) mit eigenem Verwendungszweck (BT-83), etwa „Kd 4711 Best 2026-1042“; nicht, wenn mehrere offene Rechnungen denselben nennen;
 - **Bestellnummer im Verwendungszweck**: Zahlungsdienstleister wie Etsy nennen die Bestellnummer der Plattform (`Payment for Order #1234567890`). Sie zählt, wenn sie als externe Referenz, Bestellnummer des Kunden oder Auftragsnummer an der Rechnung steht, und nur bei exaktem Betrag, denn Gebühren nennen dieselbe Nummer;
 - **Überweisung aus Haben**, nur bei Belegen ([unten](#überweisungen-aus-haben));
-- **IBAN bekannt vom Kontakt** bzw. **IBAN des Lieferanten**. Eine IBAN aus einer E-Rechnung zählt erst, wenn du sie am Beleg bestätigt hast: Eine ausgetauschte Bankverbindung soll nicht vertrauenswürdig aussehen ([Abweichende IBAN in der E-Rechnung](belege-bezahlen.md#abweichende-iban-in-der-e-rechnung));
+- **IBAN bekannt vom Kontakt** bzw. **IBAN des Lieferanten**: Es zählen alle aktiven [Bankverbindungen](kontakte.md#bankverbindungen). Eine IBAN aus einer E-Rechnung zählt erst, wenn du sie am Beleg bestätigt oder im Kontakt gespeichert hast: Eine ausgetauschte Bankverbindung soll nicht vertrauenswürdig aussehen ([Abweichende IBAN in der E-Rechnung](belege-bezahlen.md#abweichende-iban-in-der-e-rechnung));
 - **Name passt**: gemeinsame Wörter ab drei Buchstaben, ohne Rechtsformen wie GmbH;
 - **Auf das Konto der Rechnung**, wenn die Rechnung auf ein [weiteres Zahlungskonto](rechnungen-zahlung.md#zahlungskonto) lautet;
 - **Datum passt (± 5 Tage)**, nur bei Belegen;
@@ -468,6 +468,26 @@ Belege aus einem [Dauerbeleg](belege.md#dauerbelege) (Miete, Versicherung, Leasi
 
 Haben bucht einen Dauerbeleg nie von selbst, auch nicht bei einem eindeutigen Treffer.
 
+#### Anders abgebucht als im Dauerbeleg
+
+Werden statt 49,00 € auf einmal 59,00 € abgebucht, steht am Umsatz „Dauerbeleg Software: 59,00 € statt 49,00 €“, solange der Umsatz noch ganz offen ist. Auf der [Übersicht](einrichtung.md#die-übersicht) steht dafür eine Aufgabe unter **Zu erledigen**, außer der Umsatz ist als [privat gekennzeichnet](#privates-konto-umsätze-ohne-buchungsart) oder sein Konto ist [ausgeschlossen](#fremdes-konto-ausschließen).
+
+- **Beleg prüfen** öffnet den angelegten Beleg. Trägst du dort den neuen Betrag ein und speicherst, schlägt Haben ihn zum Buchen und Zuordnen vor; bei § 13b oder innergemeinschaftlichem Erwerb buchst du auf der Belegseite.
+- **Ab jetzt 59,00 €** öffnet den Dauerbeleg mit dem neuen Betrag im Formular. Er gilt erst, wenn du speicherst, und nur für künftige Belege. Bei mehreren Positionen trägst du die neuen Beträge selbst ein. Der Knopf fehlt, wenn der Dauerbeleg beendet ist oder den Betrag schon trägt und wenn der Beleg auf § 13b oder innergemeinschaftlichen Erwerb umgestellt ist.
+
+Haben ändert, bucht und ordnet dabei nichts von selbst zu. Zum neuen Preis gehört in der Regel eine neue Rechnung.
+
+Der Hinweis erscheint nur, wenn alles davon zutrifft:
+
+- Der Ausgang geht an die IBAN, die am [Kontakt](kontakte.md) des Lieferanten steht.
+- Der Betrag weicht um höchstens die Hälfte vom Betrag des Belegs ab, bei 49,00 € also von 24,50 € bis 73,50 €.
+- Zwischen Buchungstag und Datum des Belegs liegen höchstens zehn Tage.
+- Der Beleg ist in Euro, noch nicht gebucht und wird über das Geschäftskonto bezahlt.
+- Kein anderer ungebuchter Beleg aus einem Dauerbeleg dieses Lieferanten passt genau zum Betrag. Belege, deren Datum mehr als zehn Tage nach der Buchung liegt, zählen dabei nicht.
+- Der Umsatz steht nicht unter Verdacht, doppelt importiert zu sein.
+
+Passen mehrere Dauerbelege desselben Lieferanten, nennt Haben alle, bis einer angepasst ist, und wählt keinen aus. Ist der Dauerbeleg angepasst, verschwindet die Aufgabe, und am Umsatz bleibt der alte Beleg zu prüfen.
+
 ### Regelmäßige Abbuchung: Dauerbeleg vorschlagen
 
 Bucht dieselbe Gegenpartei im gleichen Abstand denselben Betrag ab, etwa ein Abo oder eine Versicherung, steht am Umsatz **Regelmäßige Abbuchung** mit dem Intervall und dem Tag, um den die nächste zu erwarten ist. Alle Vorschläge zusammen stehen unter [Auswertungen › Verträge](auswertungen.md#verträge).
@@ -489,7 +509,7 @@ Keinen Vorschlag gibt es, wenn
 
 ### Überweisungen aus Haben
 
-Jede Überweisung einer [SEPA-Datei aus Haben](belege-bezahlen.md#überweisen-sepa-datei) trägt eine eigene Referenz (`HABEN-…`). Taucht sie in der Referenz oder im Verwendungszweck der Abbuchung wieder auf, schlägt Haben den Beleg mit „Überweisung aus Haben (HABEN-…)“ vor, auch wenn der Betrag nach Skonto nicht mehr stimmt oder die Bank den Verwendungszweck kürzt. Wurde mit Skonto überwiesen, bleibt nach **Zuordnen** der Skontobetrag offen; ihn buchst du mit **Rest … als erhaltenes Skonto** aus.
+Jede Überweisung einer [SEPA-Datei aus Haben](belege-bezahlen.md#überweisen-sepa-datei) trägt eine eigene Referenz (`HABEN-…`). Taucht die eines Belegs in der Referenz oder im Verwendungszweck der Abbuchung wieder auf, schlägt Haben den Beleg mit „Überweisung aus Haben (HABEN-…)“ vor, auch wenn der Betrag nach Skonto nicht mehr stimmt oder die Bank den Verwendungszweck kürzt. Wurde mit Skonto überwiesen, bleibt nach **Zuordnen** der Skontobetrag offen; ihn buchst du mit **Rest … als erhaltenes Skonto** aus. [Lohnzahlungen](lohn.md#zahlungen-vorbereiten) ordnest du von Hand zu.
 
 ### Lastschriften aus Haben
 
@@ -541,7 +561,9 @@ Unter **Zugeordnet** führt „Buchung vom …“ zur Buchung im [Journal](buchh
 
 Ein Umsatz kann auf mehrere Posten verteilt werden: Betrag verringern, zuordnen, dann für den Rest den nächsten Posten wählen. Rechts steht dann „Noch offen: …“, in der Liste „Teilweise“. Umgekehrt kann eine Rechnung über mehrere Zahlungen bezahlt werden; sie steht bis zum vollen Betrag als „Teilbezahlt“ bzw. „Überfällig“ in der [Rechnungsliste](rechnungen.md#rechnungsliste-und-status). Mehr als den offenen Teil von Umsatz und Posten ordnet Haben nicht zu. Hat sich der offene Betrag inzwischen geändert, etwa in einem zweiten Tab, lehnt Haben **Zuordnen** und **Buchen** ab und nennt den neuen.
 
-Beim ersten Zahlungseingang auf eine Rechnung merkt sich Haben die IBAN der Gegenseite am Kontakt, wenn dort noch keine steht, nicht aber bei einer [Zuordnung ohne Klick](#eindeutige-zahlungseingänge-automatisch-zuordnen). Spätere Zahlungen bekommen dadurch den Grund „IBAN bekannt vom Kontakt“.
+Beim ersten Zahlungseingang auf eine Rechnung merkt sich Haben die IBAN der Gegenseite am Kontakt, wenn dort noch keine Bankverbindung steht, nicht aber bei einer [Zuordnung ohne Klick](#eindeutige-zahlungseingänge-automatisch-zuordnen). Spätere Zahlungen bekommen dadurch den Grund „IBAN bekannt vom Kontakt“.
+
+Zahlt ein Kunde später von einer IBAN, die sein Kontakt nicht kennt, steht das unter **Zugeordnet**. Mit **Im Kontakt speichern** nimmst du sie als weitere oder bevorzugte [Bankverbindung](kontakte.md#bankverbindungen) auf; geprüft hast du sie vorher über einen bekannten Weg. Das Angebot fehlt bei einem Sammelkontakt, bei abgetretenen Forderungen, bei Rechnungen verschiedener Kunden und bei der IBAN eines eigenen Kontos.
 
 ### Aufteilen (Splitbuchung)
 
@@ -612,6 +634,7 @@ Gibt es keinen passenden offenen Posten oder steht er schon bei einem anderen Um
 - **Gegenkonto ist ein eigenes Konto** (Gegen-IBAN gehört zu einem deiner Konten): Geldtransit; ist das Gegenkonto ein Privatkonto, Privat (auf dem Privatkonto selbst gibt es keinen Vorschlag). Das [private Konto eines Zahlungsdienstleisters](bank-zahlungsdienstleister.md#privat-genutztes-konto) hat keine IBAN; dort zählen Name des Anbieters und Gegenbetrag.
 - **Steuerkonto, Gegenpartei ist das Finanzamt** (Finanzamt, Finanzkasse, Landeshauptkasse, Bundeskasse und ähnliche) **und der Verwendungszweck nennt die Umsatzsteuer** („USt“, „Umsatzsteuer“, „Voranmeldung“): Umsatzsteuer-Voranmeldung (Zahlung oder Erstattung); nennt er die Sondervorauszahlung („Sondervorauszahlung“, „SVZ“, „1/11“), stattdessen Sondervorauszahlung bei Dauerfristverlängerung (Zahlung oder Erstattung). Nennt er eine andere Steuer oder gar keine, gibt es keinen Vorschlag: Auf dem Steuerkonto liegt oft auch die Rücklage für die private Einkommensteuer. Auf anderen Konten schlägt Haben die Umsatzsteuer nie vor.
 - **Abbuchung der Minijob-Zentrale** (Knappschaft-Bahn-See), höchstens über die offenen SV-Beiträge aus den festgeschriebenen Lohnabrechnungen: SV-Beiträge an Krankenkasse oder Minijob-Zentrale. In der Liste ohne Markierfeld.
+- **Einzahlung auf das Stammkapital** einer GmbH oder UG, solange die [gebuchte Einlage](gmbh.md#stammkapital-und-eröffnungsbilanz) offen ist: ein Eingang genau über den offenen Betrag, ein kleinerer nur, wenn der Verwendungszweck die Einlage nennt („Stammkapital“, „Stammeinlage“, „Einlage“). Gebucht wird gegen das Gesellschafter-Verrechnungskonto.
 
 Findet Haben auf dem anderen Konto die Gegenbuchung (umgekehrter Betrag, höchstens fünf Tage auseinander, noch offen), bucht **Beide Seiten als Geldtransit buchen** beide Umsätze über das Geldtransitkonto (1360 bzw. 1460), wo sie sich aufheben. Mehrere Überträge mit eindeutiger Gegenbuchung bestätigst du [gemeinsam](#vorschläge-bestätigen).
 
@@ -659,7 +682,7 @@ Auch beim [Darlehen](bank-steuern-darlehen.md#darlehen) wählst du KOST1 und KOS
 - **Kapitalertragsteuer an das Finanzamt (Ausschüttung)**, nur GmbH und UG.
 - **Lohn/Gehalt an Mitarbeiter**, **Lohnsteuer-Anmeldung (Zahlung oder Erstattung)**, **SV-Beiträge an Krankenkasse oder Minijob-Zentrale**: bezahlen eine festgeschriebene [Lohnabrechnung](lohn.md#buchung). Eine Lastschrift des Finanzamts über genau den Gesamtbetrag einer übermittelten [Lohnsteuer-Anmeldung](lohn.md#lohnsteuer-anmeldung) schlägt Haben als „Lohnsteuer-Anmeldung (Zahlung oder Erstattung)“ vor.
 
-Eine **Spende** vom Geschäftskonto ist im Einzelunternehmen eine Entnahme, abziehbar privat als Sonderausgabe (§ 10b EStG). Haben bucht sie auf „Zuwendungen, Spenden“ (SKR03 1840, SKR04 2250); die Summe trägst du mit der Zuwendungsbestätigung in Mein ELSTER als Sonderausgabe ein. In GmbH und UG gibt es die Auswahl nicht: Dort ist eine Spende Aufwand mit eigenem Abzug (§ 9 Abs. 1 Nr. 2 KStG).
+Eine **Spende** vom Geschäftskonto ist im Einzelunternehmen eine Entnahme, abziehbar privat als Sonderausgabe (§ 10b EStG). Haben bucht sie auf „Zuwendungen, Spenden“ (SKR03 1840, SKR04 2250); die Summe trägst du mit der Zuwendungsbestätigung in Mein ELSTER als Sonderausgabe ein. In GmbH und UG gibt es die Auswahl nicht: Dort ist eine Spende Aufwand mit eigenem Abzug (§ 9 Abs. 1 Nr. 2 KStG). Bekommt deine gemeinnützige GmbH oder UG eine Spende, buchst du sie als [Spende (erhalten)](#spende-und-zuschuss).
 
 **Mahngebühren und Verzugszinsen an Lieferanten:** Zahlst du sie mit der Rechnung, teilst du die Abbuchung mit **Aufteilen** auf den Beleg und „Mahngebühren an Lieferanten (gezahlt)“ bzw. Verzugszinsen auf. Beides ist Aufwand ohne Vorsteuer, weil kein Entgelt für eine Leistung; die Zinsen stehen in der EÜR als übrige Schuldzinsen (§ 4 Abs. 4a EStG).
 
@@ -716,6 +739,7 @@ Gebucht wird nur auf eine Kategorie, nicht frei auf ein Konto mit Steuerschlüss
 | Steuerfreie Erlöse (§ 4 Nr. 8–29 UStG) | 8100 | 4100 | Kz 48 im Leistungszeitraum | Umsatzsteuerfreie Betriebseinnahme im Zahlungsjahr |
 | Nicht steuerbare Einnahme (z. B. Schadenersatz) | 2742 | 4970 | – | [Nicht steuerbare Betriebseinnahme](auswertungen.md#bruttomethode) |
 | Karten-Cashback | [8603](https://www.datev.de/content/dam/markenassets/themen-und-produktgruppen/zielgruppen/mandant/unternehmer/branche/bau/11174%20SKR03%20BilrUg.pdf#page=27) | [4830](https://www.datev.de/content/dam/markenassets/themen-und-produktgruppen/zielgruppen/mandant/unternehmer/branche/bau/11175%20SKR04%20BilrUg.pdf#page=17) | – | [Nicht steuerbare Betriebseinnahme](auswertungen.md#bruttomethode) |
+| Spende (erhalten), Zuschuss (ohne Gegenleistung), nur mit [Sphären](buchhaltung.md#sphären) | 8603 | 4830 | – | entfällt (GmbH und UG) |
 | Ausgabekategorie, z. B. Telefon | Konto der Kategorie ([Belegkategorien](buchhaltung.md#aufwandskonten-der-belegkategorien)) | ebenso | keine Vorsteuer | Ausgabe brutto in der Zeile der Kategorie |
 
 Für Buchungsjahre bis 2024 steht statt 8192 bzw. 4184 das Konto 8195 bzw. 4185 ([Neue Ausgabe des Kontenrahmens](buchhaltung.md#neue-ausgabe-des-kontenrahmens)).
@@ -737,6 +761,7 @@ Für Buchungsjahre bis 2024 steht statt 8192 bzw. 4184 das Konto 8195 bzw. 4185 
 - **Steuerfreie Erlöse nach § 4 UStG:** Wähle die Kategorie für einen Zahlungseingang, der eine bereits erbrachte steuerfreie Leistung im Inland vollständig bezahlt. Gib **Befreiungsvorschrift** und **Leistungsdatum** ein und bestätige den vollständigen Betrag. Bei einer Aufteilung muss der erfasste Anteil die Leistung vollständig bezahlen. Bei § 4 Nr. 8 Buchstabe a–h, Nr. 9 Buchstabe a und Nr. 10 gibst du zusätzlich an, ob es ein Hilfsumsatz ist. An- und Teilzahlungen erfasst du über die [Rechnung](rechnungen.md). [§ 19 Abs. 2 UStG](https://www.gesetze-im-internet.de/ustg_1980/__19.html) · [Amtliche Anleitung zur Voranmeldung, Zeile 23](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/2025-12-29-vordruckmuster-USt-voranmeldung-2026.pdf?__blob=publicationFile&v=7#page=10)
 - **Nicht steuerbare Einnahme:** für betrieblichen Schadenersatz und vergleichbare Entschädigungen ohne Leistungsaustausch, auch als Kleinunternehmer; prüfe das anhand der Abrechnung. Sie zählt weder in der Voranmeldung noch im Gesamtumsatz nach § 19 UStG. [UStAE 1.3 Abs. 1](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/Umsatzsteuer-Anwendungserlass-aktuell.pdf?__blob=publicationFile&v=57#page=31) · [BMF-Schreiben zur Anlage EÜR 2026](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2026-09-01-anlage-EUER-2026.pdf?__blob=publicationFile&v=4#page=15)
 - **Karten-Cashback:** für eine eigenständige betriebliche Gutschrift des Kartenanbieters ohne Leistungsaustausch. Sie erhöht den Gewinn und bleibt außerhalb der Voranmeldung und des Gesamtumsatzes nach § 19 UStG ([§ 1 Abs. 1 Nr. 1 UStG](https://www.gesetze-im-internet.de/ustg_1980/__1.html), [§ 19 Abs. 2 UStG](https://www.gesetze-im-internet.de/ustg_1980/__19.html)). Für eine Erstattung von Kartenentgelten oder einen Preisnachlass des Lieferanten gilt die zugehörige Ausgabe als Ausgangspunkt.
+- **Spende (erhalten)** und **Zuschuss (ohne Gegenleistung):** nur mit eingeschalteten Sphären, siehe [Spende und Zuschuss](#spende-und-zuschuss).
 - **Ausgaben:** brutto als Aufwand, ohne Vorsteuer: Die Vorsteuer darfst du nur mit einer Rechnung abziehen (§ 15 Abs. 1 Satz 1 Nr. 1 Satz 2 UStG). Hast du eine, buche sie als [Beleg](belege.md). Nicht direkt buchen lassen sich Anlagegüter und geringwertige Wirtschaftsgüter (Anlagenverzeichnis), die Einfuhrumsatzsteuer (Bescheid des Zolls), Bewirtung (Bewirtungsbeleg, § 4 Abs. 5 Satz 1 Nr. 2 Satz 2 EStG) und Geschenke (Empfänger, § 4 Abs. 7 EStG).
 - Bei regulären direkt gebuchten Erlösen und sonstigen betrieblichen Erträgen bucht eine Zahlung in Gegenrichtung, etwa die Erstattung an einen Privatkunden, die Seiten umgekehrt. Sie mindert im Monat der Erstattung die Einnahme und gegebenenfalls die Umsatzsteuer.
 
@@ -745,6 +770,24 @@ Bei steuerfreien Erlösen zählt für die Umsatzsteuer das Leistungsdatum. Ist d
 **Externen Beleg anhängen** — Öffne den gebuchten Umsatz und wähle unter **Zugeordnet** beim steuerfreien Teil **Beleg hochladen (PDF)**. Die Datei (bis 20 MB) bleibt auch nach einer Aufhebung an der ursprünglichen Zuordnung. Sie löst keine weitere Buchung aus.
 
 Kategorie, Steuersatz und eigenes Aufwandskonto stehen an der Zuordnung, gesperrt und versiegelt. Bei steuerfreien Erlösen bewahrt die Zuordnung auch Befreiungsvorschrift, Leistungsdatum und gegebenenfalls die Angabe zum Hilfsumsatz. Bei einer Aufhebung übernimmt die Gegenzeile diese Angaben. Direkt auf Erlöse oder sonstige betriebliche Erträge gebuchte Umsätze erscheinen in den Quellen der [Voranmeldung](umsatzsteuer.md#quellen-aufklappen) als „Direktbuchung“.
+
+### Spende und Zuschuss
+
+Für eine steuerbegünstigte GmbH oder UG mit eingeschalteten [Sphären](buchhaltung.md#sphären) stehen unter **Einnahme oder Ausgabe (Kategorie, Steuersatz)** zwei weitere Kategorien:
+
+- **Spende (erhalten):** Geld ohne Gegenleistung. Beispiel: Eine Nachbarin überweist 50,00 € für die Jugendarbeit.
+- **Zuschuss (ohne Gegenleistung):** Geld für die laufende Arbeit. Beispiel: Die Stadt überweist 500,00 € für das laufende Jahr und bekommt dafür keine Leistung.
+
+Beides ist kein Umsatz und steht weder in der Voranmeldung noch im Gesamtumsatz nach § 19 UStG ([§ 1 Abs. 1 Nr. 1 UStG](https://www.gesetze-im-internet.de/ustg_1980/__1.html), [UStAE 10.2 Abs. 7](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/Umsatzsteuer-Anwendungserlass-aktuell.pdf?__blob=publicationFile&v=57#page=445)). Bar erhaltenes Geld trägst du [in der Kasse](kasse.md#bareinnahme-ohne-rechnung) ein.
+
+Nicht hierher gehören:
+
+- **Sponsoring mit Gegenleistung**, etwa Werbung auf dem Plakat: Schreibe eine [Rechnung](rechnungen.md) oder buche Erlöse.
+- **Zuschüsse als Bezahlung** für eine Leistung an den Geldgeber oder an andere, etwa ein Betrag je Teilnehmer, der den Kurspreis senkt ([UStAE 10.2 Abs. 2 bis 6](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/Umsatzsteuer-Anwendungserlass-aktuell.pdf?__blob=publicationFile&v=57#page=442)): ebenso.
+- **Investitionszuschüsse** für eine Anschaffung: Kläre die Buchung mit der Steuerberatung.
+- **Rückzahlbare Mittel:** Sie sind ein [Darlehen](bank-steuern-darlehen.md#darlehen).
+
+Gebucht wird auf „Sonstige betriebliche Erträge“ (SKR03 8603, SKR04 4830). Diese Konten sind eine Vorgabe von Haben, stimme sie mit deiner Steuerberatung ab. Die Art steht vorn im Buchungstext, auch im DATEV-Export. Unter **Auswertungen** nennt die [Berechnungsgrundlage](auswertungen.md#gesamtumsatz-nach--19-ustg) jede Spende und jeden Zuschuss getrennt von Schadenersatz und Erlösen; du findest sie dort mit **Einordnung** „Ausgenommen“.
 
 ## Weiter
 

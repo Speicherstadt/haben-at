@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { day, fakeEigeneSeite, firstLink, SESSION, YEAR } from "./daten.ts";
+import { BELEG_GRUNDBESTAND, day, fakeEigeneSeite, firstLink, SESSION, YEAR } from "./daten.ts";
 import { bilder, gehe, warteAufHydrierung } from "./warten.ts";
 
 /**
@@ -13,12 +13,13 @@ test.use({ storageState: SESSION });
 async function routes(page: Page): Promise<[string, string | null][]> {
   const details = {
     rechnung: await firstLink(page, "/rechnungen", /^\/rechnungen\/[0-9a-f-]{36}$/),
-    beleg: await firstLink(page, "/belege", /^\/belege\/[0-9a-f-]{36}$/),
+    beleg: await firstLink(page, BELEG_GRUNDBESTAND, /^\/belege\/[0-9a-f-]{36}$/),
     kontakt: await firstLink(page, "/kontakte", /^\/kontakte\/[0-9a-f-]{36}$/),
     eigeneSeite: await firstLink(page, "/einstellungen?bereich=seiten", /^\/seiten\/[0-9a-f-]{36}$/),
     mitarbeiter: await firstLink(page, "/lohn", /^\/lohn\/mitarbeiter\/[0-9a-f-]{36}$/),
     dauerbeleg: await firstLink(page, "/dauerbelege", /^\/dauerbelege\/[0-9a-f-]{36}$/),
   };
+  const kontaktId = details.kontakt?.split("/").at(-1);
   const month = Number(day(-12).slice(5, 7));
   return [
     ["uebersicht", "/"],
@@ -30,6 +31,7 @@ async function routes(page: Page): Promise<[string, string | null][]> {
     ["lieferscheine", "/lieferscheine"],
     ["rechnung", details.rechnung],
     ["mahnwesen", "/rechnungen/mahnwesen"],
+    ["mahnwesen-freigeben", "/rechnungen/mahnwesen/freigeben"],
     ["wiederkehrend", "/rechnungen/wiederkehrend"],
     ["freigeben", "/rechnungen/freigeben"],
     ["lastschriften", "/lastschriften"],
@@ -43,7 +45,9 @@ async function routes(page: Page): Promise<[string, string | null][]> {
     ["dauerbeleg", details.dauerbeleg],
     ["ueberweisungen", "/ueberweisungen"],
     ["pauschalen", "/pauschalen"],
+    ["fahrtenbuch", "/fahrtenbuch"],
     ["kasse", "/kasse"],
+    ["kasse-zaehlen", "/kasse/zaehlen"],
     ["darlehen", "/darlehen"],
     ["bank", "/bank"],
     ["bank-auszuege", "/bank/auszuege"],
@@ -79,6 +83,7 @@ async function routes(page: Page): Promise<[string, string | null][]> {
     ["vorpruefung", `/auswertungen/vorpruefung?monat=${YEAR}-01`],
     ["kunden", `/auswertungen/kunden?jahr=${YEAR}`],
     ["kontakte", "/kontakte"],
+    ["offene-rechnungen", details.kontakt && `/kontakte/${kontaktId}/offene-rechnungen`],
     ["kontakt", details.kontakt],
     ["archiv", "/archiv"],
     ["archiv-auftraege", "/archiv?ansicht=auftraege"],
@@ -677,7 +682,7 @@ test("Übersicht: Die Spalte der Rechnungsnummer ist so breit wie die längste N
 });
 
 test("Beleg am Handy: Blättern in einer Zeile, Position mittig, nichts ragt aus dem Bild", async ({ page }) => {
-  const beleg = await firstLink(page, "/belege", /^\/belege\/[0-9a-f-]{36}$/);
+  const beleg = await firstLink(page, BELEG_GRUNDBESTAND, /^\/belege\/[0-9a-f-]{36}$/);
   for (const width of [320, 375]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(beleg!);

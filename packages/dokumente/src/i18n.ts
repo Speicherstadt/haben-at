@@ -110,6 +110,8 @@ export const TEXTS = {
     alternativeLabel: (position: string) => `Alternative zu Pos. ${position}`,
     /** Unter dem Betrag optionaler und alternativer Positionen (#358) */
     notInTotal: "nicht in der Angebotssumme",
+    /** Artikelbild einer Position im Text neben der Vorschau (#3342) */
+    image: "Bild",
     plan: {
       title: "Zahlungsplan",
       columns: { label: "Zahlung", due: "Fällig bei", share: "Anteil", amount: "Betrag" },
@@ -152,7 +154,9 @@ export const TEXTS = {
     percent: (percent: number) => formatPercent(percent),
     quoteValid: (date: string) => SATZ_VORGABE.angebot.replace("{gueltig}", date),
     girocodeText: (number: string) => `Rechnung ${number}`,
-    /** Entwurfs-PDF: Vermerk über jeder Seite und statt der Nummer, Platzhalter des GiroCodes, Teil des Dateinamens */
+    /** Beschriftung am QR-Code des Zahlungslinks (#1912) */
+    paymentLink: "Online bezahlen",
+    /** Entwurfs-PDF: Vermerk über jeder Seite und statt der Nummer, Platzhalter der QR-Codes, Teil des Dateinamens */
     draft: { mark: "ENTWURF", girocode: "erscheint im endgültigen PDF", file: "Entwurf" },
     phone: "Tel.",
     accountHolder: "Kontoinhaber",
@@ -249,6 +253,7 @@ export const TEXTS = {
     optionalLabel: "Optional",
     alternativeLabel: (position: string) => `Alternative to item ${position}`,
     notInTotal: "not included in the quote total",
+    image: "Image",
     plan: {
       title: "Payment schedule",
       columns: { label: "Payment", due: "Due on", share: "Share", amount: "Amount" },
@@ -287,6 +292,7 @@ export const TEXTS = {
     percent: (percent: number) => `${new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 }).format(percent / 100)}%`,
     quoteValid: (date: string) => `This quote is valid until ${date}. We look forward to your order.`,
     girocodeText: (number: string) => `Invoice ${number}`,
+    paymentLink: "Pay online",
     draft: { mark: "DRAFT", girocode: "appears in the final PDF", file: "Draft" },
     phone: "Phone",
     accountHolder: "Account holder",
