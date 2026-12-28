@@ -15,6 +15,10 @@ const offen = (hinweis: string): EuerZuordnungAT => ({ art: "unbekannt", hinweis
 const nichtUnterstuetzt = (hinweis: string): EuerZuordnungAT => ({ art: "nicht-unterstuetzt", hinweis });
 
 const REISEKOSTEN = "Neben der Pauschale abziehbar sind ersetzte eigene Reisekosten, Ersätze an Beschäftigte und die Hälfte einer Zeitkarte, sonst abgegolten";
+// Rz 4124
+const FUER_KUNDEN = abgegolten(
+  "Für Kunden Eingekauftes, etwa Hosting, kann als Fremdlohn neben der Pauschale abziehbar sein; dann herausrechnen und als eigene Ausgabe angeben",
+);
 const NUR_DEUTSCH = nichtUnterstuetzt("Gibt es in Österreich nicht; solange der Betrag gebucht ist, stimmt der Gewinn nicht");
 const NUR_BILANZ = nichtUnterstuetzt("Diese Zeile gibt es nur bei GmbH und UG, sie ermitteln den Gewinn nicht mit der EAR");
 const KEINE_AUSGABE = nichtUnterstuetzt("Diese Kategorie führt Haben nicht als abziehbare Ausgabe der EÜR");
@@ -70,8 +74,8 @@ export const EUER_ZUORDNUNG_AT: Readonly<Record<EuerLineKey, EuerZuordnungAT>> =
   "ausgabe:buchfuehrung": { art: "steuerberatung", hinweis: "Sonderausgabe nur bei Zahlung an berufsrechtlich befugte Personen" },
 
   // Rz 4127b
-  "ausgabe:software": ABGEGOLTEN,
-  "ausgabe:edv": ABGEGOLTEN,
+  "ausgabe:software": FUER_KUNDEN,
+  "ausgabe:edv": FUER_KUNDEN,
   "ausgabe:reparatur": ABGEGOLTEN,
   "ausgabe:miete": ABGEGOLTEN,
   "ausgabe:arbeitszimmer": abgegolten("Betrag nach deutschem Recht; in Österreich gilt § 20 Abs. 1 Z 2 lit. d EStG 1988"),
@@ -99,7 +103,10 @@ export const EUER_ZUORDNUNG_AT: Readonly<Record<EuerLineKey, EuerZuordnungAT>> =
   "ausgabe:kfzReparatur": ABGEGOLTEN,
   "ausgabe:kfzLeasing": ABGEGOLTEN,
   "ausgabe:kfzSonstige": ABGEGOLTEN,
-  "ausgabe:versicherung": ABGEGOLTEN,
+  // Rz 4126
+  "ausgabe:versicherung": abgegolten(
+    "Eigene Pflichtversicherung (SVS) und Selbständigenvorsorge sind neben der Pauschale abziehbar; sind sie hier gebucht, aus dieser Zeile herausrechnen und als eigene Ausgabe angeben",
+  ),
   "pauschale:homeoffice": NUR_DEUTSCH,
   "pauschale:entfernung": NUR_DEUTSCH,
   "pauschale:arbeitszimmer": NUR_DEUTSCH,

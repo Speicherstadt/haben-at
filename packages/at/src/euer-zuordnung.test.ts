@@ -38,9 +38,9 @@ describe("Zuordnung der EÜR-Zeilen (EStR 2000 Rz 4109, 4110 und 4116a bis 4127b
     ],
     [
       "abgegolten", // Rz 4127b
-      "software edv reparatur miete arbeitszimmer* geraeteMiete geraeteLeasing hardware* telefon internet buero entsorgung literatur fortbildung porto " +
+      "software* edv* reparatur miete arbeitszimmer* geraeteMiete geraeteLeasing hardware* telefon internet buero entsorgung literatur fortbildung porto " +
         "ausgangsfrachten werbung bewirtung* geschenke* beratung geldverkehr kfzBetrieb kfzVersicherung kfzSteuer kfzReparatur kfzLeasing kfzSonstige " +
-        "versicherung afa* gwg* sammelposten* restbuchwert* steuerNebenleistungen schuldzinsenAnlage schuldzinsen",
+        "versicherung* afa* gwg* sammelposten* restbuchwert* steuerNebenleistungen schuldzinsenAnlage schuldzinsen",
     ],
     [
       "nicht-unterstuetzt",
@@ -93,6 +93,17 @@ describe("Angaben für den Vergleich aus der EÜR", () => {
         { zeile: "ausgabe:fremdleistung", hinweis: EUER_ZUORDNUNG_AT["ausgabe:fremdleistung"].hinweis },
         { zeile: "afa", hinweis: EUER_ZUORDNUNG_AT.afa.hinweis },
       ],
+    });
+  });
+
+  it.each<[EuerLineKey, string]>([
+    ["ausgabe:software", "Fremdlohn"], // EStR 2000 Rz 4124
+    ["ausgabe:edv", "Fremdlohn"],
+    ["ausgabe:versicherung", "SVS"], // Rz 4126
+  ])("lässt %s abgegolten und weist auf %s hin", (zeile, stichwort) => {
+    expect(uebernimm({ einnahmenSteuerpflichtig: 100_000, [zeile]: 5_000 })).toMatchObject({
+      ausgaben: [ausgabe(zeile, "abgegolten", 5_000)],
+      hinweise: [{ zeile, hinweis: expect.stringContaining(stichwort) }],
     });
   });
 
@@ -199,6 +210,7 @@ describe("Zusammen mit dem Vergleich", () => {
       umsatz: 20_000_000,
       betriebseinnahmen: angaben.betriebseinnahmen,
       ausgaben: angaben.ausgaben,
+      grundfreibetragAndererBetriebe: 0,
     });
   };
   // EStR 2000 Rz 4132: dieselben Beträge, die Haben als Bruttomethode mit Zeilen der Umsatzsteuer führt

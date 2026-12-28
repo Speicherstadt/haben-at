@@ -26,6 +26,7 @@ const vergleiche = (aenderung: Partial<BasispauschalierungVergleichEingabeAT> = 
     betriebseinnahmen: umsatz,
     umsatz,
     ausgaben: [],
+    grundfreibetragAndererBetriebe: 0,
     ...aenderung,
   });
 };
@@ -45,7 +46,7 @@ describe("Vergleich des vorläufigen Gewinns (§ 17 Abs. 1 EStG 1988, EStR 2000 
       status: "verglichen",
       rechtsstand: 2026,
       betriebseinnahmen: 6_000_000,
-      ear: { betriebsausgaben: 1_700_000, vorlaeufigerGewinn: 4_300_000 },
+      ear: { betriebsausgaben: 1_700_000, vorlaeufigerGewinn: 4_300_000, grundfreibetrag: 495_000, gewinnNachGrundfreibetrag: 3_805_000 },
       basispauschalierung: {
         status: "berechnet",
         bemessungsgrundlage: 6_000_000,
@@ -56,6 +57,8 @@ describe("Vergleich des vorläufigen Gewinns (§ 17 Abs. 1 EStG 1988, EStR 2000 
         zusaetzlicheAusgaben: 1_200_000,
         sonderausgabenSteuerberatung: 0,
         vorlaeufigerGewinn: 3_900_000,
+        grundfreibetrag: 495_000,
+        gewinnNachGrundfreibetrag: 3_405_000,
       },
       vergleich: { niedrigererGewinn: BASIS, differenz: 400_000 },
       folgejahrUmsatzgrenzeUeberschritten: null,
@@ -275,6 +278,75 @@ describe("Umsatzgrenze im Folgejahr (§ 17 Abs. 2 Z 2 EStG 1988)", () => {
   });
 });
 
+describe("Grundfreibetrag (§ 10 Abs. 1 Z 2, 3 und 6 EStG 1988)", () => {
+  /** Ohne Ausgaben ist der Gewinn der EAR gleich den Betriebseinnahmen. */
+  const nurEar = (gewinn: number, aenderung: Partial<BasispauschalierungVergleichEingabeAT> = {}) =>
+    vergleiche({ umsatz: 0, betriebseinnahmen: gewinn, ...aenderung });
+
+  it.each([2024, 2025, 2026, 2027])("%i: 15 Prozent des Gewinns, höchstens 4.950 €", (jahr) => {
+    const freibetrag = (gewinn: number) => {
+      const ergebnis = nurEar(gewinn, { jahr });
+      return ergebnis.status === "verglichen" ? ergebnis.ear.grundfreibetrag : ergebnis;
+    };
+    // 15 % von 10 Cent sind 1,5 Cent
+    expect([0, 10, 3_299_996, 3_300_000, 3_300_001, 50_000_000].map(freibetrag)).toEqual([0, 2, 494_999, 495_000, 495_000, 495_000]);
+  });
+
+  it.each<[string, number, number, Angabe[], [number, number, number], [number, number, number]]>([
+    // Gewinn, Grundfreibetrag und Rest: mit tatsächlichen Ausgaben, mit der Pauschale
+    [
+      "verschieden hoch unter 33.000 € (EStR 2000 Rz 3705, Beispiel 2)",
+      3_000_000,
+      6_666_667,
+      [],
+      [3_000_000, 450_000, 2_550_000],
+      [2_000_000, 300_000, 1_700_000],
+    ],
+    ["keiner bei Verlust (Rz 3705, Beispiel 1)", 1_000_000, 1_000_000, [["abgegolten", 100_000], ["pflichtversicherung", 1_200_000]], [-300_000, 0, -300_000], [-350_000, 0, -350_000]], // biome-ignore format: Tabelle
+    ["Verlust nur in der EAR", 1_000_000, 1_000_000, [["abgegolten", 1_200_000]], [-200_000, 0, -200_000], [850_000, 127_500, 722_500]],
+  ])("%s", (_fall, betriebseinnahmen, umsatz, angaben, ear, basis) => {
+    const werte = ([vorlaeufigerGewinn, grundfreibetrag, gewinnNachGrundfreibetrag]: number[]) => ({
+      vorlaeufigerGewinn,
+      grundfreibetrag,
+      gewinnNachGrundfreibetrag,
+    });
+    expect(vergleiche({ betriebseinnahmen, umsatz, ausgaben: ausgaben(2026, ...angaben) })).toMatchObject({
+      ear: werte(ear),
+      basispauschalierung: werte(basis),
+      vergleich: { differenz: Math.abs(ear[0] - basis[0]) }, // vor dem Freibetrag
+    });
+  });
+
+  // EStR 2000 Rz 3715: Betrieb A mit 40.000 €, Betrieb B mit 10.000 € Gewinn
+  it.each([
+    ["A", 4_000_000, 0, 495_000, 3_505_000],
+    ["A", 4_000_000, 150_000, 345_000, 3_655_000],
+    ["A", 4_000_000, 99_000, 396_000, 3_604_000],
+    ["B", 1_000_000, 345_000, 150_000, 850_000],
+    ["B", 1_000_000, 396_000, 99_000, 901_000],
+    ["B", 1_000_000, 495_000, 0, 1_000_000],
+  ])("Betrieb %s mit %i Cent Gewinn, %i Cent in anderen Betrieben verbraucht", (_betrieb, gewinn, anderswo, grundfreibetrag, gewinnNachGrundfreibetrag) => {
+    const erwartet = { vorlaeufigerGewinn: gewinn, grundfreibetrag, gewinnNachGrundfreibetrag };
+    expect(nurEar(gewinn, { grundfreibetragAndererBetriebe: anderswo })).toMatchObject({ ear: erwartet, basispauschalierung: erwartet });
+  });
+
+  it("bleibt offen, wenn der Verbrauch anderer Betriebe unbekannt ist, der Vergleich läuft weiter", () => {
+    const offen = { grundfreibetrag: null, gewinnNachGrundfreibetrag: null };
+    expect(vergleiche({ ausgaben: BEISPIEL, grundfreibetragAndererBetriebe: "unbekannt" })).toMatchObject({
+      ear: { vorlaeufigerGewinn: 4_300_000, ...offen },
+      basispauschalierung: { vorlaeufigerGewinn: 3_900_000, ...offen },
+      vergleich: { niedrigererGewinn: BASIS, differenz: 400_000 },
+    });
+  });
+
+  it("steht in der EAR auch zu, wenn die Pauschalierung nicht zulässig ist", () => {
+    expect(vergleiche({ vorjahr: UEBER_DER_GRENZE })).toMatchObject({
+      ear: { grundfreibetrag: 495_000, gewinnNachGrundfreibetrag: 5_505_000 },
+      basispauschalierung: { status: "nicht-zulaessig" },
+    });
+  });
+});
+
 describe("Eröffnung oder Übernahme im verglichenen Jahr", () => {
   it.each([{ art: "neugruendung" }, { art: "einzelrechtsnachfolge" }, { art: "gesamtrechtsnachfolge", umsatz: 10_000_000 }] as const)(
     "$art: zulässig ohne Betrieb im Vorjahr, offen bei unbekanntem Vorjahr",
@@ -367,6 +439,10 @@ describe("Nicht unterstützte Jahre und ungültige Eingaben", () => {
     ["earAbziehbar", { ausgaben: ausgaben(2026, ["waren", 100], ["abgegolten", 100, { earAbziehbar: 50 }]) }, "a2"], // nur bei der Zeitkarte
     ["summe", { ausgaben: ausgaben(2026, ["abgegolten", Number.MAX_SAFE_INTEGER], ["abgegolten", 1]) }],
     ["gewaehlteMethode", { gewaehlteMethode: "buchfuehrung" }],
+    ...[-1, 495_001, 0.5, Number.NaN, "0", undefined].map((falsch): [string, object] => [
+      "grundfreibetragAndererBetriebe",
+      { grundfreibetragAndererBetriebe: falsch },
+    ]),
   ])("weist zurück: %s, %o", (feld, aenderung, ausgabeId) => {
     expect(vergleiche(aenderung as Partial<BasispauschalierungVergleichEingabeAT>)).toEqual({
       status: "ungueltige-eingabe",

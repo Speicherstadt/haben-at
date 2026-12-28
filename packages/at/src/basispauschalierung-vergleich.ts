@@ -1,4 +1,4 @@
-import type { BasisPoints, Cents } from "@haben/core";
+import { type BasisPoints, type Cents, roundHalfAwayFromZero } from "@haben/core";
 import {
   type BasispauschalierungUmsatzgrenzePruefungAT,
   type BasispauschalierungVorjahrAT,
@@ -56,6 +56,11 @@ export interface BasispauschalierungVergleichEingabeAT {
   umsatz: Cents;
   /** Alle Betriebsausgaben mit dem Betrag, der bei tatsächlichen Betriebsausgaben abziehbar ist, die Zeitkarte mit den ganzen Kosten. */
   ausgaben: readonly VergleichsAusgabeAT[];
+  /**
+   * Was andere Betriebe derselben Person in diesem Jahr vom Grundfreibetrag verbrauchen (EStR 2000 Rz 3711), 0 bei nur einem Betrieb.
+   * Gilt für beide Methoden, setzt also über 33.000 € Gesamtgewinn eine eigene Zuordnung voraus (§ 10 Abs. 1 Z 7 EStG 1988).
+   */
+  grundfreibetragAndererBetriebe: Cents | "unbekannt";
   gewaehlteMethode?: Methode;
 }
 
@@ -69,8 +74,15 @@ export type BasispauschalierungOffenAT =
   | { grund: "vorgeschichte"; offen: readonly BasispauschalierungSperrfristOffenAT[] }
   | { grund: "ausgaben"; ausgabeIds: readonly string[] };
 
+interface GewinnNachGrundfreibetrag {
+  vorlaeufigerGewinn: Cents;
+  /** Null, solange unbekannt ist, was andere Betriebe davon verbrauchen. */
+  grundfreibetrag: Cents | null;
+  gewinnNachGrundfreibetrag: Cents | null;
+}
+
 type BasispauschalierungGewinnAT =
-  | {
+  | ({
       status: "berechnet";
       bemessungsgrundlage: Cents;
       satz: BasisPoints;
@@ -81,8 +93,7 @@ type BasispauschalierungGewinnAT =
       zusaetzlicheAusgaben: Cents;
       /** Steuerberatung mindert hier nicht den Gewinn, ist aber als Sonderausgabe abziehbar (EStR 2000 Rz 4116a). */
       sonderausgabenSteuerberatung: Cents;
-      vorlaeufigerGewinn: Cents;
-    }
+    } & GewinnNachGrundfreibetrag)
   | { status: "nicht-zulaessig"; gruende: readonly BasispauschalierungAusschlussAT[] }
   | { status: "klaerungsbedarf"; offen: readonly BasispauschalierungOffenAT[] };
 
@@ -94,7 +105,7 @@ type Teilergebnis =
 
 type UngueltigeEingabe =
   | Extract<Teilergebnis, { status: "ungueltige-eingabe" }>
-  | { status: "ungueltige-eingabe"; feld: "betriebseinnahmen" | "gewaehlteMethode" | "summe" }
+  | { status: "ungueltige-eingabe"; feld: "betriebseinnahmen" | "gewaehlteMethode" | "grundfreibetragAndererBetriebe" | "summe" }
   | { status: "ungueltige-eingabe"; feld: "earAbziehbar"; ausgabeId: string };
 
 export type BasispauschalierungVergleichAT =
@@ -103,9 +114,9 @@ export type BasispauschalierungVergleichAT =
       rechtsstand: number;
       betriebseinnahmen: Cents;
       /** Einnahmen-Ausgaben-Rechnung mit den tatsächlichen Betriebsausgaben. Bei Buchführung ist auch sie nicht zulässig (§ 4 Abs. 3 EStG 1988). */
-      ear: { betriebsausgaben: Cents; vorlaeufigerGewinn: Cents };
+      ear: { betriebsausgaben: Cents } & GewinnNachGrundfreibetrag;
       basispauschalierung: BasispauschalierungGewinnAT;
-      /** Null, solange die Pauschalierung nicht zulässig oder etwas offen ist. Die Differenz ist kein Steuervorteil. */
+      /** Vor dem Grundfreibetrag. Null, solange die Pauschalierung nicht zulässig oder etwas offen ist. Die Differenz ist kein Steuervorteil. */
       vergleich: { niedrigererGewinn: Methode | "gleich"; differenz: Cents } | null;
       /** Der Umsatz schließt die Pauschalierung im Folgejahr aus. Ist dessen Grenze noch nicht hinterlegt, gilt die des Rechtsstands als Richtwert. */
       folgejahrUmsatzgrenzeUeberschritten: { umsatzgrenze: Cents; rechtsstand: number } | null;
@@ -119,17 +130,24 @@ export type BasispauschalierungVergleichAT =
 
 const summe = (betraege: readonly Cents[]): Cents => betraege.reduce((bisher, betrag) => bisher + betrag, 0);
 
-function pruefeZusatzangaben({
-  betriebseinnahmen,
-  ausgaben,
-  gewaehlteMethode,
-  jahr,
-  voraussetzungen,
-  vorgeschichte,
-  vorjahr,
-}: BasispauschalierungVergleichEingabeAT): UngueltigeEingabe | null {
+function pruefeZusatzangaben(
+  {
+    betriebseinnahmen,
+    ausgaben,
+    gewaehlteMethode,
+    grundfreibetragAndererBetriebe: anderswo,
+    jahr,
+    voraussetzungen,
+    vorgeschichte,
+    vorjahr,
+  }: BasispauschalierungVergleichEingabeAT,
+  { grundfreibetrag }: BasispauschalierungRechtsstandAT,
+): UngueltigeEingabe | null {
   if (!Number.isSafeInteger(betriebseinnahmen) || betriebseinnahmen < 0) return { status: "ungueltige-eingabe", feld: "betriebseinnahmen" };
   if (gewaehlteMethode !== undefined && !METHODEN.includes(gewaehlteMethode)) return { status: "ungueltige-eingabe", feld: "gewaehlteMethode" };
+  if (anderswo !== "unbekannt" && (!Number.isSafeInteger(anderswo) || anderswo < 0 || anderswo > grundfreibetrag.hoechstbetrag)) {
+    return { status: "ungueltige-eingabe", feld: "grundfreibetragAndererBetriebe" };
+  }
   if ((voraussetzungen as string) === "sperrfrist") return { status: "ungueltige-eingabe", feld: "voraussetzungen" };
   // Eröffnung oder Übernahme erst in diesem Jahr schließt einen eigenen Betrieb im Vorjahr aus. Sonst zählte der falsche Vorjahresumsatz.
   const imVorjahr = vorgeschichte.find((eintrag) => eintrag.jahr === jahr - 1)?.art ?? "unbekannt";
@@ -147,6 +165,17 @@ function abzugOhnePauschale(ausgabe: VergleichsAusgabeAT, stand: Basispauschalie
   const neben = entscheideAusgabe(ausgabe, stand);
   if (neben === null || neben.status === "abgegolten" || neben.status === "sonderausgabe") return ausgabe.betrag;
   return ausgabe.earAbziehbar ?? neben.abziehbar;
+}
+
+/** Bei Verlust gibt es keinen Grundfreibetrag (EStR 2000 Rz 3705). Gerundet wird kaufmännisch auf Cent, § 10 regelt das nicht. */
+function nachGrundfreibetrag(
+  vorlaeufigerGewinn: Cents,
+  { grundfreibetragAndererBetriebe: anderswo }: BasispauschalierungVergleichEingabeAT,
+  { grundfreibetrag: { satz, hoechstbetrag } }: BasispauschalierungRechtsstandAT,
+): GewinnNachGrundfreibetrag {
+  if (anderswo === "unbekannt") return { vorlaeufigerGewinn, grundfreibetrag: null, gewinnNachGrundfreibetrag: null };
+  const grundfreibetrag = Math.min(roundHalfAwayFromZero((Math.max(vorlaeufigerGewinn, 0) * satz) / 10_000), hoechstbetrag - anderswo);
+  return { vorlaeufigerGewinn, grundfreibetrag, gewinnNachGrundfreibetrag: vorlaeufigerGewinn - grundfreibetrag };
 }
 
 /** Folge für die Umsatzgrenze des Folgejahres, die für dessen Vorjahr gilt, also für `umsatz` (§ 17 Abs. 2 Z 2 EStG 1988). */
@@ -196,7 +225,8 @@ function wechselgrund({ gruende, offen }: Zulaessigkeit): BasispauschalierungWec
 }
 
 function gewinnMitPauschale(
-  { betriebseinnahmen, satz }: BasispauschalierungVergleichEingabeAT,
+  eingabe: BasispauschalierungVergleichEingabeAT,
+  stand: BasispauschalierungRechtsstandAT,
   { gruende, offen }: Zulaessigkeit,
   pauschale: BetriebsausgabenpauschaleErgebnisAT,
   zusaetzlich: ZusaetzlicheBetriebsausgabenErgebnisAT,
@@ -208,7 +238,7 @@ function gewinnMitPauschale(
       status: "klaerungsbedarf",
       offen: [
         ...offen,
-        ...(satz === "unbekannt" ? [{ grund: "satz" } as const] : []),
+        ...(eingabe.satz === "unbekannt" ? [{ grund: "satz" } as const] : []),
         ...(zusaetzlich.status === "klaerungsbedarf" ? [{ grund: "ausgaben", ausgabeIds: zusaetzlich.ausgabeIds } as const] : []),
       ],
     };
@@ -222,14 +252,15 @@ function gewinnMitPauschale(
     pauschale: pauschale.pauschale,
     zusaetzlicheAusgaben: zusaetzlich.summe,
     sonderausgabenSteuerberatung,
-    vorlaeufigerGewinn: betriebseinnahmen - pauschale.pauschale - zusaetzlich.summe,
+    ...nachGrundfreibetrag(eingabe.betriebseinnahmen - pauschale.pauschale - zusaetzlich.summe, eingabe, stand),
   };
 }
 
 /**
  * Vergleicht für ein Veranlagungsjahr den vorläufigen Gewinn mit tatsächlichen Betriebsausgaben und mit der Basispauschalierung
- * (§ 4 Abs. 3 und § 17 Abs. 1 bis 3 EStG 1988), beide aus denselben Einnahmen und Ausgaben. Freibeträge nach § 10 und § 11
- * EStG 1988 fehlen. Die Funktion speichert nichts, ein Vergleich ist also kein Wechsel. Umfang im README.
+ * (§ 4 Abs. 3 und § 17 Abs. 1 bis 3 EStG 1988), beide aus denselben Einnahmen und Ausgaben. Vom Gewinnfreibetrag (§ 10) zählt
+ * nur der Grundfreibetrag, der Investitionsfreibetrag (§ 11) fehlt. Die Funktion speichert nichts, ein Vergleich ist also kein
+ * Wechsel. Umfang im README.
  */
 export function vergleicheBasispauschalierungAT(eingabe: BasispauschalierungVergleichEingabeAT): BasispauschalierungVergleichAT {
   const { jahr, vorjahr, vorgeschichte, voraussetzungen, satz, betriebseinnahmen, umsatz, ausgaben, gewaehlteMethode } = eingabe;
@@ -239,7 +270,7 @@ export function vergleicheBasispauschalierungAT(eingabe: BasispauschalierungVerg
   if (!stand) return { status: "rechtsstand-nicht-unterstuetzt" };
   const zusaetzlich = berechneZusaetzlicheBetriebsausgabenAT({ jahr, ausgaben });
   if (zusaetzlich.status === "ungueltige-eingabe") return zusaetzlich;
-  const ungueltig = pruefeZusatzangaben(eingabe);
+  const ungueltig = pruefeZusatzangaben(eingabe, stand);
   if (ungueltig) return ungueltig;
 
   const diesesJahr = ausgaben.filter(({ abzugsjahr }) => abzugsjahr === jahr);
@@ -250,9 +281,9 @@ export function vergleicheBasispauschalierungAT(eingabe: BasispauschalierungVerg
   const betriebsausgaben = summe(diesesJahr.map((ausgabe) => abzugOhnePauschale(ausgabe, stand)));
   if (!Number.isSafeInteger(betriebsausgaben)) return { status: "ungueltige-eingabe", feld: "summe" };
 
-  const ear = { betriebsausgaben, vorlaeufigerGewinn: betriebseinnahmen - betriebsausgaben };
+  const ear = { betriebsausgaben, ...nachGrundfreibetrag(betriebseinnahmen - betriebsausgaben, eingabe, stand) };
   const zulaessigkeit = pruefeZulaessigkeit(eingabe, sperrfrist);
-  const basispauschalierung = gewinnMitPauschale(eingabe, zulaessigkeit, pauschale, zusaetzlich, summeDerArt("steuerberatung"));
+  const basispauschalierung = gewinnMitPauschale(eingabe, stand, zulaessigkeit, pauschale, zusaetzlich, summeDerArt("steuerberatung"));
   const vergleich = basispauschalierung.status === "berechnet" ? vergleicheGewinne(ear.vorlaeufigerGewinn, basispauschalierung.vorlaeufigerGewinn) : null;
   const bisherPauschaliert = vorgeschichte.some((eintrag) => eintrag.jahr === jahr - 1 && eintrag.art === "basispauschalierung");
   return {
