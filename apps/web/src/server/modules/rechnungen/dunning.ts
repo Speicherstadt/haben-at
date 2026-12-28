@@ -25,7 +25,7 @@ import {
 } from "@haben/dokumente";
 import { desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { loadCompany } from "../stammdaten/index.ts";
+import { zahlungslinkAus } from "./beleg-platzhalter.ts";
 import { withActor } from "../../db/actor.ts";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import { type DocumentPreview, renderPreview, withDesign } from "./document-preview.ts";
@@ -34,7 +34,7 @@ import { assertNotHeld, dunningHoldsFor } from "./dunning-hold.ts";
 import { listInvoices } from "./invoices.ts";
 import { importedDunnings, type ImportedDunning } from "./mahnung-altbestand.ts";
 import { mahnTexte } from "./mahnung-texte.ts";
-import { gestaltungFuerEditor, loadLetterhead, markenprofilFuerBeleg, withCustomLayout } from "../stammdaten/index.ts";
+import { gestaltungFuerEditor, loadCompany, loadLetterhead, markenprofilFuerBeleg, withCustomLayout } from "../stammdaten/index.ts";
 import { generatedPdf, storeGeneratedPdf } from "../../erzeugtes-pdf.ts";
 
 export class DunningError extends UserError {}
@@ -62,6 +62,7 @@ const dunningColumns = {
   intro: schema.dunnings.intro,
   closing: schema.dunnings.closing,
   pdfSha256: schema.dunnings.pdfSha256,
+  prepared: schema.dunnings.prepared,
   createdAt: schema.dunnings.createdAt,
 };
 
@@ -187,6 +188,7 @@ export async function dunningDraft(invoiceId: string, today: string) {
       // Der Empfänger wie auf dem Blatt: der Kontakt von heute, nicht der auf der Rechnung
       customer: beleg?.buyer ? (await withCurrentBuyer(db, beleg.buyer, beleg.contactId)).name : invoice.customer,
       ansprechpartner: beleg?.buyer?.ansprechpartner?.name ?? "",
+      kundennummer: beleg?.buyer?.kundennummer ?? "",
       open: invoice.open,
     },
     level,
@@ -276,8 +278,8 @@ async function dunningDocument(
   const imported = (await importedDunnings([invoice.id], q)).get(invoice.id);
   // Unter der nächsten Stufe liegt nur etwas, wenn schon gemahnt ist: Dann gibt es den Grund
   if (input.level < nextLevel(last, imported)) throw new DunningError(earlierLevelReason(last, imported, invoice.documentType)!);
-  const name = invoice.buyer.ansprechpartner?.name ?? "";
-  const intro = mahnText(input.intro, name);
+  const werte = { ansprechpartner: invoice.buyer.ansprechpartner?.name ?? "", kundennummer: invoice.buyer.kundennummer ?? "" };
+  const intro = mahnText(input.intro, werte);
   if (!preview && !intro.trim()) throw new DunningError("Trag eine Einleitung ein.");
   return {
     ...letterhead,
@@ -304,8 +306,9 @@ async function dunningDocument(
       flatFee: input.flatFee,
       interestRate: input.interest ? company.dunning.baseRate! + DEFAULT_INTEREST_MARKUP[input.interest] : null,
     }),
+    ...zahlungslinkAus(company),
     intro,
-    closing: mahnText(input.closing, name),
+    closing: mahnText(input.closing, werte),
   };
 }
 
@@ -326,10 +329,16 @@ export async function dunningPreview(input: z.output<typeof dunningPreviewSchema
   const checked = await checkedInput(form, today, true);
   const letterhead = withDesign(checked.letterhead, design);
   const doc = await dunningDocument(db, form, today, { ...checked, letterhead }, false);
-  // Statt des GiroCodes ein Platzhalter, damit niemand eine Vorschau bezahlt; Mahnungen sind deutsch
+  // Statt der QR-Codes Platzhalter, damit niemand eine Vorschau bezahlt; Mahnungen sind deutsch
   const { draft: _noMark, ...sheet } = dunningDraftPdfData(doc);
   return renderPreview("mahnung", "mahnung.typ", sheet, letterhead, () => dunningSheetText(sheet), design.layoutOptions);
 }
+
+/**
+ * `confirmed`: Summe und, wo gezeigt, Name des Kunden, wie bestätigt; weichen sie ab, entsteht keine Mahnung.
+ * `prepared`: von Haben vorbereitet und gesammelt freigegeben (zahlungserinnerung.ts)
+ */
+export type InsertOptions = { confirmed?: { total: Cents; customer?: string }; prepared?: boolean };
 
 /** Speichert die Mahnung mit PDF zum Stand unter der Sperre der Rechnung (dunningDocument) */
 export async function insertDunning(
@@ -337,10 +346,10 @@ export async function insertDunning(
   input: DunningInput,
   today: string,
   checked: Awaited<ReturnType<typeof checkedInput>>,
-  confirmed?: { total: Cents; customer: string },
+  { confirmed, prepared = false }: InsertOptions = {},
 ): Promise<Dunning> {
   const doc = await dunningDocument(tx, input, today, checked, true);
-  if (confirmed && (doc.amounts.total !== confirmed.total || doc.buyer.name !== confirmed.customer)) {
+  if (confirmed && (doc.amounts.total !== confirmed.total || (confirmed.customer ?? doc.buyer.name) !== doc.buyer.name)) {
     throw new DunningChangedError("Kunde oder Betrag haben sich geändert. Lade die Seite neu.");
   }
   const pdf = await withCustomLayout("mahnung", doc, (letterhead) => buildDunningPdf({ ...doc, ...letterhead }), tx);
@@ -356,6 +365,7 @@ export async function insertDunning(
       intro: doc.intro,
       closing: doc.closing,
       pdfSha256,
+      prepared,
     })
     .returning(dunningColumns);
   return created!;
@@ -367,7 +377,7 @@ export async function insertDunning(
  */
 export async function createDunning(actor: string, input: DunningInput, today: string, confirmed?: { total: Cents; customer: string }): Promise<Dunning> {
   const checked = await checkedInput(input, today);
-  return withActor(actor, (tx) => insertDunning(tx, input, today, checked, confirmed));
+  return withActor(actor, (tx) => insertDunning(tx, input, today, checked, confirmed ? { confirmed } : {}));
 }
 
 /** Dateiname der Mahnung, die Nummer bereinigt (#3491), der Betrieb hinten (#2535): Zahlungserinnerung-RE-2026-0042-Muster-GmbH.pdf */

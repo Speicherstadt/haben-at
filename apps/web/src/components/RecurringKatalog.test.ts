@@ -32,6 +32,7 @@ vi.mock("./LinesCard.tsx", async (original) => {
 vi.mock("./use-vorlage-steuer.ts", async (original) => {
   const echt = await original<typeof import("./use-vorlage-steuer.ts")>();
   return {
+    ...echt,
     useVorlageSteuer: (props: Parameters<typeof echt.useVorlageSteuer>[0]) => {
       katalog.kundenwechsel = props.articles;
       return echt.useVorlageSteuer(props);
@@ -86,6 +87,7 @@ const vorlage = (patch: Partial<RecurringValues> = {}): RecurringValues => ({
   ...{ propertyRetention: false, groupedNumbering: false, taxTreatment: "regulaer", taxDetails: null, exemptionReason: "", priceMode: "netto" },
   ...{ lines: [position], recurrence: "P1Y", nextDate: "2027-03-01", endDate: null, servicePeriod: "laufend", mode: "entwurf" },
   ...{ sendByMail: false, paymentMethod: "ueberweisung", letterheadProfileId: null, contactPersonId: null },
+  laufzeit: { minTermEnd: null, renewalMonths: null, noticePeriod: null },
   ...patch,
 });
 

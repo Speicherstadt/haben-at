@@ -1,7 +1,7 @@
 ---
 title: "Zahlung und Mahnung bei Rechnungen"
 description: >-
-  Fälligkeit, Skonto, GiroCode, SEPA-Lastschrift mit Sammeldatei für die Bank und Mahnwesen
+  Fälligkeit, Skonto, GiroCode, Zahlungslink, SEPA-Lastschrift mit Sammeldatei für die Bank und Mahnwesen
   für Rechnungen in Haben.
 ---
 
@@ -14,7 +14,7 @@ Fällig ist eine Rechnung am Rechnungsdatum plus Zahlungsziel. Fällt dieser Tag
 Unter der Summe steht ein Satz zur Zahlung:
 
 - Standard: „Bitte überweisen Sie den Betrag bis zum … unter Angabe der Rechnungsnummer.“ [Skonto](#skonto) folgt dahinter.
-- Unter **Einstellungen › Belegtexte** kannst du die Sätze für Überweisung, Lastschrift, bereits bezahlte Rechnungen, Storno, Korrektur und Skonto sowie den Schlusssatz von Angeboten auf Deutsch und Englisch anpassen. Speichern geht erst, wenn alle für den jeweiligen Text angezeigten Platzhalter mindestens einmal vorkommen. Zum Standardtext kehrst du zurück, indem du den eigenen Text leerst und speicherst. Mit mehreren [Markenprofilen](beleggestaltung.md#markenprofile) wählst du oben, ob ein Text für alle Marken oder nur für ein Profil gilt; der des Profils geht vor.
+- Unter **Einstellungen › Belegtexte** kannst du die Sätze für Überweisung, Lastschrift, bereits bezahlte Rechnungen, Storno, Korrektur und Skonto sowie den Schlusssatz von Angeboten auf Deutsch und Englisch anpassen. Speichern geht erst, wenn alle Pflichtplatzhalter mindestens einmal vorkommen. Zum Standardtext kehrst du zurück, indem du den eigenen Text leerst und speicherst. Mit mehreren [Markenprofilen](beleggestaltung.md#markenprofile) wählst du oben, ob ein Text für alle Marken oder nur für ein Profil gilt; der des Profils geht vor.
 - Die Auswahl richtet sich weiter nach Zahlungsart und Belegzustand: Lastschrift, bereits bezahlte Rechnungen, Storno, Korrektur und Rechnungen ohne Zahlbetrag zeigen ihren eigenen Satz. Neue Texte gelten ab dem nächsten Festschreiben; festgeschriebene PDFs bleiben unverändert.
 
 ### Zahlungsziel vom Kunden
@@ -72,6 +72,28 @@ Läuft dein Konto nicht auf den Firmennamen, z. B. auf dich als Person, trag unt
 
 Der Code steht nur auf Rechnungen in Euro mit Zahlbetrag und einer IBAN zum gewählten Zahlungskonto oder zum abweichenden Zahlungsempfänger. Stornorechnungen und Korrekturen bekommen keinen, Rechnungen per [Lastschrift](#lastschrift) auch nicht. Mahnungen tragen den Code über den offenen Gesamtbetrag samt Gebühren und Zinsen. Im [Entwurfs-PDF](rechnungen.md#entwurf-als-pdf) steht an seiner Stelle ein Platzhalter.
 
+## Zahlungslink
+
+Mit einem Zahlungslink zahlt der Kunde über einen Zahlungsdienst wie PayPal.me: Haben druckt neben den GiroCode einen zweiten QR-Code, im PDF lässt er sich auch anklicken.
+
+Trag den Link unter **Einstellungen › Firma › Rechnungen und Angebote** ein, etwa `https://paypal.me/deinname/{betrag}{waehrung}`. Haben setzt ein:
+
+| Platzhalter | Wert |
+| --- | --- |
+| `{betrag}` | Zahlbetrag mit Punkt, ohne Tausenderpunkt: `1234.50` |
+| `{waehrung}` | `EUR` oder die [Fremdwährung](rechnungen.md#rechnungen-in-fremdwährung) der Rechnung |
+| `{nummer}` | Rechnungsnummer |
+
+- **Adresse:** Sie beginnt mit `https://`, Platzhalter stehen erst hinter dem Namen der Website.
+- **Beschriftung:** steht unter dem Code, höchstens 40 Zeichen. Ohne eigene heißt er „Online bezahlen“, auf englischen Rechnungen immer „Pay online“.
+- **Wo er steht:** auf Rechnungen mit Zahlbetrag, aber nicht bei Lastschrift, „Bereits bezahlt“, Storno, Korrektur und [abweichendem Zahlungsempfänger](#abweichender-zahlungsempfänger); auf Mahnungen über den offenen Gesamtbetrag bei jeder Zahlungsart. In Fremdwährung fehlt er, wenn der Link `{betrag}` ohne `{waehrung}` enthält. Entwurf und Vorschau zeigen einen Platzhalter.
+- **Eigene Layouts** drucken ihn nur mit den Feldern `paymentLinkQr` oder `paymentLink` ([Feldvertrag](belegvorlagen.md)).
+- **Ausschalten:** Unter [Logo und Blatt](beleggestaltung.md#logo-und-blatt) nimmst du ihn vom Blatt; `{zahlungslink}` in der E-Mail bleibt.
+- **Betrag:** wie beim GiroCode der volle Betrag ohne Abzug von Skonto.
+- **In der E-Mail:** mit `{zahlungslink}` in der [Vorlage](rechnungen-texte.md#platzhalter).
+
+Die E-Rechnung nennt den Link nicht. Festgeschriebene Rechnungen behalten ihr PDF, wenn du den Link änderst. Ob bezahlt wurde, erfährt Haben nicht über den Link: Ordne die Zahlung wie jede andere im [Bankabgleich](bank.md) zu.
+
 ## Bereits bezahlt
 
 Wähle im Rechnungseditor unter **Zahlungsart** **Bereits bezahlt**. Trag unter **Bezahlt über** den Namen des Zahlungsdienstleisters (etwa eBay oder PayPal) oder `bar` ein und unter **Bezahlt am** das Zahlungsdatum. Es darf vor dem Rechnungsdatum liegen.
@@ -105,6 +127,18 @@ Unter **Verkauf › Lastschriften** stehen alle festgeschriebenen, offenen Rechn
 - Lastschriften gehen nur von Konten im EWR.
 
 Gebucht wird beim Erzeugen nichts. Die Rechnung bleibt offen, bis der Bankabgleich die Gutschrift zuordnet. Unter **Erzeugte Dateien** lädst du jede Datei erneut herunter; Datei und Lastschriften lassen sich nicht ändern oder löschen.
+
+## Offene Rechnungen senden
+
+Fragt ein Kunde, was noch offen ist, schickst du ihm alles auf einem Blatt: Auf der Seite des [Kontakts](kontakte.md) öffnet **Offene Rechnungen senden** die Übersicht mit dem Stand von heute. Den Knopf gibt es, sobald eine Rechnung des Kunden offen ist, auch vor der Fälligkeit.
+
+- **Inhalt:** je Rechnung Nummer, Datum, Fälligkeit, Betrag, was schon beglichen ist, und der offene Rest; Überfälliges ist gekennzeichnet. Darunter steht die Summe; in Euro entspricht sie den offenen Beträgen der Rechnungsliste. Entwürfe und Ausgebuchtes fehlen, eine nicht verrechnete Korrektur oder Erstattung steht mit Minus darin.
+- **Zahlung:** Ist etwas zu überweisen, nennt das Blatt das [Zahlungskonto](#zahlungskonto), das auf den Rechnungen steht, bei übernommenen den Standard vom Tag der Übernahme. Haben sie verschiedene, steht es bei jeder Rechnung; ebenso, wenn der Kunde in einer Währung nach Abzug der Korrekturen nichts schuldet. Deren Rechnungen nennen dann keines. Bei Lastschrift, „Bereits bezahlt“ und einer Rechnung mit abweichendem Zahlungsempfänger sagt ein Hinweis, wie sie gezahlt wird.
+- **Fremdwährung:** Beträge in der Währung der Rechnung, je Währung mit eigener Summe. Nach einer Teilzahlung rechnet Haben den Rest zum Kurs der Rechnung um, weil die Bank nur den Euro-Betrag bucht. Er kann deshalb von dem abweichen, was der Kunde noch schuldet; Seite und Blatt weisen darauf hin.
+- **Aussehen:** Briefbogen aus dem [Markenprofil](beleggestaltung.md#markenprofile) und Sprache des Kontakts. Eigene Vorlagen für Rechnung und Mahnung gelten hier nicht.
+- **Herunterladen** speichert das PDF, **Jetzt senden** schickt es mit der Vorlage „Übersicht offener Rechnungen“ an die Adresse, an die auch Mahnungen gehen ([Per E-Mail versenden](rechnungen.md#per-e-mail-versenden)). Unter **Rechnungen mitsenden** wählst du, welche Rechnungen mitgehen, höchstens 50. Kommt nach dem Öffnen eine Zahlung dazu oder beginnt ein neuer Tag, sendet Haben nicht und bittet dich, die Seite neu zu laden.
+
+Die Übersicht ist eine Auskunft: keine Belegnummer, keine Umsatzsteuer, keine Buchung, und die Mahnstufe bleibt, wie sie ist. Haben speichert das Blatt nicht; wann es an wen ging, steht auf derselben Seite unter **Per E-Mail**. Ist nichts mehr offen, führt am Kontakt **Gesendete Übersichten** dorthin.
 
 ## Mahnwesen
 
@@ -151,7 +185,28 @@ Auf der Seite der Rechnung stehen alle Mahnungen mit Link zum PDF, bei überfäl
 
 **Gebühren und Zinsen buchen:** Sie sind keine Rechnung und erhöhen nicht die Forderung. Zahlt der Kunde mehr als die Rechnung, ordnest du im Bankabgleich die Rechnung und den Rest als **Mahngebühren und Verzugszinsen** zu. Gebucht wird Bank an 2650 bzw. 7100 „Sonstige Zinsen und ähnliche Erträge“, ohne Umsatzsteuer (Schadensersatz, kein Entgelt). Zur Zuordnung in der EÜR siehe [Bruttomethode](auswertungen.md#bruttomethode). Hat der Kunde nur zu viel überwiesen und bekommt es zurück, ist der Rest eine [Überzahlung](bank.md#überzahlung-eines-kunden).
 
-Jede Mahnung lässt sich auf der Seite der Rechnung **per E-Mail** schicken, mit dem PDF der Mahnung im Anhang (siehe [Per E-Mail versenden](rechnungen.md#per-e-mail-versenden)).
+Jede Mahnung lässt sich auf der Seite der Rechnung **per E-Mail** schicken, mit dem PDF der Mahnung im Anhang (siehe [Per E-Mail versenden](rechnungen.md#per-e-mail-versenden)). Daneben steht [**Teilen**](rechnungen.md#teilen), wenn dein Browser das kann.
+
+### Zahlungserinnerungen vorbereiten lassen
+
+Bei Kunden, die eine Rechnung gern übersehen, legt Haben dir die Zahlungserinnerung fertig zur Freigabe vor. Ohne deinen Klick geht nichts hinaus.
+
+1. Schalte beim Kunden unter [Weitere Angaben](kontakte.md) **Zahlungserinnerungen vorbereiten** ein. Ab Werk ist das aus.
+2. Ist eine seiner Rechnungen 7 Tage überfällig, steht sie unter **Rechnungen › Mahnwesen › Zahlungserinnerungen freigeben**, mit Empfänger und offenem Betrag. **Zu erledigen** auf der Übersicht nennt die Zahl. Die Tage änderst du unter **Einstellungen › Firma › Mahnwesen**.
+3. Wähle ab, was nicht hinausgehen soll, und sende den Rest gesammelt.
+
+Gesendet wird die erste Stufe mit den Texten und der E-Mail-Vorlage der Zahlungserinnerung, ohne Gebühr, Verzugspauschale und Zinsen, mit der Zahlungsfrist aus den Einstellungen. Sie geht an die Adresse, an die Haben die Rechnung zuletzt geschickt hat. An der Rechnung steht sie wie jede andere, mit dem Zusatz „von Haben vorbereitet“. Alle weiteren Stufen erstellst du selbst.
+
+Haben hält eine Erinnerung an und nennt den Grund, wenn
+
+- im Bankabgleich ein Eingang wartet, der zur Rechnung passen kann, oder irgendeiner vom Kunden, auch über einen anderen Betrag oder erst vorgemerkt,
+- das Konto auf der Rechnung nicht im Bankabgleich ist oder dort Umsätze fehlen: Vom Rechnungsdatum bis vor höchstens drei Tagen müssen sie ohne Lücke da sein. Umsätze von Hand und gefilterte Exporte zählen nicht. Nennt eine Datei weder Zeitraum noch Saldo, etwa von N26, C24 oder der Commerzbank, zählen ihr erster und letzter Umsatz; ob zwischen zwei solchen Dateien eine fehlt, erkennt Haben nicht,
+- Haben die Rechnung nicht per E-Mail gesendet hat,
+- die Rechnung vom Mahnen [ausgenommen](#vom-mahnen-ausnehmen), abgetreten, als bereits bezahlt ausgestellt oder in fremder Währung ist oder per Lastschrift eingezogen wird.
+
+Beim Senden prüft Haben jede Rechnung noch einmal. Ist inzwischen eine Zahlung da oder haben sich Betrag oder Empfänger geändert, geht diese Erinnerung nicht hinaus. Haben bereitet je Rechnung höchstens eine vor, und keine, wenn es schon eine Mahnung gibt, auch eine aus der bisherigen Buchhaltung.
+
+Scheitert der Versand, steht sie mit dem Grund unter **Nicht gesendet**, und beim nächsten Versuch geht dieselbe hinaus. Wurde der Versand unterbrochen, weiß Haben nicht, ob die E-Mail ankam: Diese wählst du selbst aus, nachdem du im Postfach nachgesehen hast. Ist der letzte Tag der Frist erreicht, steht sie unter **Angehalten**, und du mahnst von Hand.
 
 ### Vom Mahnen ausnehmen
 

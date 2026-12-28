@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { Accordion, useAbschnitteHalten } from "./Accordion.tsx";
 import { ArbeitskostenField } from "./ArbeitskostenField.tsx";
 import { Field } from "./Field.tsx";
+import type { EuFrage } from "../lib/eu-kunde.ts";
+import { laufzeitKurz } from "../lib/vertragslaufzeit.ts";
 import { type Aufklappen, EinklappAbschnitt } from "./firma/EinklappAbschnitt.tsx";
 import { FORMAT_KURZ, steuerKurz, zahlungKurz } from "./invoice-editor-abschnitte.ts";
 import { type AttachmentRow, InvoiceAttachments } from "./InvoiceAttachments.tsx";
@@ -12,13 +14,14 @@ import { PaymentMethodField, PaymentTermField } from "./PaymentMethodFields.tsx"
 import { PropertyRetentionField } from "./PropertyRetentionField.tsx";
 import type { FormState, TeilProps } from "./RecurringFormParts.tsx";
 import { Select } from "./Select.tsx";
+import { LAUFZEIT_FELDER, LAUFZEIT_TITEL, VertragslaufzeitFelder } from "./VertragslaufzeitFelder.tsx";
 
 // Karte unter den Positionen der Serie (DESIGN.md, Beleg-Editoren): was eine Vorgabe hat, eingeklappt, das Gesetzte hinter dem
 // Titel, in der Folge des Blatts wie im Rechnungseditor. Danach, was am Termin geschieht, und an der gespeicherten Vorlage die
 // Anhänge der Rechnungen. Offen oder zu hält RecurringForm
 // (useAbschnitte), damit ein Fehler an einem Feld darin den Abschnitt aufklappt.
 
-export type RecurringAbschnitt = "zahlung" | "steuer" | "format" | "termin" | "anhaenge" | "anhaengeNaechste";
+export type RecurringAbschnitt = "zahlung" | "steuer" | "format" | "termin" | "laufzeit" | "anhaenge" | "anhaengeNaechste";
 
 /** Anker-IDs der Überschriften; über sie findet der Fokus den Abschnitt eines Felds mit Fehler */
 export const RECURRING_ABSCHNITT_ID: Record<RecurringAbschnitt, string> = {
@@ -26,6 +29,7 @@ export const RECURRING_ABSCHNITT_ID: Record<RecurringAbschnitt, string> = {
   steuer: "serie-steuer",
   format: "serie-format",
   termin: "serie-termin",
+  laufzeit: "serie-laufzeit",
   anhaenge: "serie-anhaenge",
   anhaengeNaechste: "serie-anhaenge-naechste",
 };
@@ -36,6 +40,7 @@ export const RECURRING_FELDER: Record<RecurringAbschnitt, RegExp> = {
   steuer: /^(tax|taxTreatment|taxDetails|exemption\w*|propertyRetention|arbeitskosten\w*)$/,
   format: /^format$/,
   termin: /^(mode|sendByMail|active)$/,
+  laufzeit: LAUFZEIT_FELDER,
   // Die Anhänge haben kein Feld im Formular: Sie sind mit der Auswahl gespeichert, ihre Fehler stehen bei ihnen
   anhaenge: /^$/,
   anhaengeNaechste: /^$/,
@@ -70,7 +75,8 @@ export type RecurringAnhaenge = { id: string; dateien: (AttachmentRow & { nextOn
 
 export function RecurringAbschnitte(
   props: TeilProps & {
-    kleinunternehmer: boolean;
+    /** euKunde: Frage zu einem Kunden im EU-Ausland (#3656) */
+    steuer: { kleinunternehmer: boolean; euKunde: EuFrage };
     abschnitt: (id: RecurringAbschnitt) => Aufklappen;
     arbeitskosten: boolean;
     setArbeitskosten: (an: boolean) => void;
@@ -120,6 +126,7 @@ export function RecurringAbschnitte(
           kurs: "",
           grundstueck: v.propertyRetention,
           arbeitskosten: props.arbeitskosten,
+          euKundeOffen: props.steuer.euKunde?.offen,
         })}
         ebene={2}
         {...abschnitt("steuer")}
@@ -129,9 +136,10 @@ export function RecurringAbschnitte(
             treatment={v.taxTreatment}
             details={v.taxDetails}
             exemptionReason={v.exemptionReason}
-            kleinunternehmer={props.kleinunternehmer}
+            kleinunternehmer={props.steuer.kleinunternehmer}
             error={error("tax")}
             reasonError={error("exemption")}
+            euLand={props.steuer.euKunde?.land}
             onTreatmentChange={(taxTreatment) => set({ taxTreatment })}
             onDetailsChange={(taxDetails) => set({ taxDetails })}
             onReasonChange={(exemptionReason) => set({ exemptionReason })}
@@ -146,18 +154,16 @@ export function RecurringAbschnitte(
       {props.kostenstellen}
       <EinklappAbschnitt titel="Am Termin" kurz={terminKurz(v)} ebene={2} {...abschnitt("termin")}>
         <Raster>
-          <Field
-            label="Neue Rechnung"
-            hint={v.mode === "festschreiben" && v.sendByMail ? "Die E-Mail nimmt die Vorlage aus Einstellungen › E-Mail-Versand." : undefined}
-            announceHint
-            style={{ gridColumn: "1 / -1" }}
-          >
+          <Field label="Neue Rechnung" hint={terminHinweis(v, props.steuer.euKunde)} announceHint style={{ gridColumn: "1 / -1" }}>
             {(control) => (
               <Select {...control} name="mode" value={amTermin(v)} options={[...AM_TERMIN]} onChange={(wahl) => set(amTerminWerte(wahl as AmTermin))} />
             )}
           </Field>
         </Raster>
         <VorlageAktiv checked={v.active} onChange={(active) => set({ active })} />
+      </EinklappAbschnitt>
+      <EinklappAbschnitt titel={LAUFZEIT_TITEL} kurz={laufzeitKurz(v.laufzeit)} ebene={2} {...abschnitt("laufzeit")}>
+        <VertragslaufzeitFelder value={v.laufzeit} onChange={(laufzeit) => set({ laufzeit })} error={error} />
       </EinklappAbschnitt>
       {props.anhaenge && (
         <>
@@ -187,6 +193,16 @@ const Raster = ({ children }: { children: ReactNode }) => <div className="form-g
 export function terminKurz(v: Pick<FormState, "mode" | "sendByMail" | "active">): string {
   const was = AM_TERMIN.find((wahl) => wahl.value === amTermin(v))!.label;
   return v.active ? was : `${was}, inaktiv`;
+}
+
+/** Unter „Neue Rechnung“: Was Haben selbst festschreibt, sieht vorher niemand mehr, auch keine offene Frage zum Privatkunden (#3656) */
+export function terminHinweis(v: Pick<FormState, "mode" | "sendByMail">, euKunde: EuFrage): string | undefined {
+  if (v.mode !== "festschreiben") return undefined;
+  const saetze = [
+    v.sendByMail && "Die E-Mail nimmt die Vorlage aus Einstellungen › E-Mail-Versand.",
+    euKunde?.offen && "Unter „Steuer“ fehlt noch, ob der Kunde Privatkunde ist und was er bekommt; bis dahin zählt jede Rechnung als ungeklärt.",
+  ].filter(Boolean);
+  return saetze.length > 0 ? saetze.join(" ") : undefined;
 }
 
 function VorlageAktiv({ checked, onChange }: { checked: boolean; onChange: (active: boolean) => void }) {

@@ -93,6 +93,11 @@ export function listInvoices(today: string, id?: string, q: Db | Tx = db, bis?: 
   return selectInvoiceList(today, id ? eq(schema.invoices.id, id) : undefined, q, bis);
 }
 
+/** Die Rechnungen eines Kunden, je Zeile wie in der Liste */
+export function listInvoicesOfContact(today: string, contactId: string, q: Db | Tx = db) {
+  return selectInvoiceList(today, eq(schema.invoices.contactId, contactId), q);
+}
+
 /** Spalten der Rechnungsliste; die Schnellsuche liest dieselben (search.ts) */
 export const invoiceListFields = {
   ...rechnungSuchbetraege,
@@ -102,6 +107,7 @@ export const invoiceListFields = {
   documentType: schema.invoices.documentType,
   status: schema.invoices.status,
   number: schema.invoices.number,
+  format: schema.invoices.format,
   issueDate: schema.invoices.issueDate,
   dueDate: schema.invoices.dueDate,
   gross: schema.invoices.gross,

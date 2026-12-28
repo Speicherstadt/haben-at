@@ -8,10 +8,11 @@ import {
   correctionDetails,
   correctionSelectionSchema,
   invoiceIdsByText,
-  invoicesSentByMail,
   leistungsmonatHinweisFuer,
   listDeliveryNotes,
+  failedScheduledMails,
   mailsForInvoice,
+  scheduledMailOf,
 } from "../modules/rechnungen/index.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { and, eq, isNull } from "drizzle-orm";
@@ -22,6 +23,7 @@ import { buchungenZu } from "../modules/buchhaltung/index.ts";
 import { openPositions, umsatzImMonat } from "../modules/auswertungen/index.ts";
 import { deliverSoon, deliveryForInvoice } from "../modules/ablage/index.ts";
 import { serviceEntriesOfInvoice } from "../modules/leistungen/index.ts";
+import { rechnungenAuswahl } from "../../lib/rechnungsliste.ts";
 import { siehtPruefhinweise, siehtRechnung } from "../../lib/rollen.ts";
 import { editorContext, kontaktFuerRolle } from "../modules/stammdaten/index.ts";
 import { authMiddleware, readMiddleware, verkaufMiddleware, verkaufLesenMiddleware } from "../middleware.ts";
@@ -45,6 +47,7 @@ import {
   abschlagLinks,
   abzugVeraltet,
   openAbschlaege,
+  rechnungsliste,
   invoiceSettlementReversalSchema,
   invoiceSettlementSchema,
   invoiceSettlementView,
@@ -65,14 +68,10 @@ function withoutFiles<T extends { pdf: unknown; pdfSha256: string | null; xml: u
 
 export const getInvoices = createServerFn({ method: "GET" })
   .middleware([verkaufLesenMiddleware])
-  .handler(async ({ context }) => {
-    const [invoices, mailed] = await Promise.all([listInvoices(today()), invoicesSentByMail()]);
-    // Entwürfe sind Arbeitsstand, für die Steuerberatung zählt nur Festgeschriebenes. „vertrieb“ sieht nur Entwürfe:
-    // An festgeschriebenen Rechnungen hängen Zahlungen (#607)
-    const { role } = context.user;
-    const visible = invoices.filter((invoice) => siehtRechnung(role, invoice.status));
-    return visible.map((invoice) => ({ ...invoice, mailed: mailed.has(invoice.id) }));
-  });
+  .validator(rechnungenAuswahl)
+  // Entwürfe sind Arbeitsstand, für die Steuerberatung zählt nur Festgeschriebenes. „vertrieb“ sieht nur Entwürfe:
+  // An festgeschriebenen Rechnungen hängen Zahlungen (#607)
+  .handler(({ data, context }) => rechnungsliste(data, context.user.role, today()));
 
 /** Rechnungen, die über Positionen oder Texte zur Suche der Liste passen (#2075); für die Steuerberatung ohne Entwürfe, für „vertrieb“ nur Entwürfe */
 export const getInvoiceTextHits = createServerFn({ method: "GET" })
@@ -92,15 +91,17 @@ export const getInvoiceSummary = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async () => {
     const now = today();
-    const [accounts, open, summary, revenuePreviousMonth] = await Promise.all([
+    const [accounts, open, summary, failedMails, revenuePreviousMonth] = await Promise.all([
       listAccounts(),
       openPositions(now),
       invoiceSummary(now),
+      failedScheduledMails(),
       // Umsatzerlöse des Vormonats aus dem Journal, auch aus Buchungen ohne Rechnung in Haben, etwa aus dem Datenimport
       umsatzImMonat(previousMonthKey(now)),
     ]);
     return {
       ...summary,
+      failedMails,
       revenuePreviousMonth,
       // Offene Verbindlichkeiten wie in den Auswertungen: gebuchte, über die Bank zu zahlende Belege
       payables: {
@@ -235,6 +236,7 @@ export const getInvoiceDetail = createServerFn({ method: "GET" })
           ? await listDeliveryNotes({ invoiceId: data })
           : [],
       mails: result.invoice.status === "final" ? await mailsForInvoice(data) : [],
+      scheduledMail: result.invoice.status === "final" ? await scheduledMailOf({ kind: "rechnung", id: data }) : null,
       /** Weitergabe an das Dokumentenarchiv (Einstellungen › Export) */
       ablage: result.invoice.status === "final" ? await deliveryForInvoice(result.invoice) : null,
       overdue: listed?.listStatus === "ueberfaellig",

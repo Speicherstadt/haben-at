@@ -26,6 +26,7 @@ const PAGES = [
   "/rechnungen",
   "/rechnungen/neu",
   "/rechnungen/mahnwesen",
+  "/rechnungen/mahnwesen/freigeben",
   "/rechnungen/wiederkehrend",
   "/rechnungen/wiederkehrend/neu",
   "/rechnungen/freigeben",
@@ -44,6 +45,7 @@ const PAGES = [
   "/ueberweisungen",
   "/lastschriften",
   "/pauschalen",
+  "/fahrtenbuch",
   "/anlagen",
   "/anlagen/neu",
   "/anlagen/fahrzeuge/neu",
@@ -54,6 +56,7 @@ const PAGES = [
   "/bank/verbindungen",
   "/bank/auszuege",
   "/kasse",
+  "/kasse/zaehlen",
   "/darlehen",
   "/umsatzsteuer",
   // Quartal, das nicht zum eingestellten Zeitraum passt: mit Hinweis und gesperrtem Senden
@@ -67,6 +70,7 @@ const PAGES = [
   "/auswertungen/bwa?zeitraum=jahr&zeile=erloese",
   "/auswertungen/liquiditaet?horizont=12m",
   "/auswertungen/liquiditaet/rueckblick",
+  "/auswertungen/planung",
   "/auswertungen/vertraege",
   `/auswertungen/vorpruefung?monat=${YEAR}-01`,
   `/auswertungen/kunden?jahr=${YEAR}`,
@@ -371,6 +375,22 @@ test("Stammdaten eines Mitarbeiters ohne axe-Verstöße", async ({ page }) => {
   await open(page, path!);
   expect(await axe(page), path!).toEqual([]);
 });
+
+// Kontakt aus dem Grundbestand und seine offenen Rechnungen (#4060); ansehen und herunterladen prüft kontakt-offene-rechnungen.spec.ts
+for (const theme of THEMES) {
+  test(`Kontakt und seine offenen Rechnungen ohne axe-Verstöße (${theme})`, async ({ page }) => {
+    await withTheme(page, theme);
+    await open(page, "/kontakte");
+    // Seine Rechnung ist im Grundbestand noch offen
+    const link = page.getByRole("link", { name: "Rheinpixel GmbH" }).first();
+    const id = (await link.getAttribute("href"))!.split("/").at(-1);
+    await open(page, `/kontakte/${id}`);
+    expect(await axe(page), "Kontakt").toEqual([]);
+    await open(page, `/kontakte/${id}/offene-rechnungen`);
+    await expect(page.getByRole("region", { name: "Per E-Mail" })).toBeVisible();
+    expect(await axe(page), "Offene Rechnungen").toEqual([]);
+  });
+}
 
 // Dauerbeleg aus dem Grundbestand mit angelegtem Beleg
 test("Dauerbeleg ohne axe-Verstöße", async ({ page }) => {
@@ -692,7 +712,7 @@ test("Feld aus der gemeinsamen Komponente: Nur der Name klickt, der Hinweis geh�
   await expect(feld).toBeFocused();
 
   const adresszusatz = page.getByRole("textbox", { name: "Adresszusatz", exact: true });
-  await expect(adresszusatz).toHaveAccessibleDescription(/Abteilung, c\/o, Gebäude/);
+  await expect(adresszusatz).toHaveAccessibleDescription("c/o, Gebäude, Stockwerk");
 });
 
 /**

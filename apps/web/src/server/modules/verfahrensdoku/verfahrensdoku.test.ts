@@ -192,6 +192,7 @@ describe.skipIf(!testDatabaseUrl)("Verfahrensdokumentation aus der Instanz (Post
     const { createCashEntry } = await import("../bank/index.ts");
     await createCashEntry("inhaber-1", { kind: "einlage", date: "2026-11-02", amount: 10_000 }, "2026-11-16");
     expect(await erfassung()).not.toContain("Tag der Übernahme");
+    expect(await erfassung()).toContain("Die Differenz weist Haben nur aus, eine Buchung entsteht daraus nicht.");
     expect(await erfassung()).toMatch(/Das Kassenbuch führt der Betrieb in Haben: .*sofort gebucht und ist damit festgeschrieben.*den Tag der Erfassung/);
     await sql`insert into cash_entries (number, date, amount, kind, text) values (2, '2026-01-05', 5000, 'import', 'Übernommene Kassenbewegung')`;
     expect(await erfassung()).toContain("Bei Kassenbewegungen aus einem früheren Programm ist das der Tag der Übernahme.");
@@ -212,6 +213,12 @@ describe.skipIf(!testDatabaseUrl)("Verfahrensdokumentation aus der Instanz (Post
       /Auf dem Konto „Geschäftskonto“ ordnet Haben eindeutige Zahlungseingänge ohne Klick .*Akteur „system:bank-zuordnung“.*lässt sich aufheben/,
     );
     expect(await erfassung()).not.toContain("„Rücklage“ ordnet");
+  });
+
+  it("beschreibt, wie Angaben zur Bewirtung entstehen und sich ändern (#4055)", async () => {
+    expect(await erfassungMitAutomatik()).toMatch(
+      /Bewirtung von Geschäftspartnern .*hält Haben das Benutzerkonto und den Zeitpunkt fest.*nach dem Buchen ergänzt/,
+    );
   });
 
   /** Abschnitt 2 der Dokumentation mit einem Konto, an dem die Zuordnung ohne Klick eingeschaltet ist */
@@ -245,6 +252,23 @@ describe.skipIf(!testDatabaseUrl)("Verfahrensdokumentation aus der Instanz (Post
     await sql`insert into bank_accounts (name, purpose, provider, auto_allocation_enabled) values ('PayPal', 'zahlungsdienstleister', 'paypal', true)`;
     const beimDienstleister = doku.buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now);
     expect(JSON.stringify(beimDienstleister)).not.toContain("Rücklastschriften bucht Haben");
+  });
+
+  it("beschreibt Umbuchungen ohne Klick, sobald zwei Konten sie eingeschaltet haben (#4057)", async () => {
+    await seed();
+    await sql`delete from bank_accounts`;
+    await sql`insert into bank_accounts (name, iban, purpose, auto_transfer_enabled, created_at) values
+      ('Geschäftskonto', 'DE89370400440532013000', 'geschaeft', true, '2026-01-01'), ('Steuerkonto', 'DE02120300000000202051', 'steuer', false, '2026-01-02'),
+      ('Rücklage', 'DE02100100100006820101', 'ruecklage', false, '2026-01-03')`;
+    const text = async () => JSON.stringify(doku.buildProcedureDocument(await doku.readInstanzStand(now), { ...DETAILS }, now));
+    expect(await text()).not.toContain("Umbuchungen untereinander");
+    await sql`update bank_accounts set auto_transfer_enabled = true where name = 'Steuerkonto'`;
+    expect(await text()).toMatch(
+      /Auf den Konten „Geschäftskonto“, „Steuerkonto“ bucht Haben Umbuchungen untereinander ohne Klick als Geldtransit.*fünf Tage.*IBAN des anderen Kontos.*noch nie zugeordnet.*REST-API.*gemeldeter Zeitraum.*abgeschlossenen Jahr oder vor der Eröffnung.*ohne Meldung offen.*„system:bank-zuordnung“.*aufheben/,
+    );
+    // Ein stillgelegtes Konto bucht nichts mehr, dann fehlt dem anderen die Gegenseite
+    await sql`update bank_accounts set closed_on = '2026-01-31' where name = 'Steuerkonto'`;
+    expect(await text()).not.toContain("Umbuchungen untereinander");
   });
 
   it("zählt zum gemeldeten Zeitraum der Zuordnung ohne Klick auch eine vermerkte Jahreserklärung", async () => {

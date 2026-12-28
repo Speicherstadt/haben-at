@@ -11,6 +11,8 @@ import {
   createDauerbeleg,
   createDauerbelegAusBeleg,
   DAUERBELEG_AKTIONEN,
+  dauerbelegKuendigungAbhaken,
+  dauerbelegKuendigungOeffnen,
   dauerbelegInputSchema,
   deleteDauerbeleg,
   getDauerbeleg,
@@ -22,12 +24,15 @@ import {
   shaAusBeleg,
   updateDauerbeleg,
   vorlageAusBeleg,
+  vorlageAusUmsatz,
 } from "../modules/belege/index.ts";
+import { dauerbelegNichtVorschlagen } from "../modules/bank/index.ts";
 import { ownAccountsOverview } from "../modules/eigene-konten/index.ts";
 import { kostenstellenZurWahl } from "../modules/kostenstellen/index.ts";
 import { listContactChoices, loadCompany } from "../modules/stammdaten/index.ts";
 import { sha256Of } from "../storage.ts";
 import { today } from "../today.ts";
+import { kuendigungAbhakenSchema } from "../../lib/vertragslaufzeit-eingabe.ts";
 import { detailId } from "./schemas.ts";
 
 /** Kategorien zur Auswahl, die Bezeichnung mit der Nummer des Kontos im Kontenrahmen der Firma (#1438) */
@@ -62,15 +67,26 @@ export const getDauerbelegList = createServerFn({ method: "GET" })
 
 /**
  * Angaben fürs Formular; mit `beleg` die Vorbelegung aus einem Beleg (#3298), ungültige oder unpassende id → keine.
- * Kein Längenrand: Vorlagegrundlage ist nur eine UUID (`vorlageAusBeleg`), alles andere ergibt das leere Formular
+ * Kein Längenrand: Vorlagegrundlage ist nur eine UUID (`vorlageAusBeleg`), alles andere ergibt das leere Formular.
+ * Mit `umsatz` die Vorbelegung aus einer regelmäßigen Abbuchung (#4063), nach denselben Regeln
  */
 export const getDauerbelegForm = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .validator(z.object({ beleg: z.string().nullable().optional() }).optional())
+  .validator(z.object({ beleg: z.string().nullable().optional(), umsatz: z.string().nullable().optional() }).optional())
   .handler(async ({ data }) => ({
     ...(await formContext()),
     vorlage: data?.beleg ? await vorlageAusBeleg(data.beleg, today()) : null,
+    ausUmsatz: z.uuid().safeParse(data?.umsatz).success ? await vorlageAusUmsatz(data!.umsatz!, today()) : null,
   }));
+
+/** „Nicht mehr vorschlagen“ an einer regelmäßigen Abbuchung (#4063): gilt für die Gegenpartei des Umsatzes */
+export const dismissDauerbelegVorschlag = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ transactionId: z.uuid() }))
+  .handler(async ({ data, context }) => {
+    await dauerbelegNichtVorschlagen(context.user.id, data.transactionId);
+    return { ok: true };
+  });
 
 export const getDauerbelegDetail = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -142,6 +158,23 @@ export const changeDauerbelegStatus = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.uuid(), aktion: z.enum(DAUERBELEG_AKTIONEN) }))
   .handler(async ({ data, context }) => {
     await setDauerbelegStatus(context.user.id, data.id, data.aktion, today());
+    return { ok: true };
+  });
+
+/** Kündigung zum angezeigten Vertragsende abhaken, auf Wunsch mit Ende (#4050) */
+export const checkOffDauerbelegKuendigung = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(kuendigungAbhakenSchema)
+  .handler(async ({ data, context }) => {
+    await dauerbelegKuendigungAbhaken(context.user.id, data, today());
+    return { ok: true };
+  });
+
+export const reopenDauerbelegKuendigung = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.uuid())
+  .handler(async ({ data, context }) => {
+    await dauerbelegKuendigungOeffnen(context.user.id, data);
     return { ok: true };
   });
 
