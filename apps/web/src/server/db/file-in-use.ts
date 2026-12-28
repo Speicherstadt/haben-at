@@ -54,6 +54,7 @@ export const FILE_REFERENCES: readonly FileReference[] = [
   { table: "order_confirmations", column: "pdf_sha256", nameColumn: "number", label: "PDF einer Auftragsbestätigung", inlineColumn: "pdf" },
   { table: "delivery_notes", column: "pdf_sha256", nameColumn: "number", label: "PDF eines Lieferscheins", inlineColumn: "pdf" },
   { table: "dunnings", column: "pdf_sha256", nameColumn: "date", label: "PDF einer Mahnung", inlineColumn: "pdf" },
+  { table: "installment_plans", column: "pdf_sha256", nameColumn: "agreed_on", label: "PDF einer Ratenzahlung" },
   { table: "payslips", column: "sha256", nameColumn: "zahltag", label: "PDF einer Lohnabrechnung", inlineColumn: "pdf" },
 ];
 
@@ -62,7 +63,7 @@ export const FILE_REFERENCES: readonly FileReference[] = [
  * FILE_REFERENCES stehen, sonst übersieht die Vollprüfung ihre Dateien und fileInUse löscht sie womöglich (#857).
  */
 export const HASHES_WITHOUT_FILE: Record<string, string> = {
-  "archive_deliveries.sha256": "an ein Archiv gesendete Rechnungsdatei; PDF und XML stehen in invoices",
+  "archive_deliveries.sha256": "an ein Archiv gesendete Datei, auch nach dem Löschen des Belegs; die Datei nennt ihre Quelle",
   "bank_imports.sha256": "Auszugsdatei wird nicht gespeichert",
   "beleg_layouts.sha256": "Typst-Quelltext steht in der Tabelle",
   "beleg_layouts.approved_sha256": "Freigabe des Quelltexts",
