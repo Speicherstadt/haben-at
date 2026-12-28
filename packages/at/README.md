@@ -23,7 +23,8 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Dieselben Sätze in der Belegerfassung von Haben, ohne Bestätigung nach dem deutschen § 24 UStG ([Umfang](#steuersätze-am-eingangsbeleg)) | `src/steuersatz-anbieter.ts` | [haben-at#77](https://github.com/Speicherstadt/haben-at/issues/77) |
 | Kleinunternehmergrenze je Kalenderjahr mit Vorjahresprüfung und Toleranz | `src/kleinunternehmer.ts`, Werte in `src/kleinunternehmer-saetze.ts` | [haben-at#31](https://github.com/Speicherstadt/haben-at/issues/31) |
 | Monat, in dem bei Sollbesteuerung die Umsatzsteuer gewöhnlicher inländischer Leistungen entsteht, mit Verschiebung bei später oder fehlender Rechnung (§ 19 Abs. 2 Z 1 lit. a UStG 1994) | `src/steuerentstehung.ts` | [haben-at#38](https://github.com/Speicherstadt/haben-at/issues/38) |
-| Zahlungsabhängiger Vorsteuerabzug bei Istbesteuerung ([§ 12 Abs. 1 Z 1 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=12)): ob die Zahlung Voraussetzung ist, mit Umsatzgrenze und Ausnahmen, und die Vorsteuer je Zahlungsmonat; die Einbindung folgt mit [haben-at#44](https://github.com/Speicherstadt/haben-at/issues/44) | `src/vorsteuer-zahlung.ts` | [haben-at#37](https://github.com/Speicherstadt/haben-at/issues/37) |
+| Zahlungsabhängiger Vorsteuerabzug bei Istbesteuerung ([§ 12 Abs. 1 Z 1 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=12)): ob die Zahlung Voraussetzung ist, mit Umsatzgrenze und Ausnahmen, und die Vorsteuer je Zahlungsmonat | `src/vorsteuer-zahlung.ts` | [haben-at#37](https://github.com/Speicherstadt/haben-at/issues/37) |
+| Dieselbe Regel in der Buchung von Haben AT: Bei Istbesteuerung parkt die Vorsteuer eines per Bank bezahlten Belegs bis zur Zahlung ([Umfang](#vorsteuer-bei-istbesteuerung)) | `vorsteuerWartetAufZahlungAT` in `src/vorsteuer-zahlung.ts` | [haben-at#44](https://github.com/Speicherstadt/haben-at/issues/44) |
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
 | Nutzungsdauer beweglicher Anlagegüter für die lineare AfA prüfen, Mindestnutzungsdauer bei Pkw und Kombi | `src/nutzungsdauer.ts` | [haben-at#34](https://github.com/Speicherstadt/haben-at/issues/34) |
 | GWG-Sofortabschreibung bei Einnahmen-Ausgaben-Rechnung ab 2023 | `src/gwg.ts` | [haben-at#33](https://github.com/Speicherstadt/haben-at/issues/33) |
@@ -59,6 +60,15 @@ Jeder Satz der Tabelle mit Vorsteuer hat seinen Schlüssel `VSt:<Basispunkte>`, 
 
 - **Altbuchungen** tragen `VStAndere`. Sie bleiben stehen, ihr Satz kommt aus dem Beleg, und Storno und Aufheben buchen sie unverändert gegen. Eine neue Belegbuchung mit `VStAndere` lehnt Haben AT ab; Folgebuchungen zu Altbelegen (Skonto, Zahlung, Freigabe, Erstattung) tragen bei einem Satz der Tabelle `VSt:…`, bei anderen Sätzen weiter `VStAndere`. Gegenbuchungen und der Datenimport dürfen `VStAndere` ebenfalls verwenden.
 - **Ein älteres Image** kennt `VSt:…` nicht und zählt solche Zeilen weder in der Voranmeldung noch in der EÜR als Vorsteuer. Das betrifft jede neue Buchung zu einem Satz der AT-Tabelle, auch mit nur einem Satz: Danach nicht auf den alten Stand zurückgehen.
+
+### Vorsteuer bei Istbesteuerung
+
+Bei Istbesteuerung ist die Vorsteuer erst abziehbar, wenn die Rechnung bezahlt ist ([§ 12 Abs. 1 Z 1 lit. a UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=12), idF BGBl. I Nr. 113/2024) ([haben-at#44](https://github.com/Speicherstadt/haben-at/issues/44)). Haben AT bucht die Vorsteuer eines per Bank bezahlten Belegs deshalb auf das Zwischenkonto (SKR03 1548, SKR04 1434). Jede Zahlung gibt ihren Anteil frei, je Satz und frühestens zum Rechnungsdatum, auch eine Anzahlung vor der Leistung (lit. b). Die Ausführung der Leistung gibt nichts frei. Ein Skonto mindert die geparkte Vorsteuer.
+
+- Bar bezahlt ist mit der Buchung gezahlt: Die Vorsteuer zählt am Tag des Belegs, auch vor der Leistung (Anzahlung, lit. b). Privat bezahlte Belege bleiben wie in Haben, auch mit einem späteren „Bezahlt am“: Dann zählt die Vorsteuer noch zum Belegdatum statt zum Tag der Zahlung (offen).
+- Die Vorschau „So wird gebucht“ nennt das Warten auf die Zahlung.
+- Belege, die vor haben-at#44 gebucht sind, bleiben, wie sie gebucht sind. Ein Beleg mit einer Freigabe zur Ausführung folgt weiter der Regel von Haben.
+- Es zählt die heutige Versteuerung der Firma. Die Ausnahmen (Umsatz im Vorjahr über 2 Mio. €, Versorgungsunternehmen, Überrechnung nach § 215 Abs. 4 BAO) sind noch nicht eingebunden; sie stehen als offene Fragen in haben-at#44.
 
 ## Österreichische Ländervorgaben
 

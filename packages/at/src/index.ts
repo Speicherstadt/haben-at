@@ -70,6 +70,7 @@ export {
   type UnternehmenAngabenAT,
   vorsteuerJeMonatAT,
   vorsteuerNachZahlungAT,
+  vorsteuerWartetAufZahlungAT,
   type ZahlungAT,
   type ZahlungsvoraussetzungAT,
   zahlungsvoraussetzungAT,

@@ -7,7 +7,8 @@ import { datevKostenstellenProblem, datumGesperrt, openBooks, vorschauZeilen, ty
 import { loadCompany } from "../stammdaten/index.ts";
 import { ABRECHNUNG_NUR_EURO, abrechnungAmounts, betraegeDerEingabe, positionenDerAbrechnung, positionenDerEingabe } from "./beleg-eingabe.ts";
 import { euroAmounts } from "./belegbetraege.ts";
-import { belegbuchungPlanen, belegBuchungstagIn, leistungNochNichtAusgefuehrt, totalsOf, wirksameVorsteuer } from "./belegbuchung.ts";
+import { belegbuchungPlanen, belegBuchungstagIn, bisZurZahlungAT, leistungNochNichtAusgefuehrt, totalsOf, wirksameVorsteuer } from "./belegbuchung.ts";
+import { ZWISCHENKONTEN } from "../umsatzsteuer/index.ts";
 import { belegZahlungstag, zahlungGetrennt } from "./belegzahlung.ts";
 import { betriebeDerPositionen } from "./beleg-betriebe.ts";
 import { pruefeBuchungsreife } from "./buchungsreife.ts";
@@ -103,7 +104,7 @@ export async function buchungsvorschau(id: string, input: DocumentInput, gespeic
         const { wirksameBetraege } = wirksameVorsteuer(firma, doc, satzzeilen, positionen, betriebe);
         await pruefeBuchungsreife(tx, doc, satzzeilen, positionen, firma, wirksameBetraege, tag, false, betriebe);
         const buchungstag = tag!;
-        const { lines, wieBank } = await belegbuchungPlanen(tx, doc, amounts, positionen, firma, buchungstag, { sperren: false, betriebe });
+        const { lines, wieBank, getrennt } = await belegbuchungPlanen(tx, doc, amounts, positionen, firma, buchungstag, { sperren: false, betriebe });
         const problem = (await datumGesperrt(tx, firma, buchungstag)) ?? datevKostenstellenProblem(firma, { date: buchungstag, description: "", lines });
         if (problem) return { problem };
         const buchungen: VorschauBuchung[] = [{ datum: buchungstag, art: "beleg", zeilen: await vorschauZeilen(tx, firma, buchungstag, "document", lines) }];
@@ -123,9 +124,15 @@ export async function buchungsvorschau(id: string, input: DocumentInput, gespeic
         return {
           kontenrahmen: firma.kontenrahmen,
           buchungen,
-          hinweis: leistungNochNichtAusgefuehrt(wieBank, positionen)
-            ? "Die Vorsteuer wartet auf die Ausführung der Leistung. In deren Monat gibt Haben sie mit einer eigenen Buchung frei."
-            : null,
+          // Haben AT (haben-at#44): Bei Istbesteuerung wartet geparkte Vorsteuer auf die Zahlung, nicht auf die Ausführung
+          hinweis:
+            !getrennt && bisZurZahlungAT(wieBank, positionen, firma.versteuerung)
+              ? lines.some((l) => ZWISCHENKONTEN.includes(l.account))
+                ? "Die Vorsteuer wartet auf die Zahlung. Mit jeder Zahlung gibt Haben ihren Anteil frei."
+                : null
+              : leistungNochNichtAusgefuehrt(wieBank, positionen)
+                ? "Die Vorsteuer wartet auf die Ausführung der Leistung. In deren Monat gibt Haben sie mit einer eigenen Buchung frei."
+                : null,
         };
       },
       { accessMode: "read only" },

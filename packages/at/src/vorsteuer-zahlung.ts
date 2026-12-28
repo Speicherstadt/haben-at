@@ -144,3 +144,15 @@ export function vorsteuerJeMonatAT(beleg: BelegZahlungAT, zahlungen: readonly Za
   const monate = [...new Set(zahlungen.map(monatAb))].toSorted();
   return monate.map((monat, i) => ({ monat, vorsteuer: bisMonat(monat) - bisMonat(monate[i - 1]) })).filter((m) => m.vorsteuer !== 0);
 }
+
+/**
+ * Haben AT (#44): Wartet die Vorsteuer eines gewöhnlichen Eingangsbelegs bei dieser Besteuerungsart bis zur Zahlung?
+ * Haben kennt weder den Vorjahresumsatz nach § 1 Abs. 1 Z 1 und 2 noch „Versorgungsunternehmen“ noch die Überrechnung
+ * nach § 215 Abs. 4 BAO am Beleg. Angenommen ist deshalb: Umsatz bis 2.000.000 €, kein Versorgungsunternehmen, keine
+ * Überrechnung. Wer nach § 17 Abs. 2 nach vereinnahmten Entgelten versteuert, liegt praktisch darunter (Gesamtumsatz bis
+ * 110.000 € oder keine Buchführungspflicht); offen bleiben freie Berufe mit mehr Umsatz und Versorgungsunternehmen
+ * (README, #44).
+ */
+export function vorsteuerWartetAufZahlungAT(versteuerung: "ist" | "soll"): boolean {
+  return zahlungsvoraussetzungAT({ besteuerung: versteuerung, vorjahresumsatz: 0, versorgungsunternehmen: false }, { ueberrechnung: false }).art === "zahlung";
+}

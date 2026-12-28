@@ -1,7 +1,16 @@
 import { leistungNichtAusgefuehrt, leistungsdatum, vorsteuerAusgleichPosting, type TaxShare } from "@haben/core";
 import { eq, sql } from "drizzle-orm";
 import { schema, type Tx } from "../../db/index.ts";
-import { anteilZumRechnungsdatum, belegTotals, customRateOf, fuehrtFreigabe, parkart, satzZumSchluessel, ZWISCHENKONTEN } from "./vorsteuer-anteile.ts";
+import {
+  anteilZumRechnungsdatum,
+  belegTotals,
+  bisZurZahlungGeparkt,
+  customRateOf,
+  fuehrtFreigabe,
+  parkart,
+  satzZumSchluessel,
+  ZWISCHENKONTEN,
+} from "./vorsteuer-anteile.ts";
 import { post } from "../buchhaltung/index.ts";
 import { vorsteuerKost1 } from "./vorsteuer-kost1.ts";
 import { type Books, freigabeUmkehren, type Gesperrt, jahrGeschlossen, offeneFreigaben, spaeteresJahr } from "./freigabe-journal.ts";
@@ -144,6 +153,8 @@ export async function vorsteuerAusstehend(
   if (!doc.documentDate) return null;
   const angabe = { belegdatum: doc.documentDate, leistungVon: doc.serviceFrom, leistungBis: doc.serviceTo };
   if (!leistungNichtAusgefuehrt(angabe)) return null;
+  // Haben AT (haben-at#44): bei Istbesteuerung keine Freigabe zur Ausführung, nur mit der Zahlung
+  if (await bisZurZahlungGeparkt(tx, doc.id)) return null;
   const am = vorsteuerFreigabetag(doc, bezahltAm);
   if ((bis !== null && am > bis) || (await gesperrt(am))) return null;
   const stand = await zwischenkontoSaldo(tx, doc.id, am);

@@ -16,8 +16,10 @@ import {
   type TaxShare,
   type Prozent,
 } from "@haben/core";
+import { vorsteuerWartetAufZahlungAT } from "@haben/at";
+import { land } from "../../../lib/land.ts";
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { schema, type Tx } from "../../db/index.ts";
+import { schema, type Db, type Tx } from "../../db/index.ts";
 import { abzugZeilen } from "./abzug-zeilen.ts";
 import { entnahmeZeilen } from "./entnahme-zeilen.ts";
 import { jahrDesTages } from "../stammdaten/index.ts";
@@ -140,8 +142,28 @@ async function hatFreigabe(tx: Tx, documentId: string): Promise<boolean> {
  * ohne Freigabe) und wenn das Jahr der Ausführung abgeschlossen ist (dort bucht Haben keine Freigabe, die Steuer bleibt bis
  * zur Zahlung geparkt). Die Belegbuchung selbst sagt, ob geparkt ist (parkart), nicht die Angaben am Beleg.
  */
+/** Haben AT (haben-at#44): Wartet die Vorsteuer dieser Firma auf die Zahlung (Istbesteuerung, vorsteuerWartetAufZahlungAT)? */
+export async function vorsteuerBeiZahlungAT(q: Db | Tx): Promise<boolean> {
+  if (land.inland !== "AT") return false;
+  const [firma] = await q.select({ versteuerung: schema.company.versteuerung }).from(schema.company).limit(1);
+  return firma !== undefined && vorsteuerWartetAufZahlungAT(firma.versteuerung);
+}
+
+/**
+ * Haben AT (haben-at#44): Bei Istbesteuerung ist die Vorsteuer erst mit der Zahlung abziehbar (§ 12 Abs. 1 Z 1 lit. a
+ * UStG 1994). Dann gibt die Ausführung bei einem per Bank bezahlten Beleg nichts frei; die geparkte Vorsteuer wird nur mit
+ * dem Ausgleich der Zahlung frei. Bar und privat bezahlte Belege sind mit der Buchung bezahlt und bleiben wie in Haben.
+ */
+export async function bisZurZahlungGeparkt(tx: Tx, documentId: string): Promise<boolean> {
+  // Ein Beleg mit Freigabe zur Ausführung (gebucht vor haben-at#44) bleibt bei ihr, wie im Nebenbuch
+  if (!(await vorsteuerBeiZahlungAT(tx)) || (await hatFreigabe(tx, documentId))) return false;
+  const [doc] = await tx.select({ payment: schema.documents.payment }).from(schema.documents).where(eq(schema.documents.id, documentId));
+  return doc?.payment === "bank";
+}
+
 export async function fuehrtFreigabe(tx: Tx, documentId: string): Promise<boolean> {
   if (await hatFreigabe(tx, documentId)) return true;
+  if (await bisZurZahlungGeparkt(tx, documentId)) return false;
   const [doc] = await tx
     .select({
       documentDate: schema.documents.documentDate,

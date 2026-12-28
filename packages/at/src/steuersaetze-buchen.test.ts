@@ -59,9 +59,14 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
     return id;
   }
 
-  const vorsteuer = async (id: string) =>
+  /**
+   * Vorsteuerzeilen der Belegbuchung. Bei Istbesteuerung liegt die Vorsteuer bis zur Zahlung auf dem Zwischenkonto (SKR03
+   * 1548, SKR04 1434; haben-at#44, § 12 Abs. 1 Z 1 lit. a UStG 1994), mit demselben Schlüssel je Satz.
+   */
+  const vorsteuer = async (id: string, versteuerung: "ist" | "soll" = "soll") =>
     (await sql`select l.debit, l.tax_code from journal_lines l join journal_entries e on e.id = l.entry_id
-      where e.source_type = 'document' and e.source_id = ${id} and l.account in ('1570', '1400') order by l.debit`) as { debit: number; tax_code: string }[];
+      where e.source_type = 'document' and e.source_id = ${id}
+        and l.account in ${sql(versteuerung === "ist" ? ["1548", "1434"] : ["1570", "1400"])} order by l.debit`) as { debit: number; tax_code: string }[];
 
   for (const [kontenrahmen, versteuerung] of [
     ["SKR03", "ist"],
@@ -71,7 +76,7 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
       await firma(kontenrahmen, versteuerung);
       const id = await entwurf([{ taxRate: 2000, net: 10_000, tax: 2_000 }]);
       await documents.bookDocument("at", id);
-      expect((await vorsteuer(id)).map((z) => [Number(z.debit), z.tax_code])).toEqual([[2_000, "VSt:2000"]]);
+      expect((await vorsteuer(id, versteuerung)).map((z) => [Number(z.debit), z.tax_code])).toEqual([[2_000, "VSt:2000"]]);
     });
   }
 
@@ -86,7 +91,7 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
         { taxRate: 1000, net: 5_000, tax: 500 },
       ]);
       await documents.bookDocument("at", id);
-      expect((await vorsteuer(id)).map((z) => [Number(z.debit), z.tax_code])).toEqual([
+      expect((await vorsteuer(id, versteuerung)).map((z) => [Number(z.debit), z.tax_code])).toEqual([
         [500, "VSt:1000"],
         [2_000, "VSt:2000"],
       ]);
@@ -99,7 +104,7 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
         { taxRate: 1000, net: 10_000, tax: 1_000, vorsteuerAnteil: 0 },
       ]);
       await documents.bookDocument("at", id);
-      expect((await vorsteuer(id)).map((z) => [Number(z.debit), z.tax_code])).toEqual([[2_000, "VSt:2000"]]);
+      expect((await vorsteuer(id, versteuerung)).map((z) => [Number(z.debit), z.tax_code])).toEqual([[2_000, "VSt:2000"]]);
     });
   }
 
@@ -121,6 +126,7 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
     ]);
     await documents.bookDocument("at", id);
     expect(await vorsteuer(id)).toEqual([]);
+    expect(await vorsteuer(id, "ist")).toEqual([]);
   });
 
   it("bucht 4,9 % für eine Leistung vom 30.6.2026 nicht, 10 % schon", async () => {
@@ -131,6 +137,6 @@ describe.skipIf(!testDatabaseUrl)("Belege mit österreichischen Sätzen buchen (
     );
     const id = await entwurf([{ taxRate: 1000, net: 10_000, tax: 1_000 }], leistung);
     await documents.bookDocument("at", id);
-    expect((await vorsteuer(id)).map((z) => Number(z.debit))).toEqual([1_000]);
+    expect((await vorsteuer(id, "ist")).map((z) => Number(z.debit))).toEqual([1_000]);
   });
 });
