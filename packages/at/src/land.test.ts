@@ -23,6 +23,12 @@ describe("Land Österreich für Haben AT (haben-at#46)", () => {
     expect(LAND_AT.entfernungspauschale).toBe(false);
   });
 
+  it("bietet die deutschen Pauschalen für Homeoffice und Arbeitszimmer nicht an und nennt kein deutsches Formular", () => {
+    expect(LAND_AT.homeofficePauschale).toBe(false);
+    expect(LAND_AT.arbeitszimmerPauschale).toBe(false);
+    expect(LAND_AT.gewinnFormular).toBe("Einnahmen-Ausgaben-Rechnung");
+  });
+
   it("nennt unter der Kachel „Fahrten“ keinen deutschen Satz und keinen Betrag, weil der vom Datum abhängt", () => {
     expect(LAND_AT.kilometergeld.kurz).toBe("Amtliches Kilometergeld");
   });

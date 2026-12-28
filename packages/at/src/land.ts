@@ -16,6 +16,11 @@ export const LAND_AT: Land = {
   kilometergeld: kilometergeldAT,
   // Die deutsche Entfernungspauschale (§ 9 Abs. 1 Satz 3 Nr. 4 dEStG) gibt es in Österreich nicht
   entfernungspauschale: false,
+  // Tagespauschale und Jahrespauschale des § 4 Abs. 5 Z 6b und 6c dEStG gibt es in Österreich nicht; die
+  // Arbeitsplatzpauschale nach § 4 Abs. 4 Z 8 öEStG ist noch nicht gebaut
+  homeofficePauschale: false,
+  arbeitszimmerPauschale: false,
+  gewinnFormular: "Einnahmen-Ausgaben-Rechnung",
   // Je österreichischem Satz ein eigener Schlüssel im Journal (haben-at#43)
   vorsteuerSchluessel: (rate) => (SAETZE_MIT_VORSTEUER.has(rate) ? `VSt:${rate}` : null),
 };
