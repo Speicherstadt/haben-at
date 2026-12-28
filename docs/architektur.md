@@ -122,7 +122,7 @@ Die Dienste liegen in `apps/web/src/server/modules/`, ein Ordner je Fachbereich.
 | `fahrtenbuch` | Fahrzeuge, Fahrten und Kilometerstände, betrieblicher Anteil, Export als CSV und PDF; bucht nichts |
 | `textebene` | PDF-Text für die Suche in Belegen, Fremdrechnungen und dem Umzugsarchiv auslesen und nachtragen, OCR-Text aus dem API-Upload speichern |
 | `rechnungen` | Rechnungen, Angebote, Auftragsbestätigungen, Lieferscheine, Mahnungen, Anhänge, Nummernkreise, E-Rechnung und Versand; dazu lesend der Zahlungsstand einer Rechnung |
-| `ablage` | Festgeschriebene Rechnungen an ein Dokumentenarchiv übertragen |
+| `ablage` | Festgeschriebene Rechnungen und auf Wunsch Eingangsdokumente an ein Dokumentenarchiv übertragen |
 | `leistungen` | Abrechenbare Zeiteinträge je Kunde und ihre Abrechnung als Rechnung |
 | `vollstaendigkeit` | Was in einem Zeitraum offen ist (Bankumsätze, neue Belege, Entwürfe, fällige Vorlagen, Stand der Konten), nur lesend, für Vorprüfung und BWA |
 | `umsatzsteuer` | Voranmeldung, Dauerfrist, Zusammenfassende Meldung: Kennzahlen aus dem Journal, Hinweise zum Zeitraum, Senden und Vermerken |
@@ -232,7 +232,7 @@ Aufheben legt eine Gegenzeile und eine Gegenbuchung an, statt etwas zu löschen.
 
 ## Dateiablage
 
-Belegdateien, Verträge der Dauerbelege, Unterlagen am Kontakt, Lexoffice-Dateien, Archivexporte, Bescheide aus dem Postfach, zusätzliche Anhänge von Rechnungen und Angeboten samt Standardanhängen, Bilder der Artikel, Übermittlungsprotokolle vermerkter Voranmeldungen, Protokolle aus dem SV-Meldeportal, Ausgangsrechnungen zum Übernehmen (aus dem Postfach oder der REST-API) und die PDFs der erzeugten Dokumente (Rechnung, Angebot, Auftragsbestätigung, Lieferschein, Mahnung, Lohnabrechnung) liegen im Dateisystem unter `DOCUMENTS_DIR` (Standard `data/belege`, im Container ein Volume), adressiert über ihren SHA-256: `<DOCUMENTS_DIR>/ab/abcdef…`. Daraus folgt:
+Belegdateien, Verträge der Dauerbelege, Unterlagen am Kontakt, Lexoffice-Dateien, Archivexporte, Bescheide aus dem Postfach, zusätzliche Anhänge von Rechnungen und Angeboten samt Standardanhängen, Bilder der Artikel, Übermittlungsprotokolle vermerkter Voranmeldungen, Protokolle aus dem SV-Meldeportal, Ausgangsrechnungen zum Übernehmen (aus dem Postfach oder der REST-API) und die PDFs der erzeugten Dokumente (Rechnung, Angebot, Auftragsbestätigung, Lieferschein, Mahnung, Ratenzahlung, Lohnabrechnung) liegen im Dateisystem unter `DOCUMENTS_DIR` (Standard `data/belege`, im Container ein Volume), adressiert über ihren SHA-256: `<DOCUMENTS_DIR>/ab/abcdef…`. Daraus folgt:
 
 - Dieselbe Datei wird nur einmal abgelegt; ein zweites Hochladen findet den vorhandenen Beleg.
 - Beim Löschen eines Belegs oder Anhangs entfernt `removeFiles` (`server/datei-entfernen.ts`) die Datei erst nach dem Commit, wenn sie weiterhin ungenutzt ist.
@@ -338,7 +338,7 @@ Haben hat keine Job-Queue. Ein Nitro-Plugin (`server/plugins/scheduler.ts`) star
 
 | Lauf | Takt | Akteur |
 | --- | --- | --- |
-| Wiederkehrende Rechnungen (`rechnungen/recurring.ts`) | stündlich | `system:wiederkehrend` |
+| Wiederkehrende Rechnungen (`rechnungen/recurring-run.ts`) | stündlich | `system:wiederkehrend` |
 | Dauerbelege als Beleg „Zu prüfen“ (`belege/dauerbelege-lauf.ts`), gebucht wird nichts | stündlich | `system:dauerbelege` |
 | Kontoabruf über Enable Banking und FinTS (`bank/bank-sync.ts`, `fints-abruf.ts`); verlangt FinTS eine TAN, wartet die Verbindung | je Verbindung höchstens alle 20 Stunden, auch nach einem Fehler (PSD2 erlaubt nur wenige Zugriffe ohne den Nutzer) | `system:bankabruf` |
 | Eindeutige Zahlungseingänge auf ihre Ausgangsrechnung buchen (`bank/auto-zuordnung.ts`), nur für Konten mit eingeschalteter [Automatik](bank.md#eindeutige-zahlungseingänge-automatisch-zuordnen), über denselben Weg wie „Bestätigen“ | stündlich sowie nach einem Abruf oder Import mit neuen Umsätzen, nicht nach einer Lieferung über die REST-API | `system:bank-zuordnung` |

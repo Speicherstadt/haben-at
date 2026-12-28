@@ -143,6 +143,8 @@ export interface InvoiceDocumentLine {
   discount?: Discount;
   /** Schlussrechnung: Abzug einer Abschlagsrechnung; zählt nicht zur Grundlage des Gesamtrabatts */
   deductionOf?: string;
+  /** Kaution (#1664): zählt nur zum Gesamtbetrag, ohne Umsatzsteuer; fehlt = Leistung */
+  kaution?: boolean;
   /** Arbeits-, Maschinen- und Fahrtkosten (§ 35a EStG, #712); ihr Anteil steht unter den Summen, fehlt = nein */
   arbeitskosten?: boolean;
   /** Nur dieser Teil der Position ist Arbeit (#3620): Prozent oder Betrag je Einheit, immer positiv; fehlt = die ganze */
@@ -238,6 +240,11 @@ export interface InvoiceDocument extends Letterhead {
   currency: string;
   seller: Seller;
   buyer: Buyer;
+  /**
+   * Gutschrift nach § 14 Abs. 2 Satz 5 UStG (#1208): Der Käufer schreibt die Rechnung, hier mit den Angaben seines
+   * Briefkopfs. seller bleibt der Leistende; das Blatt setzt self-billing.ts. Fehlt = der Verkäufer stellt aus.
+   */
+  selfBilledBy?: Seller;
   lines: InvoiceDocumentLine[];
   totals: InvoiceTotals;
   /** Abweichender Zahlungsempfänger und Hinweis zur Abtretung der Forderung. */

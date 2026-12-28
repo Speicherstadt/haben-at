@@ -103,7 +103,7 @@ import {
   SERVICE_PERIOD_KEYS,
   type TaxRate,
 } from "@haben/core";
-import type { DauerbelegBetrag, LstbWerte } from "@haben/core";
+import type { DauerbelegBetrag, LstbWerte, Rate } from "@haben/core";
 import { geprueftesJsonb, gespeichertesMahnwesen, pauschalenDetails } from "./jsonb.ts";
 import { freitexte, positionsText, suchformSpalte, textebeneVektor } from "./volltext.ts";
 
@@ -1276,7 +1276,7 @@ export const inboxOutgoing = pgTable("inbox_outgoing", {
 /** Gesendete E-Mails; Fristen-Erinnerungen merken sich, welche Frist zu welcher Stufe schon erinnert wurde */
 export const mailLog = pgTable("mail_log", {
   id: uuid("id").primaryKey().defaultRandom(),
-  kind: text("kind", { enum: ["test", "fristen", "rechnung", "mahnung", "angebot", "nachfassen", "pruefwert", "uebersicht"] }).notNull(),
+  kind: text("kind", { enum: ["test", "fristen", "rechnung", "mahnung", "angebot", "nachfassen", "pruefwert", "uebersicht", "ratenzahlung"] }).notNull(),
   /** Versandweg dieses Versuchs; ältere Zeilen sind SMTP */
   transport: text("transport", { enum: ["smtp", "graph"] })
     .notNull()
@@ -1773,7 +1773,7 @@ export const contacts = pgTable(
 );
 
 /**
- * Eigene Sachkonten (#270, Stufe 1): ein Aufwandskonto mit eigener Nummer und eigenem Namen. Für Steuer, EÜR und E-Bilanz
+ * Eigene Sachkonten (#270, #1281): ein Aufwands- oder Erlöskonto mit eigener Nummer und eigenem Namen. Für Steuer, EÜR und E-Bilanz
  * zählt es wie seine Elternkategorie (`parent_category`). Nummer, Kontenrahmen und Elternkategorie ändern sich nie (Trigger,
  * drizzle/0211); wer sich vertippt, löscht das Konto, solange nichts darauf zeigt, und legt es neu an. Der Name ist änderbar.
  */
@@ -2527,6 +2527,8 @@ export const invoiceLines = pgTable(
     /** Interne Kostenstellen der Erlösposition */
     kost1Id: uuid("kost1_id").references(() => costCenters.id),
     kost2Id: uuid("kost2_id").references(() => costCenters.id),
+    /** Eigenes Erlöskonto der Position (#1281); null = Standardkonto von Steuerbehandlung und Satz */
+    ownAccountId: uuid("own_account_id").references(() => ownAccounts.id),
     /** Positionsrabatt wie eingegeben: Prozent oder fester Betrag im Preismodus; net ist nach Rabatt */
     discountPercent: integer("discount_percent").$type<BasisPoints>(),
     discountAmount: bigint("discount_amount", { mode: "number" }).$type<Cents>(),
@@ -2547,6 +2549,8 @@ export const invoiceLines = pgTable(
     confirmationPosition: smallint("confirmation_position"),
     /** Lieferschein, den die Position abrechnet (#3546); seine Nummer steht an ihr auf Blatt und E-Rechnung. Leer = keiner */
     deliveryNoteId: uuid("delivery_note_id").references((): AnyPgColumn => deliveryNotes.id),
+    /** Kaution (#1664): Verbindlichkeit statt Erlös, zählt nur zum Gesamtbetrag. true oder null, nie false: Siegel alter Zeilen bleiben gleich */
+    kaution: boolean("kaution"),
   },
   (t) => [
     index("invoice_lines_invoice").on(t.invoiceId),
@@ -2556,6 +2560,10 @@ export const invoiceLines = pgTable(
     check("invoice_lines_discount", sql`${t.discountPercent} is null or ${t.discountAmount} is null`),
     check("invoice_lines_discount_percent", sql`${t.discountPercent} is null or ${t.discountPercent} between 1 and 10000`),
     ...arbeitsanteilChecks("invoice_lines", t),
+    check(
+      "invoice_lines_kaution",
+      sql`${t.kaution} is null or (${t.kaution} and ${t.taxRate} = 0 and num_nonnulls(${t.discountPercent}, ${t.discountAmount}, ${t.deductionOf}, ${t.ownAccountId}) = 0 and not ${t.arbeitskosten})`,
+    ),
   ],
 );
 
@@ -3673,6 +3681,13 @@ export const recurringDocuments = pgTable(
     filename: text("filename"),
     mimeType: text("mime_type"),
     size: integer("size"),
+    /**
+     * Wann diese Datei in Haben ankam, beim Anlegen oder Austauschen; die Ablage im Dokumentenarchiv schickt Verträge
+     * danach (#1859). Leer bei Verträgen aus der Zeit davor und aus sevDesk: Sie sind Bestand.
+     */
+    fileAt: timestamp("file_at", { withTimezone: true }),
+    /** Ausgetauschte Dateien mit ihrem `fileAt`: Erzeugte Belege nutzen sie weiter, die Ablage braucht ihre Herkunft (#1859). Kein Dateiverweis, hält keine Datei */
+    previousFiles: jsonb("previous_files").$type<{ sha256: string; filename: string; mimeType: string; fileAt: string | null }[]>().notNull().default([]),
     /** Übernommen aus sevDesk: ID der Vorlage wiederkehrender Belege (voucherType RV); ein weiterer Abruf legt sie nicht neu an */
     sevdeskId: text("sevdesk_id").unique(),
     /** Antwort von sevDesk zur Vorlage samt Positionen, unverändert; die Hinweise zur Übernahme liest Haben daraus */
@@ -3743,8 +3758,11 @@ export const extractionKey = pgTable(
   (t) => [check("extraction_key_single_row", sql`${t.id} = 1`)],
 );
 
-/** Angaben zu einer Anlage, die beim Buchen eines Belegs entsteht */
-export type DocumentAsset = { name: string; kind: AssetKind; method: AssetMethod; usefulLifeMonths: number | null };
+/**
+ * Angaben zu einer Anlage, die beim Buchen eines Belegs entsteht. Mit `assetId` erhöht der Beleg stattdessen die
+ * Anschaffungskosten dieser vorhandenen (#3938); die übrigen Angaben sind dann ihre
+ */
+export type DocumentAsset = { name: string; kind: AssetKind; method: AssetMethod; usefulLifeMonths: number | null; assetId?: string | undefined };
 
 /**
  * Belege (Eingangsrechnungen, Quittungen). Die Datei liegt im Dateisystem unter ihrem SHA-256;
@@ -3967,6 +3985,32 @@ export const documentCancellations = pgTable("document_cancellations", {
     .references(() => journalEntries.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Selbst ausgestellte Gutschrift (§ 14 Abs. 2 Satz 5 UStG, #1208): Nummer und Stand der Daten, aus dem das PDF entstand.
+ * Gebucht ist der zugehörige Beleg, dessen Datei das PDF ist. Nur anhängbar. Die erhaltene Gutschrift (Gegenrichtung) ist
+ * `invoices.document_type`.
+ */
+export const selfBillings = pgTable(
+  "self_billings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    number: text("number").notNull().unique(),
+    /** Kalenderjahr: Kreis der Nummer, das Jahr des Ausstellungsdatums (§ 14 Abs. 4 Satz 1 Nr. 4 UStG) */
+    numberYear: smallint("number_year").notNull(),
+    numberCounter: integer("number_counter").notNull(),
+    documentId: uuid("document_id")
+      .notNull()
+      .unique()
+      .references(() => documents.id),
+    document: jsonb("document").$type<InvoiceDocument>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("self_billings_number_counter").on(t.numberYear, t.numberCounter),
+    check("self_billings_number_counter_positive", sql`${t.numberCounter} > 0`),
+  ],
+);
 
 /** Beträge eines Belegs je Steuersatz */
 export const documentAmounts = pgTable(
@@ -6743,6 +6787,36 @@ export const assets = pgTable(
   ],
 );
 
+/**
+ * Nachträgliche Anschaffungskosten einer Anlage (#3938) aus einem späteren Beleg, nur anhängen. `assets.cost` bleibt der
+ * ursprüngliche Betrag; gebuchte Jahre lehnt der Trigger haben_reject_booked_addition ab.
+ */
+export const assetAdditions = pgTable(
+  "asset_additions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => assets.id),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => documents.id),
+    /** Welches Anlagegut des Belegs, wie `assets.document_asset_number` */
+    documentAssetNumber: smallint("document_asset_number").notNull(),
+    /** Buchungstag des Belegs; sein Wirtschaftsjahr ist das erste mit höherer AfA */
+    date: date("date", { mode: "string" }).notNull(),
+    /** Netto, ohne Vorsteuerabzug brutto, wie `assets.cost` */
+    amount: bigint("amount", { mode: "number" }).$type<Cents>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("asset_additions_amount_positive", sql`${t.amount} > 0`),
+    check("asset_additions_document_asset_number", sql`${t.documentAssetNumber} >= 1`),
+    uniqueIndex("asset_additions_document").on(t.documentId, t.documentAssetNumber),
+    index("asset_additions_asset").on(t.assetId),
+  ],
+);
+
 export const iabAbzuege = pgTable(
   "iab_abzuege",
   {
@@ -7057,6 +7131,25 @@ export const recurringInvoiceAttachments = pgTable(
 );
 
 /**
+ * Weitere Vorlagen, die der Lauf in eine Rechnung zusammengefasst hat (#2462). Die erste steht an der Rechnung selbst
+ * (invoices.recurring_id). Ein Termin je Vorlage kommt höchstens einmal vor; mit dem Entwurf verschwindet die Zeile.
+ */
+export const recurringInvoiceMerges = pgTable(
+  "recurring_invoice_merges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    invoiceId: uuid("invoice_id")
+      .notNull()
+      .references(() => invoices.id, { onDelete: "cascade" }),
+    recurringId: uuid("recurring_id")
+      .notNull()
+      .references(() => recurringInvoices.id),
+    recurringDate: date("recurring_date", { mode: "string" }).notNull(),
+  },
+  (t) => [uniqueIndex("recurring_invoice_merges_date").on(t.recurringId, t.recurringDate), index("recurring_invoice_merges_invoice").on(t.invoiceId)],
+);
+
+/**
  * Aus sevDesk übernommene Vorlagen wiederkehrender Rechnungen (invoiceType WKR, #472): Antwort der API, wie Haben sie
  * gelesen hat, und die Vorlage in Haben. Je sevDesk-Vorlage eine Zeile, ein neuer Abruf überspringt sie; wird die Vorlage
  * in Haben gelöscht, bleibt der Nachweis ohne Verweis.
@@ -7172,6 +7265,37 @@ export const dunningHolds = pgTable(
     reason: text("reason").notNull(),
   },
   (t) => [check("dunning_holds_reason", sql`length(btrim(${t.reason})) > 0`)],
+);
+
+/**
+ * Ratenzahlung zu einer offenen Rechnung (#4065) mit dem Schreiben dazu, je Rechnung höchstens eine geltende. Wie eine Mahnung
+ * unveränderlich, nur Fälligstellen und Aufheben kommen dazu; eine aufgehobene bleibt stehen. Außerhalb jedes Siegels, ohne
+ * Wirkung auf Rechnung, Buchung und Steuer. Was an welcher Rate fehlt, steht nicht hier, sondern folgt aus dem offenen Betrag
+ * (packages/core/src/ratenzahlung.ts).
+ */
+export const installmentPlans = pgTable(
+  "installment_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    invoiceId: uuid("invoice_id")
+      .notNull()
+      .references(() => invoices.id),
+    /** Tag der Vereinbarung; ein Stichtag davor rechnet mit der Fälligkeit der Rechnung */
+    agreedOn: date("agreed_on", { mode: "string" }).notNull(),
+    installments: jsonb("installments").$type<Rate[]>().notNull(),
+    /** Rest fällig gestellt an diesem Tag */
+    calledOn: date("called_on", { mode: "string" }),
+    /** Aufgehoben an diesem Tag; von da an gilt wieder die Fälligkeit der Rechnung */
+    liftedOn: date("lifted_on", { mode: "string" }),
+    /** Das Schreiben im Dokumentenspeicher */
+    pdfSha256: text("pdf_sha256").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("installment_plans_installments", sql`jsonb_array_length(${t.installments}) >= 2`),
+    index("installment_plans_invoice").on(t.invoiceId),
+    uniqueIndex("installment_plans_geltend").on(t.invoiceId).where(sql`${t.liftedOn} is null`),
+  ],
 );
 
 /**
@@ -7908,23 +8032,29 @@ export const archiveTarget = pgTable(
     enabled: boolean("enabled").notNull().default(true),
     /** Rechnungen, die ab hier festgeschrieben werden, gehen an url; neu gesetzt beim ersten Speichern und bei neuer Adresse */
     since: timestamp("since", { withTimezone: true }).notNull().defaultNow(),
+    /** Auch Eingangsdokumente ablegen (#1859): Belege, Bescheide, Verträge der Dauerbelege und Anhänge */
+    incoming: boolean("incoming").notNull().default(false),
+    /**
+     * Eingangsdokumente, die ab hier ankommen, gehen an url; neu gesetzt beim ersten Einschalten und bei neuer Adresse.
+     * Ausschalten lässt den Wert stehen wie die Pause der ganzen Ablage.
+     */
+    incomingSince: timestamp("incoming_since", { withTimezone: true }),
     lastRunAt: timestamp("last_run_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("archive_target_single_row", sql`${t.id} = 1`)],
 );
 
-/** Je Rechnung und Adresse eine Weitergabe mit ihrem Ergebnis; übertragen wird nur einmal */
+/** Je Rechnung bzw. Eingangsdokument (Datei) und Adresse eine Weitergabe mit ihrem Ergebnis; übertragen wird nur einmal */
 export const archiveDeliveries = pgTable(
   "archive_deliveries",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    invoiceId: uuid("invoice_id")
-      .notNull()
-      .references(() => invoices.id),
+    /** Leer bei einem Eingangsdokument (#1859): Es ist an seiner Datei erkennbar (sha256), auch wenn der Beleg gelöscht ist */
+    invoiceId: uuid("invoice_id").references(() => invoices.id),
     url: text("url").notNull(),
     filename: text("filename").notNull(),
-    /** SHA-256 der gesendeten Datei, wie an der Rechnung gespeichert */
+    /** SHA-256 der gesendeten Datei, wie an der Rechnung bzw. am Eingangsdokument gespeichert */
     sha256: text("sha256").notNull(),
     status: text("status", { enum: ["uebertragen", "fehler"] }).notNull(),
     attempts: integer("attempts").notNull().default(0),
@@ -7938,7 +8068,10 @@ export const archiveDeliveries = pgTable(
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("archive_deliveries_invoice_url").on(t.invoiceId, t.url)],
+  (t) => [
+    uniqueIndex("archive_deliveries_invoice_url").on(t.invoiceId, t.url),
+    uniqueIndex("archive_deliveries_file_url").on(t.sha256, t.url).where(sql`${t.invoiceId} is null`),
+  ],
 );
 
 /**

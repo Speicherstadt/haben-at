@@ -17,7 +17,7 @@ import { FormUnavailable } from "./SendMailUnavailable.tsx";
 import { ZusatzAnhaenge, uploadPendingAttachments } from "./SendMailAttachments.tsx";
 import { TemplateChoice } from "./SendMailTemplate.tsx";
 
-/** Was sich per E-Mail senden lässt; „nachfassen“ ist das Angebot mit eigener Vorlage (#4052), „uebersicht“ sind die offenen Rechnungen eines Kunden */
+/** Was sich per E-Mail senden lässt; „nachfassen“ ist das Angebot mit eigener Vorlage (#4052), „uebersicht“ sind die offenen Rechnungen eines Kunden, „ratenzahlung“ die Vereinbarung über Raten (#4065) */
 type MailKind = Parameters<typeof getMailDraft>[0]["data"]["kind"];
 type Draft = Awaited<ReturnType<typeof getMailDraft>>;
 
@@ -122,11 +122,11 @@ function useMailFormState(kind: MailKind, id: string) {
   };
 }
 
-/** Eine Mahnung hat keine Anhänge zur Auswahl; die Übersicht nennt den angezeigten Stand, damit nur geht, was man gesehen hat */
+/** Mahnung und Ratenzahlung haben keine Anhänge zur Auswahl; die Übersicht nennt den angezeigten Stand, damit nur geht, was man gesehen hat */
 function versandDaten(kind: MailKind, id: string, state: ReturnType<typeof useMailFormState>, attachmentIds: string[], seen: SeenMail) {
   const { to, subject, body, copyToMe, ansprechpartnerCopy, draft } = state;
   const mail = { to, subject, body, copyToMe, ansprechpartnerCopy };
-  if (kind === "mahnung") return { kind, id, mail };
+  if (kind === "mahnung" || kind === "ratenzahlung") return { kind, id, mail };
   if (kind === "uebersicht") return { kind, id, mail: { ...mail, attachmentIds, stand: draft && "stand" in draft ? draft.stand : "" } };
   return { kind, id, mail: { ...mail, attachmentIds }, seen };
 }
@@ -135,7 +135,7 @@ function versandDaten(kind: MailKind, id: string, state: ReturnType<typeof useMa
 type OnDone = (message: string) => void | Promise<void>;
 
 /** Prüft und sendet das Formular, oder plant den Versand, wenn ein Termin gewählt ist */
-function useMailSubmit(kind: MailKind, id: string, state: ReturnType<typeof useMailFormState>, scheduled: ScheduledMail | null, onDone: OnDone) {
+export function useMailSubmit(kind: MailKind, id: string, state: ReturnType<typeof useMailFormState>, scheduled: ScheduledMail | null, onDone: OnDone) {
   const router = useRouter();
   const loadUser = useServerFn(getAuthState);
   const send = useServerFn(sendDocumentMail);
@@ -180,7 +180,7 @@ function useMailSubmit(kind: MailKind, id: string, state: ReturnType<typeof useM
   /** Lädt die Seite nur neu, wenn der Server antwortet und die Sitzung gilt; sonst träte eine andere Seite an die Stelle des Formulars */
   async function reload() {
     const auth = await loadUser().catch(() => null);
-    if (auth?.user) await router.invalidate();
+    if (auth?.user) await router.invalidate({ sync: true }).catch(() => null);
   }
 
   async function onSubmit(event: FormEvent) {
@@ -189,8 +189,8 @@ function useMailSubmit(kind: MailKind, id: string, state: ReturnType<typeof useM
     setBusy(true);
     setSubmitError(null);
     const problem = await submit().catch(errorMessage);
-    // Auch was scheitert, steht im Protokoll und kann den geplanten Versand geändert haben
-    if (problem) void reload();
+    // Auch was scheitert, steht im Protokoll und kann den geplanten Versand geändert haben; erst nach dem Neuladen freigeben, sonst trifft „Abbrechen“ den alten Knopf
+    if (problem) await reload();
     setSubmitError(problem);
     setBusy(false);
   }
@@ -201,13 +201,13 @@ function useMailSubmit(kind: MailKind, id: string, state: ReturnType<typeof useM
 /** Name des Formulars für Screenreader */
 function formName(kind: MailKind, art?: Belegart): string {
   if (kind === "nachfassen") return "Zum Angebot nachfassen";
-  return `${{ rechnung: belegartWorte(art).wort, mahnung: "Mahnung", angebot: "Angebot", uebersicht: "Offene Rechnungen" }[kind]} per E-Mail senden`;
+  return `${{ rechnung: belegartWorte(art).wort, mahnung: "Mahnung", angebot: "Angebot", uebersicht: "Offene Rechnungen", ratenzahlung: "Ratenzahlung" }[kind]} per E-Mail senden`;
 }
 
 /**
- * Formular zum Versand einer Rechnung, Mahnung, eines Angebots oder der Übersicht offener Rechnungen per E-Mail. Empfänger,
- * Betreff und Text kommen aus der Vorlage und lassen sich vor dem Senden ändern. Gibt es mehrere Vorlagen für Art und Sprache
- * (#2501), wählt man darunter.
+ * Formular zum Versand einer Rechnung, Mahnung, eines Angebots, der Übersicht offener Rechnungen oder der Vereinbarung über Raten per
+ * E-Mail. Empfänger, Betreff und Text kommen aus der Vorlage und lassen sich vor dem Senden ändern. Gibt es mehrere Vorlagen für
+ * Art und Sprache (#2501), wählt man darunter.
  */
 export function SendMailForm({
   kind,
