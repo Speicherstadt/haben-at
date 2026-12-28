@@ -65,7 +65,8 @@ Jeder Satz der Tabelle mit Vorsteuer hat seinen Schlüssel `VSt:<Basispunkte>`, 
 
 Bei Istbesteuerung ist die Vorsteuer erst abziehbar, wenn die Rechnung bezahlt ist ([§ 12 Abs. 1 Z 1 lit. a UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=12), idF BGBl. I Nr. 113/2024) ([haben-at#44](https://github.com/Speicherstadt/haben-at/issues/44)). Haben AT bucht die Vorsteuer eines per Bank bezahlten Belegs deshalb auf das Zwischenkonto (SKR03 1548, SKR04 1434). Jede Zahlung gibt ihren Anteil frei, je Satz und frühestens zum Rechnungsdatum, auch eine Anzahlung vor der Leistung (lit. b). Die Ausführung der Leistung gibt nichts frei. Ein Skonto mindert die geparkte Vorsteuer.
 
-- Bar und privat bezahlte Belege sind mit der Buchung bezahlt und bleiben wie in Haben.
+- Bar bezahlt ist mit der Buchung gezahlt: Die Vorsteuer zählt am Tag des Belegs, auch vor der Leistung (Anzahlung, lit. b). Privat bezahlte Belege bleiben wie in Haben, auch mit einem späteren „Bezahlt am“: Dann zählt die Vorsteuer noch zum Belegdatum statt zum Tag der Zahlung (offen).
+- Die Vorschau „So wird gebucht“ nennt das Warten auf die Zahlung.
 - Belege, die vor haben-at#44 gebucht sind, bleiben, wie sie gebucht sind. Ein Beleg mit einer Freigabe zur Ausführung folgt weiter der Regel von Haben.
 - Es zählt die heutige Versteuerung der Firma. Die Ausnahmen (Umsatz im Vorjahr über 2 Mio. €, Versorgungsunternehmen, Überrechnung nach § 215 Abs. 4 BAO) sind noch nicht eingebunden; sie stehen als offene Fragen in haben-at#44.
 

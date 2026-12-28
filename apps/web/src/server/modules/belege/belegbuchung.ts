@@ -121,7 +121,7 @@ export function leistungNochNichtAusgefuehrt(doc: Document, positionen: readonly
  * auch wenn die Leistung schon ausgeführt ist (§ 12 Abs. 1 Z 1 lit. a UStG 1994); frei wird sie mit dem Ausgleich.
  * § 13b, Erwerb, Einfuhrumsatzsteuer und Gutschriften behalten ihren eigenen Zeitpunkt wie in steuerWartetAufAusfuehrung.
  */
-function bisZurZahlungAT(doc: Document, positionen: readonly Belegposition[], versteuerung: "ist" | "soll" | undefined): boolean {
+export function bisZurZahlungAT(doc: Document, positionen: readonly Belegposition[], versteuerung: "ist" | "soll" | undefined): boolean {
   return (
     land.inland === "AT" &&
     versteuerung !== undefined &&
@@ -260,6 +260,8 @@ export async function belegbuchungPlanen(
   const wieBank = getrennt ? { ...doc, payment: "bank" as const } : doc;
   const kostenstellen = await kostenstellenDerPositionen(tx, positionen, sperren);
   // Ein gemischter Satz hat keinen Anteil am Beleg; belegZeilen nimmt dann den je Position
-  const lines = belegZeilen(wieBank, wirksameBetraege, positionen, firma, vorsteuerAnteil ?? true, await loadOwnAccountNumbers(tx), kostenstellen, anteile);
+  // Haben AT (haben-at#44): Getrennt bar oder privat bezahlt parkt die Vorsteuer nicht bis zur Zahlung, wie in Haben
+  const books = getrennt ? { ...firma, versteuerung: undefined } : firma;
+  const lines = belegZeilen(wieBank, wirksameBetraege, positionen, books, vorsteuerAnteil ?? true, await loadOwnAccountNumbers(tx), kostenstellen, anteile);
   return { lines, getrennt, wieBank, vorsteuerAnteil, wirksameBetraege };
 }

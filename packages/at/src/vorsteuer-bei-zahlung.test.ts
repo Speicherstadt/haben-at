@@ -16,7 +16,7 @@ const SATZ = 2000;
 
 describe.skipIf(!testDatabaseUrl)("Vorsteuer erst bei Zahlung in Haben AT (Postgres, haben-at#44)", () => {
   // biome-ignore lint/suspicious/noExplicitAny: Die Module der App kommen über einen Pfad, den tsc hier nicht auflöst
-  let sql: any, documents: any, mitKontierung: any, bank: any, cash: any, vat: any, core: any, abgleich: any;
+  let sql: any, documents: any, mitKontierung: any, bank: any, cash: any, vat: any, core: any, abgleich: any, db: any, anteile: any, land: any;
   let lauf = 0;
   let zwischenkonto = "1548";
   let vorsteuerKonto = "1570";
@@ -32,6 +32,9 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer erst bei Zahlung in Haben AT (Postg
     cash = await import(`${APP}/server/modules/bank/cash.ts`);
     vat = await import(`${APP}/server/modules/umsatzsteuer/vat-figures.ts`);
     abgleich = await import(`${APP}/server/modules/auswertungen/abgleich.ts`);
+    ({ db } = await import(`${APP}/server/db/index.ts`));
+    anteile = await import(`${APP}/server/modules/umsatzsteuer/vorsteuer-anteile.ts`);
+    ({ land } = await import(`${APP}/lib/land.ts`));
   }, 60_000);
 
   afterEach(() => vi.useRealTimers());
@@ -53,35 +56,42 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer erst bei Zahlung in Haben AT (Postg
               'ATU12345675', 'BY', ${IBAN}, ${versteuerung}, ${kontenrahmen}, 'einzelunternehmen', false, 14, 2026)`;
   }
 
-  /** Bucht einen Eingangsbeleg mit 20 %; `net`/`tax` in Cent, `vorsteuerAnteil` in Basispunkten (10000 = voll abziehbar) */
-  async function beleg(net: number, tax: number, felder: Record<string, unknown> = {}, vorsteuerAnteil?: number) {
+  /** Angaben eines Eingangsbelegs mit 20 %; `net`/`tax` in Cent, `vorsteuerAnteil` in Basispunkten (10000 = voll abziehbar) */
+  function angaben(net: number, tax: number, felder: Record<string, unknown> = {}, vorsteuerAnteil?: number) {
+    const amounts = [{ taxRate: SATZ, net, tax, ...(vorsteuerAnteil === undefined ? {} : { vorsteuerAnteil }) }];
+    return mitKontierung({
+      supplierName: "Papier Huber",
+      supplierUstId: "",
+      invoiceNumber: `AT/${lauf}`,
+      documentDate: "2026-07-05",
+      dueDate: null,
+      serviceFrom: null,
+      serviceTo: null,
+      category: "buero",
+      payment: "bank",
+      note: "",
+      reverseCharge: null,
+      currency: "EUR",
+      averageTaxRateApplies: false,
+      amounts,
+      ...felder,
+    });
+  }
+
+  /** Legt den Beleg als Entwurf an, ohne zu buchen */
+  async function entwurf(input: unknown) {
     lauf++;
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 44, lauf % 256, Math.floor(lauf / 256)]);
     const { id } = await documents.uploadDocument(AKTEUR, { bytes, filename: `beleg-${lauf}.jpg` });
-    const amounts = [{ taxRate: SATZ, net, tax, ...(vorsteuerAnteil === undefined ? {} : { vorsteuerAnteil }) }];
-    await documents.updateDocument(
-      AKTEUR,
-      id,
-      mitKontierung({
-        supplierName: "Papier Huber",
-        supplierUstId: "",
-        invoiceNumber: `AT/${lauf}`,
-        documentDate: "2026-07-05",
-        dueDate: null,
-        serviceFrom: null,
-        serviceTo: null,
-        category: "buero",
-        payment: "bank",
-        note: "",
-        reverseCharge: null,
-        currency: "EUR",
-        averageTaxRateApplies: false,
-        amounts,
-        ...felder,
-      }),
-    );
-    await documents.bookDocument(AKTEUR, id);
+    await documents.updateDocument(AKTEUR, id, input);
     return id as string;
+  }
+
+  /** Bucht einen Eingangsbeleg mit 20 % (Angaben wie `angaben`) */
+  async function beleg(net: number, tax: number, felder: Record<string, unknown> = {}, vorsteuerAnteil?: number) {
+    const id = await entwurf(angaben(net, tax, felder, vorsteuerAnteil));
+    await documents.bookDocument(AKTEUR, id);
+    return id;
   }
 
   /** Zahlung auf den Beleg über die Bank; `cents` als Ausgang positiv */
@@ -216,6 +226,55 @@ describe.skipIf(!testDatabaseUrl)("Vorsteuer erst bei Zahlung in Haben AT (Postg
     await beleg(100_000, 20_000, { payment: "kasse" });
     expect(await kz66Juli()).toEqual([20_000, 0, 0, 0, 0, 0]);
     expect(await saldo(zwischenkonto)).toBe(0);
+  });
+
+  it("bar bezahlt, Leistung erst später: Anzahlung, Vorsteuer mit der Barzahlung (§ 12 Abs. 1 Z 1 lit. b UStG 1994)", async () => {
+    await firma("ist");
+    await cash.createCashEntry(AKTEUR, { kind: "einlage", date: "2026-07-01", amount: 200_000 }, "2026-07-01");
+    await beleg(100_000, 20_000, { payment: "kasse", serviceFrom: "2026-09-01", serviceTo: "2026-09-30" });
+    expect(await kz66Juli()).toEqual([20_000, 0, 0, 0, 0, 0]);
+    expect(await saldo(zwischenkonto)).toBe(0);
+    await stimmig();
+  });
+
+  // Bewusste Grenze: Haben bucht den Beleg zum Belegdatum und die Zahlung getrennt (#3625); die Vorsteuer bleibt beim Belegdatum
+  it("privat bezahlt mit späterem „Bezahlt am“: Vorsteuer wie in Haben zum Belegdatum, nichts bleibt geparkt", async () => {
+    await firma("ist");
+    await beleg(100_000, 20_000, { payment: "privat", paidAt: "2026-08-10" });
+    expect(await kz66Juli()).toEqual([20_000, 0, 0, 0, 0, 0]);
+    expect(await saldo(zwischenkonto)).toBe(0);
+    await stimmig();
+  });
+
+  it("ein Beleg mit Freigabe zur Ausführung (gebucht vor haben-at#44) bleibt bei ihr", async () => {
+    // Gebucht nach der Regel von vor haben-at#44 (wie in Haben): Die Freigabe zur Ausführung im September steht im Journal
+    await firma("ist");
+    const { inland } = land;
+    land.inland = "DE";
+    core.meldeVorsteuerSchluessel(() => null);
+    const id = await beleg(100_000, 20_000, { serviceFrom: "2026-09-15", serviceTo: "2026-09-15" }).finally(() => {
+      land.inland = inland;
+      core.meldeVorsteuerSchluessel(land.vorsteuerSchluessel);
+    });
+    expect(await db.transaction((tx: unknown) => anteile.bisZurZahlungGeparkt(tx, id))).toBe(false);
+    expect(await db.transaction((tx: unknown) => anteile.fuehrtFreigabe(tx, id))).toBe(true);
+    expect(await kz66Juli()).toEqual([0, 0, 20_000, 0, 0, 0]);
+    await stimmig();
+  });
+
+  it("die Vorschau „So wird gebucht“ nennt bei Ist die Zahlung, nicht die Ausführung", async () => {
+    await firma("ist");
+    const hinweis = async (felder: Record<string, unknown>, vorsteuerAnteil?: number) => {
+      const input = angaben(100_000, 20_000, felder, vorsteuerAnteil);
+      return (await documents.buchungsvorschau(await entwurf(input), input)).hinweis;
+    };
+    const zahlung = "Die Vorsteuer wartet auf die Zahlung. Mit jeder Zahlung gibt Haben ihren Anteil frei.";
+    expect(await hinweis({})).toBe(zahlung);
+    expect(await hinweis({ serviceFrom: "2026-09-01", serviceTo: "2026-09-30" })).toBe(zahlung);
+    expect(await hinweis({}, 0)).toBe(null);
+    await firma("soll");
+    expect(await hinweis({ serviceFrom: "2026-09-01", serviceTo: "2026-09-30" })).toMatch(/wartet auf die Ausführung der Leistung/);
+    expect(await hinweis({})).toBe(null);
   });
 
   it("bei Sollbesteuerung wie in Haben: Vorsteuer mit Rechnung und Leistung", async () => {

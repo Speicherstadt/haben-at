@@ -41,3 +41,4 @@ packages/core/src/ust-verprobung.ts Speicherstadt/haben#2802 Verprobung je Satz 
 apps/web/src/server/modules/belege/belegbuchung.ts Speicherstadt/haben#2806 Vorsteuer parkt bis zur Zahlung (haben-at#44)
 apps/web/src/server/modules/umsatzsteuer/vorsteuer-leistungsdatum.ts Speicherstadt/haben#2806 Nebenbuch zählt die Vorsteuer mit der Zahlung (haben-at#44)
 apps/web/src/server/modules/auswertungen/abgleich-vorgang.ts Speicherstadt/haben#2806 Abgleich mit der Versteuerung, Altbuchungen wie gebucht (haben-at#44)
+apps/web/src/server/modules/belege/buchungsvorschau.ts Speicherstadt/haben#2806 Hinweis „wartet auf die Zahlung“ in der Vorschau (haben-at#44)
