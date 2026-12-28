@@ -20,11 +20,11 @@ Nicht enthalten: die Zuordnung von Buchungen zu Kennzahlen (folgt, sobald die St
 
 ## Bei einer Änderung des BMF
 
-Neue Kennzahl oder XSD: `src/kennzahlen.ts` (Wirkung, `ab`), Reihenfolge in `src/xml.ts`, Summen und die Meldung zu neuen Kennzahlen in `src/pruefung.ts`, dazu XSD und Beispiel in `test-fixtures/`. Der Rundlauf in `src/xml.test.ts` wird rot, wenn im Beispiel eine Kennzahl steht, die das Paket nicht kennt. Neue Grenzen: `UVA_GRENZEN` in `src/pflicht.ts`.
+Neue Kennzahl oder XSD: `src/kennzahlen.ts` (Wirkung, `ab`), Reihenfolge in `src/xml.ts`, Summen und die Meldung zu neuen Kennzahlen in `src/pruefung.ts`, dazu Adresse und SHA-256 von XSD und Beispiel in `src/xml.test.ts`. Der Rundlauf in `src/xml.test.ts` wird rot, wenn im Beispiel eine Kennzahl steht, die das Paket nicht kennt. Neue Grenzen: `UVA_GRENZEN` in `src/pflicht.ts`.
 
 ## Quellen
 
-Geprüft am 25.12.2026. XSD und Beispiel liegen unverändert in `test-fixtures/`.
+Geprüft am 25.12.2026. XSD und Beispiel liegen nicht im Repository: Das [Impressum des BMF](https://www.bmf.gv.at/public/impressum.html) erlaubt den Nachdruck nur außer zu kommerziellen Zwecken und keine Bereitstellung auf anderen Websites. `src/xml.test.ts` lädt sie und prüft den SHA-256. Weicht er ab, schlägt der Test fehl; lässt sich eine Datei nicht laden, werden die Prüfungen damit lokal übersprungen, in der CI schlagen sie fehl.
 
 | Was | Quelle |
 | --- | --- |
@@ -40,6 +40,7 @@ Geprüft am 25.12.2026. XSD und Beispiel liegen unverändert in `test-fixtures/`
 ## Offen
 
 - **065 bei 070 = 0:** Die Bedingung des BMF verlangt nur, dass 070 vorhanden ist, die Meldung steuerbare Erwerbe. Das Paket folgt der Bedingung.
+- **Grenze von 55.000 €:** Nach Rz 2751 bleiben die befreiten Umsätze nur außer Ansatz, „sofern sich für den Voranmeldungszeitraum weder eine Vorauszahlung noch ein Überschuss ergibt“. Die Verordnung kennt diese Einschränkung nicht; das Paket folgt der Verordnung.
 - **Vorzeichen von 063:** wie 067 angenommen. Das BMF nennt für beide ein frei wählbares Vorzeichen, ein Rechenbeispiel gibt es nur für 067.
 - **Centdifferenzen:** `uvaZahllast` rechnet die Steuer aus der Summe je Kennzahl. Die gebuchte Steuer ist je Beleg gerundet und kann um Cent abweichen; wie das behandelt wird, ist in [haben-at#17](https://github.com/Speicherstadt/haben-at/issues/17) offen.
 - **Laufender Zeitraum:** In der Liste des BMF steht als Bedingung „ZRBIS > lfd. Monat“, die Meldung dazu verlangt einen Zeitraum vor dem laufenden. Das Paket folgt der Meldung.
