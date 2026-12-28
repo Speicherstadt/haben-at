@@ -30,9 +30,11 @@ describe("österreichischer Anbieter für das Kilometergeld in Haben (haben-at#4
   it("nennt im Hinweis die Fahrzeugarten und die Regel, aber kein Datum, keinen Betrag und nichts aus deutschem Recht", () => {
     expect(kilometergeldAT.hinweis).toBe(
       "Betriebliche Fahrten mit deinem privaten Pkw, Motorrad oder Fahrrad: das amtliche Kilometergeld nach § 10 RGV, für " +
-        "Betriebsausgaben über die Kilometergeldverordnung. Der Satz richtet sich nach dem Datum der Fahrt.",
+        "Betriebsausgaben über die Kilometergeldverordnung. Der Satz richtet sich nach dem Datum der Fahrt. Auch der Weg " +
+        "von deiner Wohnung zur Betriebsstätte und zurück zählt als Fahrt, außer du wohnst aus persönlichen Gründen " +
+        "weiter als 120 km entfernt. Heimfahrten zwischendurch, etwa zum Mittagessen, zählen in der Regel nicht.",
     );
-    expect(kilometergeldAT.hinweis).not.toMatch(/€|seit|\d{4}|Entfernungspauschale|Betriebsstätte|BRKG|EStG/);
+    expect(kilometergeldAT.hinweis).not.toMatch(/€|seit|\d{4}|Entfernungspauschale|BRKG|EStG/);
   });
 
   it("alle Fahrzeugarten tragen die österreichischen Bezeichnungen", () => {
