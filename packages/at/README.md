@@ -271,17 +271,17 @@ Die Angaben sind dieselben wie in den Abschnitten oben, mit diesen Unterschieden
 - `voraussetzungen`: ohne `sperrfrist`, sie ergibt sich aus `vorgeschichte`.
 - `vorjahr`: `neugruendung`, `einzelrechtsnachfolge` und `gesamtrechtsnachfolge` sind ungültig, wenn die `vorgeschichte` im Vorjahr einen Betrieb nennt.
 - `betriebseinnahmen`: alle Betriebseinnahmen, auch solche, die kein `umsatz` sind, etwa Versicherungsentschädigungen (Rz 4109), beim Bruttosystem mit Umsatzsteuer. Grundstücks- und Kapitaleinkünfte, die neben der Pauschalierung gesondert zu ermitteln sind (Rz 4107a), und ihre Ausgaben gehören nicht in den Vergleich.
-- `ausgaben`: alle Betriebsausgaben, mit dem Betrag, der ohne Pauschalierung abziehbar ist, bei Anlagen also die Abschreibung, ohne Investitionsfreibetrag.
+- `ausgaben`: alle Betriebsausgaben, mit dem Betrag, der ohne Pauschalierung abziehbar ist, bei Anlagen also die Abschreibung, ohne Gewinnfreibetrag und Investitionsfreibetrag.
     - `abgegolten`, `steuerberatung` und `unbekannt` zählen in der `ear` voll.
     - Die ersetzten Reisekosten für die Pauschale nimmt die Funktion aus dieser Liste.
     - Bis 2026 schließt ein Arbeitszimmer das Arbeitsplatzpauschale aus (§ 4 Abs. 4 Z 8). Stehen beide in der Liste, zieht die `ear` doppelt ab.
 - `earAbziehbar`: nur bei der Zeitkarte der nachgewiesene betriebliche Anteil in Cent. Ohne ihn zählen auch in der `ear` 50 % ([§ 4 Abs. 4 Z 5 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4)).
 
-**Grundfreibetrag:** Beide Methoden nennen auch `grundfreibetrag` und `gewinnNachGrundfreibetrag`: 15 % des vorläufigen Gewinns, höchstens 4.950 €, bei Verlust 0 ([§ 10 Abs. 1 Z 3 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10), [EStR 2000 Rz 3702](https://findok.bmf.gv.at/findok/volltext?segmentId=64b33367-d0a8-47ad-af46-fe4fb52fa144) und [Rz 3711](https://findok.bmf.gv.at/findok/volltext?segmentId=bb44a080-ab67-4333-b70c-5744f74f38b6)). `vergleich` rechnet weiter mit dem Gewinn davor.
+**Grundfreibetrag:** Beide Methoden nennen auch `grundfreibetrag` und `gewinnNachGrundfreibetrag`: 15 % des vorläufigen Gewinns, höchstens 4.950 €, bei Verlust 0 ([§ 10 Abs. 1 Z 3 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10), [EStR 2000 Rz 3705](https://findok.bmf.gv.at/findok/volltext?segmentId=64b33367-d0a8-47ad-af46-fe4fb52fa144) und [Rz 3711](https://findok.bmf.gv.at/findok/volltext?segmentId=bb44a080-ab67-4333-b70c-5744f74f38b6)). `vergleich` rechnet weiter mit dem Gewinn davor.
 
-- `grundfreibetragAndererBetriebe`: Der Freibetrag steht je Person und Jahr nur einmal zu. Der Aufrufer nennt, was andere Betriebe davon verbrauchen, `0` bei nur einem Betrieb. Mit `unbekannt` sind beide Werte `null`.
-- Gewinne aus Grundstücken und realisierten Wertsteigerungen, die nicht in den Vergleich gehören, zählen zur Bemessungsgrundlage (Rz 3704). Der Freibetrag kann dann höher sein.
-- Der Gewinn aus Verkauf oder Aufgabe des Betriebs (§ 24 EStG 1988) zählt nicht dazu und gehört nicht in den Vergleich.
+- `grundfreibetragAndererBetriebe`: Der Freibetrag steht je Person und Jahr nur einmal zu. Der Aufrufer nennt, was andere Betriebe und Mitunternehmeranteile davon verbrauchen, `0` bei nur einem Betrieb. Mit `unbekannt` sind beide Werte `null`. Ein Betrag für beide Methoden passt nur, wenn die Person den Freibetrag selbst zuordnet. Ohne Zuordnung teilt er sich nach dem Verhältnis der Gewinne (§ 10 Abs. 1 Z 7, Rz 3712), und das ist je Methode ein anderes.
+- Gewinne aus Grundstücken und realisierten Wertsteigerungen, die nicht in den Vergleich gehören, zählen zur Bemessungsgrundlage (Rz 3704). Der Freibetrag kann dann insgesamt höher sein. Gilt für sie der besondere Steuersatz, entfällt ein Teil davon auf sie, und der Gewinn im Vergleich bekommt weniger, als hier steht (Rz 3705).
+- Nicht zur Bemessungsgrundlage zählen der Gewinn aus Verkauf oder Aufgabe des Betriebs (§ 24 EStG 1988) sowie Zinsen und Dividenden mit besonderem Steuersatz (§ 10 Abs. 1 Z 1). Sie gehören nicht in die `betriebseinnahmen`, sonst ist der Freibetrag zu hoch.
 
 Drei Warnungen kommen dazu:
 

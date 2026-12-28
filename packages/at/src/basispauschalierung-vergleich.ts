@@ -56,7 +56,10 @@ export interface BasispauschalierungVergleichEingabeAT {
   umsatz: Cents;
   /** Alle Betriebsausgaben mit dem Betrag, der bei tatsächlichen Betriebsausgaben abziehbar ist, die Zeitkarte mit den ganzen Kosten. */
   ausgaben: readonly VergleichsAusgabeAT[];
-  /** Was andere Betriebe derselben Person in diesem Jahr vom Grundfreibetrag verbrauchen (EStR 2000 Rz 3711), 0 bei nur einem Betrieb. */
+  /**
+   * Was andere Betriebe derselben Person in diesem Jahr vom Grundfreibetrag verbrauchen (EStR 2000 Rz 3711), 0 bei nur einem Betrieb.
+   * Gilt für beide Methoden, setzt also eine eigene Zuordnung voraus (§ 10 Abs. 1 Z 7 EStG 1988).
+   */
   grundfreibetragAndererBetriebe: Cents | "unbekannt";
   gewaehlteMethode?: Methode;
 }
@@ -164,7 +167,7 @@ function abzugOhnePauschale(ausgabe: VergleichsAusgabeAT, stand: Basispauschalie
   return ausgabe.earAbziehbar ?? neben.abziehbar;
 }
 
-/** Bei Verlust gibt es keinen Grundfreibetrag (EStR 2000 Rz 3702). Gerundet wird kaufmännisch auf Cent, § 10 regelt das nicht. */
+/** Bei Verlust gibt es keinen Grundfreibetrag (EStR 2000 Rz 3705). Gerundet wird kaufmännisch auf Cent, § 10 regelt das nicht. */
 function nachGrundfreibetrag(
   vorlaeufigerGewinn: Cents,
   { grundfreibetragAndererBetriebe: anderswo }: BasispauschalierungVergleichEingabeAT,

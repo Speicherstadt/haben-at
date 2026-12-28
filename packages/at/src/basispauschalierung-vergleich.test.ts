@@ -294,8 +294,15 @@ describe("Grundfreibetrag (§ 10 Abs. 1 Z 2, 3 und 6 EStG 1988)", () => {
 
   it.each<[string, number, number, Angabe[], [number, number, number], [number, number, number]]>([
     // Gewinn, Grundfreibetrag und Rest: mit tatsächlichen Ausgaben, mit der Pauschale
-    ["verschieden hoch unter 33.000 € (EStR 2000 Rz 3705)", 3_000_000, 6_666_667, [], [3_000_000, 450_000, 2_550_000], [2_000_000, 300_000, 1_700_000]],
-    ["keiner bei Verlust (Rz 3702)", 1_000_000, 1_000_000, [["abgegolten", 100_000], ["pflichtversicherung", 1_200_000]], [-300_000, 0, -300_000], [-350_000, 0, -350_000]], // biome-ignore format: Tabelle
+    [
+      "verschieden hoch unter 33.000 € (EStR 2000 Rz 3705, Beispiel 2)",
+      3_000_000,
+      6_666_667,
+      [],
+      [3_000_000, 450_000, 2_550_000],
+      [2_000_000, 300_000, 1_700_000],
+    ],
+    ["keiner bei Verlust (Rz 3705, Beispiel 1)", 1_000_000, 1_000_000, [["abgegolten", 100_000], ["pflichtversicherung", 1_200_000]], [-300_000, 0, -300_000], [-350_000, 0, -350_000]], // biome-ignore format: Tabelle
     ["Verlust nur in der EAR", 1_000_000, 1_000_000, [["abgegolten", 1_200_000]], [-200_000, 0, -200_000], [850_000, 127_500, 722_500]],
   ])("%s", (_fall, betriebseinnahmen, umsatz, angaben, ear, basis) => {
     const werte = ([vorlaeufigerGewinn, grundfreibetrag, gewinnNachGrundfreibetrag]: number[]) => ({

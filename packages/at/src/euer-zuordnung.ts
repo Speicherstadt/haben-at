@@ -103,7 +103,7 @@ export const EUER_ZUORDNUNG_AT: Readonly<Record<EuerLineKey, EuerZuordnungAT>> =
   "ausgabe:kfzSonstige": ABGEGOLTEN,
   // Rz 4126
   "ausgabe:versicherung": abgegolten(
-    "Eigene Pflichtversicherung (SVS) und Selbständigenvorsorge sind neben der Pauschale abziehbar; sind sie hier gebucht, gesondert angeben",
+    "Eigene Pflichtversicherung (SVS) und Selbständigenvorsorge sind neben der Pauschale abziehbar; sind sie hier gebucht, aus dieser Zeile herausrechnen und als eigene Ausgabe angeben",
   ),
   "pauschale:homeoffice": NUR_DEUTSCH,
   "pauschale:entfernung": NUR_DEUTSCH,
