@@ -16,7 +16,9 @@ const nichtUnterstuetzt = (hinweis: string): EuerZuordnungAT => ({ art: "nicht-u
 
 const REISEKOSTEN = "Neben der Pauschale abziehbar sind ersetzte eigene Reisekosten, Ersätze an Beschäftigte und die Hälfte einer Zeitkarte, sonst abgegolten";
 // Rz 4124
-const FUER_KUNDEN = abgegolten("Hosting, Lizenzen oder Leistungen, die für Kunden eingekauft sind, können als Fremdlöhne neben der Pauschale abziehbar sein");
+const FUER_KUNDEN = abgegolten(
+  "Für Kunden Eingekauftes, etwa Hosting, kann als Fremdlohn neben der Pauschale abziehbar sein; dann herausrechnen und als eigene Ausgabe angeben",
+);
 const NUR_DEUTSCH = nichtUnterstuetzt("Gibt es in Österreich nicht; solange der Betrag gebucht ist, stimmt der Gewinn nicht");
 const NUR_BILANZ = nichtUnterstuetzt("Diese Zeile gibt es nur bei GmbH und UG, sie ermitteln den Gewinn nicht mit der EAR");
 const KEINE_AUSGABE = nichtUnterstuetzt("Diese Kategorie führt Haben nicht als abziehbare Ausgabe der EÜR");

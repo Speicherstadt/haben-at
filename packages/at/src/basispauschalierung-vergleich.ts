@@ -58,7 +58,7 @@ export interface BasispauschalierungVergleichEingabeAT {
   ausgaben: readonly VergleichsAusgabeAT[];
   /**
    * Was andere Betriebe derselben Person in diesem Jahr vom Grundfreibetrag verbrauchen (EStR 2000 Rz 3711), 0 bei nur einem Betrieb.
-   * Gilt für beide Methoden, setzt also eine eigene Zuordnung voraus (§ 10 Abs. 1 Z 7 EStG 1988).
+   * Gilt für beide Methoden, setzt also über 33.000 € Gesamtgewinn eine eigene Zuordnung voraus (§ 10 Abs. 1 Z 7 EStG 1988).
    */
   grundfreibetragAndererBetriebe: Cents | "unbekannt";
   gewaehlteMethode?: Methode;

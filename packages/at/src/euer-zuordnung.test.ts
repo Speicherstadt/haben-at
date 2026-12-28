@@ -96,6 +96,17 @@ describe("Angaben für den Vergleich aus der EÜR", () => {
     });
   });
 
+  it.each<[EuerLineKey, string]>([
+    ["ausgabe:software", "Fremdlohn"], // EStR 2000 Rz 4124
+    ["ausgabe:edv", "Fremdlohn"],
+    ["ausgabe:versicherung", "SVS"], // Rz 4126
+  ])("lässt %s abgegolten und weist auf %s hin", (zeile, stichwort) => {
+    expect(uebernimm({ einnahmenSteuerpflichtig: 100_000, [zeile]: 5_000 })).toMatchObject({
+      ausgaben: [ausgabe(zeile, "abgegolten", 5_000)],
+      hinweise: [{ zeile, hinweis: expect.stringContaining(stichwort) }],
+    });
+  });
+
   it("übernimmt nichts ohne vollen Vorsteuerabzug: Die EÜR nennt die nicht abziehbare Umsatzsteuer nicht (EStR 2000 Rz 754)", () => {
     const heilbehandlung = euer({ einnahmenSteuerfrei: 6_000_000, "ausgabe:miete": 1_020_000 });
     expect(vergleichsangabenAusEuerAT({ euer: heilbehandlung, vollerVorsteuerabzug: false })).toEqual({

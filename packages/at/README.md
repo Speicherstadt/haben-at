@@ -172,7 +172,7 @@ Der Aufrufer bestimmt den Umsatz je Betrieb ohne Umsatzsteuer nach [§ 125 BAO](
 - `gesamtrechtsnachfolge` (etwa Erbschaft) im Veranlagungsjahr: Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers.
 - `unbekannt`: Das Ergebnis ist `klaerungsbedarf`. Fehlende Daten sind weder 0 € noch eine Neugründung. Auch eine Gesamtrechtsnachfolge schon im Vorjahr übergibt der Aufrufer als `unbekannt`, weil Rz 4103 nicht sagt, wessen Umsatz dann zählt. Die Funktion erkennt den Fall nicht.
 
-Ein neues Veranlagungsjahr: § 17 Abs. 1 bis 3, § 4 Abs. 4 Z 5 und 8 sowie § 10 Abs. 1 Z 2 und 3 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
+Ein neues Veranlagungsjahr: § 17 Abs. 1 bis 3, § 4 Abs. 4 Z 5 und 8 sowie § 10 Abs. 1 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
 
 ### Sperrfrist nach einem Wechsel
 
@@ -270,18 +270,17 @@ Die Angaben sind dieselben wie in den Abschnitten oben, mit diesen Unterschieden
 
 - `voraussetzungen`: ohne `sperrfrist`, sie ergibt sich aus `vorgeschichte`.
 - `vorjahr`: `neugruendung`, `einzelrechtsnachfolge` und `gesamtrechtsnachfolge` sind ungültig, wenn die `vorgeschichte` im Vorjahr einen Betrieb nennt.
-- `betriebseinnahmen`: alle Betriebseinnahmen, auch solche, die kein `umsatz` sind, etwa Versicherungsentschädigungen (Rz 4109), beim Bruttosystem mit Umsatzsteuer. Grundstücks- und Kapitaleinkünfte, die neben der Pauschalierung gesondert zu ermitteln sind (Rz 4107a), und ihre Ausgaben gehören nicht in den Vergleich.
+- `betriebseinnahmen`: alle Betriebseinnahmen, auch solche, die kein `umsatz` sind, etwa Versicherungsentschädigungen (Rz 4109), beim Bruttosystem mit Umsatzsteuer. Grundstücks- und Kapitaleinkünfte, die neben der Pauschalierung gesondert zu ermitteln sind (Rz 4107a), und ihre Ausgaben gehören nicht in den Vergleich. Ebenso wenig der Gewinn aus Verkauf oder Aufgabe des Betriebs (§ 24 EStG 1988) und Zinsen und Dividenden mit besonderem Steuersatz: Sie zählen nicht zur Bemessungsgrundlage des Grundfreibetrags ([§ 10 Abs. 1 Z 1 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10)).
 - `ausgaben`: alle Betriebsausgaben, mit dem Betrag, der ohne Pauschalierung abziehbar ist, bei Anlagen also die Abschreibung, ohne Gewinnfreibetrag und Investitionsfreibetrag.
     - `abgegolten`, `steuerberatung` und `unbekannt` zählen in der `ear` voll.
     - Die ersetzten Reisekosten für die Pauschale nimmt die Funktion aus dieser Liste.
     - Bis 2026 schließt ein Arbeitszimmer das Arbeitsplatzpauschale aus (§ 4 Abs. 4 Z 8). Stehen beide in der Liste, zieht die `ear` doppelt ab.
 - `earAbziehbar`: nur bei der Zeitkarte der nachgewiesene betriebliche Anteil in Cent. Ohne ihn zählen auch in der `ear` 50 % ([§ 4 Abs. 4 Z 5 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4)).
 
-**Grundfreibetrag:** Beide Methoden nennen auch `grundfreibetrag` und `gewinnNachGrundfreibetrag`: 15 % des vorläufigen Gewinns, höchstens 4.950 €, bei Verlust 0 ([§ 10 Abs. 1 Z 3 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10), [EStR 2000 Rz 3705](https://findok.bmf.gv.at/findok/volltext?segmentId=64b33367-d0a8-47ad-af46-fe4fb52fa144) und [Rz 3711](https://findok.bmf.gv.at/findok/volltext?segmentId=bb44a080-ab67-4333-b70c-5744f74f38b6)). `vergleich` rechnet weiter mit dem Gewinn davor.
+**Grundfreibetrag:** Beide Methoden nennen auch `grundfreibetrag` und `gewinnNachGrundfreibetrag`: 15 % des vorläufigen Gewinns, höchstens 4.950 €, bei Verlust 0 ([§ 10 Abs. 1 Z 3 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10), [EStR 2000 Rz 3705](https://findok.bmf.gv.at/findok/volltext?segmentId=64b33367-d0a8-47ad-af46-fe4fb52fa144) und [Rz 3711](https://findok.bmf.gv.at/findok/volltext?segmentId=bb44a080-ab67-4333-b70c-5744f74f38b6)). `vergleich` nennt die Differenz vor dem Freibetrag.
 
-- `grundfreibetragAndererBetriebe`: Der Freibetrag steht je Person und Jahr nur einmal zu. Der Aufrufer nennt, was andere Betriebe und Mitunternehmeranteile davon verbrauchen, `0` bei nur einem Betrieb. Mit `unbekannt` sind beide Werte `null`. Ein Betrag für beide Methoden passt nur, wenn die Person den Freibetrag selbst zuordnet. Ohne Zuordnung teilt er sich nach dem Verhältnis der Gewinne (§ 10 Abs. 1 Z 7, Rz 3712), und das ist je Methode ein anderes.
-- Gewinne aus Grundstücken und realisierten Wertsteigerungen, die nicht in den Vergleich gehören, zählen zur Bemessungsgrundlage (Rz 3704). Der Freibetrag kann dann insgesamt höher sein. Gilt für sie der besondere Steuersatz, entfällt ein Teil davon auf sie, und der Gewinn im Vergleich bekommt weniger, als hier steht (Rz 3705).
-- Nicht zur Bemessungsgrundlage zählen der Gewinn aus Verkauf oder Aufgabe des Betriebs (§ 24 EStG 1988) sowie Zinsen und Dividenden mit besonderem Steuersatz (§ 10 Abs. 1 Z 1). Sie gehören nicht in die `betriebseinnahmen`, sonst ist der Freibetrag zu hoch.
+- `grundfreibetragAndererBetriebe`: Der Freibetrag steht je Person und Jahr nur einmal zu. Der Aufrufer nennt, was andere Betriebe und Mitunternehmeranteile davon verbrauchen, `0` bei nur einem Betrieb. Mit `unbekannt` sind beide Werte `null`. Liegen die Gewinne aller Betriebe zusammen über 33.000 €, passt ein Betrag für beide Methoden nur, wenn die Person den Freibetrag selbst zuordnet. Sonst teilt er sich nach dem Verhältnis der Gewinne (§ 10 Abs. 1 Z 7, Rz 3712), und das ist je Methode ein anderes.
+- Gewinne aus dem Verkauf von Grundstücken und realisierte Wertsteigerungen, die nicht in den Vergleich gehören, zählen zur Bemessungsgrundlage (Rz 3704). Der Freibetrag kann dann insgesamt höher sein. Gilt für sie der besondere Steuersatz, entfällt ein Teil davon auf sie. Liegt der gesamte Gewinn über 33.000 €, bleibt für den Gewinn im Vergleich deshalb weniger, als hier steht (Rz 3705).
 
 Drei Warnungen kommen dazu:
 
@@ -292,7 +291,7 @@ Drei Warnungen kommen dazu:
 **Die Differenz ist keine Steuerersparnis**, und der Vergleich ist vorläufig:
 
 - **Freibeträge für Investitionen fehlen**, sie können die Reihenfolge umkehren: Den investitionsbedingten Gewinnfreibetrag ([§ 10 Abs. 1 Z 6 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10)) und den Investitionsfreibetrag ([§ 11 Abs. 1 Z 4](https://ris.bka.gv.at/eli/bgbl/1988/400/P11/NOR40254893)) gibt es nur ohne Pauschalierung.
-- **Steuerberatung** mindert den pauschalen Gewinn nicht, ist aber als Sonderausgabe abziehbar. Ist der Betrag (`sonderausgabenSteuerberatung`) größer als die Differenz, kann das die Reihenfolge umkehren.
+- **Steuerberatung** mindert den pauschalen Gewinn nicht, ist aber als Sonderausgabe abziehbar. Ist der Betrag (`sonderausgabenSteuerberatung`) größer als der Unterschied zwischen den beiden `gewinnNachGrundfreibetrag`, kann das die Reihenfolge umkehren.
 - **Vorsteuerpauschalierung** unterstützt der Vergleich nicht: Neben der Pauschale zählt der Pauschalbetrag, in der `ear` die tatsächliche Umsatzsteuer.
 
 ### Angaben für den Vergleich aus der EÜR
@@ -307,12 +306,12 @@ Drei Warnungen kommen dazu:
 
 **Was die EÜR nicht zeigt**, muss der Aufrufer ergänzen oder klären:
 
-- **Eigene Sozialversicherung (SVS):** Haben hat dafür keine Kategorie, weil sie nach deutschem Recht privat ist. Fehlt sie, sind beide Gewinne zu hoch.
+- **Eigene Sozialversicherung (SVS):** Haben hat dafür keine Kategorie, weil sie nach deutschem Recht privat ist. Fehlt sie, sind beide Gewinne zu hoch. Ist sie unter Versicherungen gebucht, dort herausrechnen und als `pflichtversicherung` angeben.
 - **Arbeitsplatzpauschale** bis 2026: Haben hat dafür keine Zeile.
 - **Geschenke über 50 €:** Haben zieht sie nach deutschem Recht nicht ab, `hinweise` nennt sie. In Österreich gibt es diese Grenze nicht, abziehbar sind sie bei erheblichem Werbeaufwand oder als Entgelt ([Rz 4813](https://findok.bmf.gv.at/findok/volltext?segmentId=f0ef78a8-95d5-41ab-8a71-d36c25ac0788), [Rz 1548](https://findok.bmf.gv.at/findok/volltext?segmentId=46daf252-01c0-4c30-bd59-b0d282e5a83c)).
 - **Nicht abziehbare Umsatzsteuer aus Reverse Charge und innergemeinschaftlichem Erwerb:** Haben führt sie nur unter der gezahlten Umsatzsteuer, sie fehlt in den Ausgaben. Abziehbar wäre sie ([Rz 757](https://findok.bmf.gv.at/findok/volltext?segmentId=c89b6513-e76a-47ca-a6b2-a3c00289ffbe)).
 - **`umsatz`:** Steuerfreie Einnahmen enthalten auch Beträge, die kein Umsatz nach § 125 BAO sind ([Rz 4102](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906)), etwa Zinsen und Mahngebühren. Kursgewinne sind zu klären.
-- **Grundstücks- und Kapitaleinkünfte**, die gesondert zu ermitteln sind ([Vergleich](#vergleich-mit-der-einnahmen-ausgaben-rechnung)). Endbesteuerte Zinsen darf man weglassen (Rz 4111).
+- **Grundstücks- und Kapitaleinkünfte**, die gesondert zu ermitteln sind ([Vergleich](#vergleich-mit-der-einnahmen-ausgaben-rechnung)). Endbesteuerte Zinsen gehören nicht hinein, außer die Person optiert zur Veranlagung (Rz 4111).
 
 Haben führt die EÜR brutto. Der Gewinn der `ear` weicht deshalb von ihr ab, wenn Umsatzsteuer in einem anderen Jahr gezahlt oder erstattet wird, als sie anfällt. Wer steuerlich vom Brutto- zum Nettosystem übergeht, setzt die Zahllast des Vorjahres noch an (Rz 760), auch das zeigt der Vergleich nicht.
 
