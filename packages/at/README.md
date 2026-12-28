@@ -172,7 +172,7 @@ Der Aufrufer bestimmt den Umsatz je Betrieb ohne Umsatzsteuer nach [§ 125 BAO](
 - `gesamtrechtsnachfolge` (etwa Erbschaft) im Veranlagungsjahr: Umsatz des letzten vollen Wirtschaftsjahres des Rechtsvorgängers.
 - `unbekannt`: Das Ergebnis ist `klaerungsbedarf`. Fehlende Daten sind weder 0 € noch eine Neugründung. Auch eine Gesamtrechtsnachfolge schon im Vorjahr übergibt der Aufrufer als `unbekannt`, weil Rz 4103 nicht sagt, wessen Umsatz dann zählt. Die Funktion erkennt den Fall nicht.
 
-Ein neues Veranlagungsjahr: § 17 Abs. 1 bis 3 sowie § 4 Abs. 4 Z 5 und 8 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
+Ein neues Veranlagungsjahr: § 17 Abs. 1 bis 3, § 4 Abs. 4 Z 5 und 8 sowie § 10 Abs. 1 Z 2 und 3 EStG 1988 in der dann geltenden Fassung und die Übergangsregeln in § 124b lesen, eine Zeile in `BASISPAUSCHALIERUNG_RECHTSSTAENDE_AT` ergänzen und die Tests um das Jahr erweitern.
 
 ### Sperrfrist nach einem Wechsel
 
@@ -277,6 +277,12 @@ Die Angaben sind dieselben wie in den Abschnitten oben, mit diesen Unterschieden
     - Bis 2026 schließt ein Arbeitszimmer das Arbeitsplatzpauschale aus (§ 4 Abs. 4 Z 8). Stehen beide in der Liste, zieht die `ear` doppelt ab.
 - `earAbziehbar`: nur bei der Zeitkarte der nachgewiesene betriebliche Anteil in Cent. Ohne ihn zählen auch in der `ear` 50 % ([§ 4 Abs. 4 Z 5 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=4)).
 
+**Grundfreibetrag:** Beide Methoden nennen auch `grundfreibetrag` und `gewinnNachGrundfreibetrag`: 15 % des vorläufigen Gewinns, höchstens 4.950 €, bei Verlust 0 ([§ 10 Abs. 1 Z 3 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10), [EStR 2000 Rz 3702](https://findok.bmf.gv.at/findok/volltext?segmentId=64b33367-d0a8-47ad-af46-fe4fb52fa144) und [Rz 3711](https://findok.bmf.gv.at/findok/volltext?segmentId=bb44a080-ab67-4333-b70c-5744f74f38b6)). `vergleich` rechnet weiter mit dem Gewinn davor.
+
+- `grundfreibetragAndererBetriebe`: Der Freibetrag steht je Person und Jahr nur einmal zu. Der Aufrufer nennt, was andere Betriebe davon verbrauchen, `0` bei nur einem Betrieb. Mit `unbekannt` sind beide Werte `null`.
+- Gewinne aus Grundstücken und realisierten Wertsteigerungen, die nicht in den Vergleich gehören, zählen zur Bemessungsgrundlage (Rz 3704). Der Freibetrag kann dann höher sein.
+- Der Gewinn aus Verkauf oder Aufgabe des Betriebs (§ 24 EStG 1988) zählt nicht dazu und gehört nicht in den Vergleich.
+
 Drei Warnungen kommen dazu:
 
 - `folgejahrUmsatzgrenzeUeberschritten`: Der bisherige `umsatz` liegt schon über der Grenze, die im Folgejahr gilt. Ist dessen Rechtsstand noch nicht hinterlegt, ist die Grenze des geprüften Jahres der Richtwert (`rechtsstand`). Hochgerechnet wird nicht.
@@ -285,7 +291,7 @@ Drei Warnungen kommen dazu:
 
 **Die Differenz ist keine Steuerersparnis**, und der Vergleich ist vorläufig:
 
-- **Freibeträge fehlen.** Den Grundfreibetrag gibt es mit beiden Methoden, den investitionsbedingten Gewinnfreibetrag ([§ 10 Abs. 1 Z 6 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10)) und den Investitionsfreibetrag ([§ 11 Abs. 1 Z 4](https://ris.bka.gv.at/eli/bgbl/1988/400/P11/NOR40254893)) nur ohne Pauschalierung.
+- **Freibeträge für Investitionen fehlen**, sie können die Reihenfolge umkehren: Den investitionsbedingten Gewinnfreibetrag ([§ 10 Abs. 1 Z 6 EStG 1988](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10)) und den Investitionsfreibetrag ([§ 11 Abs. 1 Z 4](https://ris.bka.gv.at/eli/bgbl/1988/400/P11/NOR40254893)) gibt es nur ohne Pauschalierung.
 - **Steuerberatung** mindert den pauschalen Gewinn nicht, ist aber als Sonderausgabe abziehbar. Ist der Betrag (`sonderausgabenSteuerberatung`) größer als die Differenz, kann das die Reihenfolge umkehren.
 - **Vorsteuerpauschalierung** unterstützt der Vergleich nicht: Neben der Pauschale zählt der Pauschalbetrag, in der `ear` die tatsächliche Umsatzsteuer.
 

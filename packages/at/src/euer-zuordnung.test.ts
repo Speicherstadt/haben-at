@@ -38,9 +38,9 @@ describe("Zuordnung der EÜR-Zeilen (EStR 2000 Rz 4109, 4110 und 4116a bis 4127b
     ],
     [
       "abgegolten", // Rz 4127b
-      "software edv reparatur miete arbeitszimmer* geraeteMiete geraeteLeasing hardware* telefon internet buero entsorgung literatur fortbildung porto " +
+      "software* edv* reparatur miete arbeitszimmer* geraeteMiete geraeteLeasing hardware* telefon internet buero entsorgung literatur fortbildung porto " +
         "ausgangsfrachten werbung bewirtung* geschenke* beratung geldverkehr kfzBetrieb kfzVersicherung kfzSteuer kfzReparatur kfzLeasing kfzSonstige " +
-        "versicherung afa* gwg* sammelposten* restbuchwert* steuerNebenleistungen schuldzinsenAnlage schuldzinsen",
+        "versicherung* afa* gwg* sammelposten* restbuchwert* steuerNebenleistungen schuldzinsenAnlage schuldzinsen",
     ],
     [
       "nicht-unterstuetzt",
@@ -199,6 +199,7 @@ describe("Zusammen mit dem Vergleich", () => {
       umsatz: 20_000_000,
       betriebseinnahmen: angaben.betriebseinnahmen,
       ausgaben: angaben.ausgaben,
+      grundfreibetragAndererBetriebe: 0,
     });
   };
   // EStR 2000 Rz 4132: dieselben Beträge, die Haben als Bruttomethode mit Zeilen der Umsatzsteuer führt
