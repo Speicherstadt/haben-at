@@ -127,24 +127,28 @@ export const EUER_ZUORDNUNG_AT: Readonly<Record<EuerLineKey, EuerZuordnungAT>> =
   "ausgabe:privatentnahme": KEINE_AUSGABE,
 };
 
-const REGELBESTEUERUNG = nichtUnterstuetzt("Weist auf Regelbesteuerung im selben Jahr hin; ein Jahr mit beiden Regeln ist nicht unterstützt");
+const NICHT_AUS_BEFREIUNG = nichtUnterstuetzt(
+  "Stammt nicht aus der Befreiung, sondern etwa aus Regelbesteuerung in diesem oder einem früheren Jahr oder aus dem Privatanteil bei Reverse Charge; das ist nicht unterstützt",
+);
 
 /** Was bei Kleinunternehmern anders ist: Umsatzsteuer ist kein durchlaufender Posten (EStR 2000 Rz 754, 757). */
 const ZUORDNUNG_KLEINUNTERNEHMER: typeof EUER_ZUORDNUNG_AT = {
   ...EUER_ZUORDNUNG_AT,
   einnahmenKleinunternehmer: EINNAHME,
-  einnahmenSteuerpflichtig: REGELBESTEUERUNG,
-  einnahmenSteuerfrei: REGELBESTEUERUNG,
-  vereinnahmteUst: REGELBESTEUERUNG,
-  ustEntnahmen: REGELBESTEUERUNG,
-  erstatteteUst: REGELBESTEUERUNG,
-  vorsteuer: REGELBESTEUERUNG,
-  gezahlteUst: offen("Etwa aus Reverse Charge; zu klären ist, ob sie auf laufende Ausgaben, auf Anlagen oder auf ein Jahr mit Regelbesteuerung entfällt"),
+  einnahmenSteuerpflichtig: NICHT_AUS_BEFREIUNG,
+  einnahmenSteuerfrei: NICHT_AUS_BEFREIUNG,
+  vereinnahmteUst: NICHT_AUS_BEFREIUNG,
+  ustEntnahmen: NICHT_AUS_BEFREIUNG,
+  erstatteteUst: NICHT_AUS_BEFREIUNG,
+  vorsteuer: NICHT_AUS_BEFREIUNG,
+  gezahlteUst: offen(
+    "Etwa aus Reverse Charge; als Umsatzsteuer angeben, soweit sie auf laufende Betriebsausgaben entfällt, bei Anlagen und Jahren mit Regelbesteuerung ist sie zu klären",
+  ),
 };
 
 const OHNE_UMSATZSTEUER: readonly EuerLineKey[] = ["schuldzinsen", "schuldzinsenAnlage", "ausgabe:kfzSteuer", "steuerNebenleistungen"];
 
-/** Die Umsatzsteuer gehört hier zu den Anschaffungskosten (§ 6 Z 11 EStG 1988). Ob sie neben der Pauschale zählt, sagt EStR 2000 Rz 4131 nicht. */
+/** Die Umsatzsteuer gehört hier zu den Anschaffungskosten (§ 6 Z 11 EStG 1988). Ob sie neben der Pauschale zählt, ist ungeklärt (README). */
 const ANLAGEN: readonly EuerLineKey[] = ["afa", "gwg", "sammelposten", "restbuchwert", "ausgabe:hardware"];
 const ANLAGEN_UNGEKLAERT =
   "Ob die enthaltene Umsatzsteuer bei Kleinunternehmern neben der Pauschale abziehbar ist, ist ungeklärt; sie ist nicht zusätzlich angesetzt";
@@ -201,18 +205,18 @@ function hindernis(zeile: EuerLine, { art, hinweis }: EuerZuordnungAT, euer: Eue
   return betrag < 0 && art !== "betriebseinnahme" && art !== "entfaellt" ? GUTSCHRIFT : null;
 }
 
-/** Die erste Zeile, deren Umsatzsteuer kein Betrag in ganzen Cent oder höher als die Zeile selbst ist. */
-function ungueltigeUmsatzsteuer(umsatzsteuer: Umsatzsteuer, zeilen: readonly EuerLine[], euer: EuerResult): EuerLineKey | undefined {
+/** Die erste Zeile, deren Umsatzsteuer kein Betrag in ganzen Cent, höher als die Zeile oder zu keiner Ausgabe angegeben ist. */
+function ungueltigeUmsatzsteuer(umsatzsteuer: Umsatzsteuer, euer: EuerResult): EuerLineKey | undefined {
   return (Object.keys(umsatzsteuer) as EuerLineKey[]).find((key) => {
     const steuer = umsatzsteuer[key];
-    const zeile = zeilen.find((kandidat) => kandidat.key === key);
+    const zeile = euer.ausgaben.find((ausgabe) => ausgabe.key === key);
     return steuer !== undefined && (!Number.isSafeInteger(steuer) || steuer < 0 || steuer > (zeile ? ganzerBetrag(zeile, euer) : 0));
   });
 }
 
 /**
  * Bei Kleinunternehmern zählt neben der Pauschale die tatsächliche Umsatzsteuer auf abgegoltene Ausgaben (EStR 2000 Rz 4131).
- * Fehlt die Angabe, bleibt die Zeile offen: Mit 0 € wäre der pauschale Gewinn womöglich zu hoch.
+ * Fehlt die Angabe, bleibt die Zeile offen. Das ist eine Vorsichtsregel dieses Pakets: Mit 0 € wäre der pauschale Gewinn womöglich zu hoch.
  */
 function teileAbgegoltene(key: EuerLineKey, betrag: Cents, umsatzsteuer: Umsatzsteuer, abzugsjahr: number): { ausgaben: EuerAusgabe[]; hinweis?: string } {
   const ganz: EuerAusgabe = { id: key, art: "abgegolten", betrag, abzugsjahr };
@@ -254,7 +258,7 @@ export function vergleichsangabenAusEuerAT({ euer, vollerVorsteuerabzug, kleinun
     return hinweis === null ? [] : [{ zeile: zeile.key, hinweis }];
   });
   if (hindernisse.length > 0) return { status: "nicht-unterstuetzt", grund: "zeilen", zeilen: hindernisse };
-  const ungueltig = umsatzsteuer && ungueltigeUmsatzsteuer(umsatzsteuer, zeilen, euer);
+  const ungueltig = umsatzsteuer && ungueltigeUmsatzsteuer(umsatzsteuer, euer);
   if (ungueltig) return { status: "ungueltige-eingabe", feld: "umsatzsteuer", zeile: ungueltig };
 
   const einnahmen = zeilen.filter(({ key }) => zuordnung[key].art === "betriebseinnahme");

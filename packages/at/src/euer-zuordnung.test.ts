@@ -239,13 +239,13 @@ describe("Zusammen mit dem Vergleich", () => {
   });
 });
 
-describe("Kleinunternehmer (EStR 2000 Rz 4131)", () => {
+describe("Kleinunternehmer", () => {
   type Umsatzsteuer = Partial<Record<EuerLineKey, number>>;
   const uebernimmKu = (zeilen: Zeilen, umsatzsteuer: Umsatzsteuer = {}, bewirtungNichtAbziehbar = 0) =>
     vergleichsangabenAusEuerAT({ euer: euer(zeilen, bewirtungNichtAbziehbar), kleinunternehmer: { umsatzsteuer } });
   const umsatzsteuerAuf = (zeile: EuerLineKey, betrag: number) => ({ id: `umsatzsteuer:${zeile}`, art: "umsatzsteuer", betrag, abzugsjahr: 2026 });
 
-  it("zieht die Umsatzsteuer auf abgegoltene Ausgaben neben der Pauschale ab, sonst wäre die andere Methode niedriger", () => {
+  it("zieht die Umsatzsteuer auf abgegoltene Ausgaben neben der Pauschale ab (EStR 2000 Rz 4131)", () => {
     const angaben = uebernimmKu(
       { einnahmenKleinunternehmer: 4_000_000, "ausgabe:miete": 600_000, "ausgabe:telefon": 60_000 },
       { "ausgabe:miete": 100_000, "ausgabe:telefon": 10_000 },
@@ -346,12 +346,12 @@ describe("Kleinunternehmer (EStR 2000 Rz 4131)", () => {
   });
 
   it.each<EuerLineKey>(["einnahmenSteuerpflichtig", "einnahmenSteuerfrei", "vereinnahmteUst", "ustEntnahmen", "erstatteteUst", "vorsteuer"])(
-    "übernimmt nichts, wenn %s auf Regelbesteuerung im selben Jahr hinweist",
+    "übernimmt nichts, wenn %s nicht aus der Befreiung stammt",
     (zeile) => {
       expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000, [zeile]: 100 })).toEqual({
         status: "nicht-unterstuetzt",
         grund: "zeilen",
-        zeilen: [{ zeile, hinweis: expect.stringContaining("Regelbesteuerung") }],
+        zeilen: [{ zeile, hinweis: expect.stringMatching(/früheren Jahr.*Privatanteil bei Reverse Charge/) }],
       });
     },
   );
@@ -374,6 +374,14 @@ describe("Kleinunternehmer (EStR 2000 Rz 4131)", () => {
   it("weist Umsatzsteuer zu einer Zeile zurück, die in der EÜR fehlt", () => {
     expect(uebernimmKu({ "ausgabe:porto": 500 }, { "ausgabe:porto": 0, "ausgabe:telefon": 100 })).toMatchObject({ zeile: "ausgabe:telefon" });
     expect(uebernimmKu({ "ausgabe:porto": 500 }, { "ausgabe:porto": 0, "ausgabe:telefon": 0 })).toMatchObject({ status: "uebernommen" });
+  });
+
+  it("weist Umsatzsteuer zu einer Einnahme zurück", () => {
+    expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000 }, { einnahmenKleinunternehmer: 500 })).toEqual({
+      status: "ungueltige-eingabe",
+      feld: "umsatzsteuer",
+      zeile: "einnahmenKleinunternehmer",
+    });
   });
 
   it("prüft die Umsatzsteuer der Bewirtung am ganzen Betrag", () => {
