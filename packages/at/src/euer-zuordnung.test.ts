@@ -388,4 +388,40 @@ describe("Kleinunternehmer", () => {
     expect(uebernimmKu({ "ausgabe:bewirtung": 700 }, { "ausgabe:bewirtung": 1_000 }, 300)).toMatchObject({ status: "uebernommen" });
     expect(uebernimmKu({ "ausgabe:bewirtung": 700 }, { "ausgabe:bewirtung": 1_001 }, 300)).toMatchObject({ status: "ungueltige-eingabe" });
   });
+
+  it("nimmt bei einer geteilten Zeile das Jahr der EÜR und behält ihren eigenen Hinweis", () => {
+    const software = euer({ einnahmenKleinunternehmer: 100_000, "ausgabe:software": 12_000 }, 0, 2027);
+    expect(vergleichsangabenAusEuerAT({ euer: software, kleinunternehmer: { umsatzsteuer: { "ausgabe:software": 2_000 } } })).toMatchObject({
+      ausgaben: [ausgabe("ausgabe:software", "abgegolten", 10_000, 2027), { ...umsatzsteuerAuf("ausgabe:software", 2_000), abzugsjahr: 2027 }],
+      hinweise: [{ zeile: "ausgabe:software", hinweis: EUER_ZUORDNUNG_AT["ausgabe:software"].hinweis }],
+    });
+  });
+
+  it("lässt Bewirtung ohne Angabe zur Hälfte offen und nennt beide Hinweise", () => {
+    expect(uebernimmKu({ "ausgabe:bewirtung": 16_800 }, {}, 7_200)).toMatchObject({
+      ausgaben: [ausgabe("ausgabe:bewirtung", "unbekannt", 12_000)],
+      hinweise: [
+        { zeile: "ausgabe:bewirtung", hinweis: EUER_ZUORDNUNG_AT["ausgabe:bewirtung"].hinweis },
+        { zeile: "ausgabe:bewirtung", hinweis: expect.stringContaining("Umsatzsteuer fehlt") },
+      ],
+    });
+  });
+
+  it("übernimmt nichts, wenn Rückzahlungen die an das Finanzamt gezahlte Umsatzsteuer übersteigen", () => {
+    expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000, gezahlteUst: -500 })).toMatchObject({
+      status: "nicht-unterstuetzt",
+      zeilen: [{ zeile: "gezahlteUst", hinweis: expect.stringContaining("Gutschriften") }],
+    });
+  });
+
+  it("zählt Anlagenverkäufe, Entnahmen und Kursgewinne auch bei Kleinunternehmern als Betriebseinnahmen", () => {
+    expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000, anlagenabgang: 20_000, sachentnahmen: 3_000, kursgewinne: 400 })).toMatchObject({
+      status: "uebernommen",
+      betriebseinnahmen: 123_400,
+    });
+  });
+
+  it.each<EuerLineKey>(["ausgabe:wareneinkauf", "afa"])("prüft die Umsatzsteuer auch zu %s, obwohl sie dort nicht geteilt wird", (zeile) => {
+    expect(uebernimmKu({ [zeile]: 1_000 }, { [zeile]: 1_001 })).toEqual({ status: "ungueltige-eingabe", feld: "umsatzsteuer", zeile });
+  });
 });

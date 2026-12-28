@@ -142,7 +142,7 @@ const ZUORDNUNG_KLEINUNTERNEHMER: typeof EUER_ZUORDNUNG_AT = {
   erstatteteUst: NICHT_AUS_BEFREIUNG,
   vorsteuer: NICHT_AUS_BEFREIUNG,
   gezahlteUst: offen(
-    "Etwa aus Reverse Charge; als Umsatzsteuer angeben, soweit sie auf laufende Betriebsausgaben entfällt, bei Anlagen und Jahren mit Regelbesteuerung ist sie zu klären",
+    "Etwa aus Reverse Charge; durch eine Ausgabe der Art Umsatzsteuer ersetzen, soweit sie auf laufende Betriebsausgaben entfällt, bei Anlagen und Jahren mit Regelbesteuerung ist sie zu klären",
   ),
 };
 
