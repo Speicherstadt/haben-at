@@ -115,7 +115,7 @@
     --check-spalte: 24px;
     /* Feiner Schatten unter Karten und Knöpfen, Fläche beim Überfahren, Dauer der Übergänge */
     --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.05);
-    /* Für Betreiber (#3241, docs/installation-instanzen.md): Bild über dem Grund (Ebenen der Kurzschrift background ohne
+    /* Für Betreiber (#3241, docs/installation-marke.md): Bild über dem Grund (Ebenen der Kurzschrift background ohne
        Farbe, auch mit fixed), Schatten der Karten, Glas schwebender Flächen, Fokusring und aktiver Reiter.
        Ohne eigenes CSS wie bisher. Keine Regel für ::selection: WebKit zeichnet die Auswahl sonst nicht mehr selbst */
     --ground-image: none;
@@ -473,6 +473,8 @@ button.nav-foot-link { width: 100%; background: none; border: 0; font: inherit; 
   .page-head > .actions, .page-head > .stack { margin-left: auto; }
   .page-head > .actions, .page-head > .stack > .actions { justify-content: flex-end; }
 }
+/* Ein langes Wort (Firma, Darlehen) bricht um, statt die Seite am Handy zu verbreitern (WCAG 1.4.10) */
+.page-head h1 { overflow-wrap: break-word; }
 .page-head .eyebrow { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 /* Satz unter dem Gruß der Übersicht, am Desktop unter dem Kopf, am Handy darin (DESIGN.md, Seitenkopf). Nur eine
    Fassung ist sichtbar; display: none nimmt die andere auch Screenreadern. */
@@ -581,6 +583,7 @@ code { overflow-wrap: anywhere; }
 .combobox input[role="combobox"] { padding-right: var(--field-end); }
 .combobox input::placeholder { text-overflow: ellipsis; }
 .artikelrabatte input::placeholder { color: var(--muted); opacity: 1; }
+:is(.fints-zugang, .vivid-zugang) ::placeholder { color: var(--muted); opacity: 1; }
 /* Freier Text mit Vorschlägen (Ort zur PLZ): ohne Pfeil, sonst wirkte das Feld wie eine feste Auswahl; ohne Symbole im Feld */
 .combobox.combobox-no-arrow { --field-end: 12px; }
 .combobox.combobox-no-arrow input { background-image: none; }
@@ -959,6 +962,15 @@ textarea.autogrow { field-sizing: content; min-height: 8lh; max-height: 70vh; }
 /* Fieldset als Abschnitt ohne Browser-Rahmen; die Legende ist seine Überschrift */
 .fieldset-plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .fieldset-plain > legend { padding: 0; margin-bottom: 12px; font-size: 14px; font-weight: 600; color: var(--ink); }
+/* Referenznummern am Beleg (OrderReferenceFields): Art und Nummer nebeneinander, schmal untereinander, mit mehr Luft zwischen den
+   Zeilen als darin. Der Mülleimer steht neben dem Eingabefeld, nicht neben Name und Hinweis */
+.referenzen { grid-column: 1 / -1; }
+.referenz-liste { display: flex; flex-direction: column; gap: 24px; }
+.referenz-zeile { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+.referenz-zeile > .field { flex: 1 1 220px; min-width: 0; }
+.referenz-zeile > .referenz-angaben { flex: 2 1 300px; min-width: 0; }
+.referenz-nummer { display: flex; align-items: center; gap: 8px; }
+.referenz-nummer > :first-child { flex: 1; min-width: 0; }
 /* Neben einer Warnung, die schwerer wiegen muss (Zustimmungsseite für KI-Assistenten) */
 .fieldset-plain > .legende-leise { font-weight: 500; }
 /* Wiederholte Gruppe in einem Formular (Anteilseigner, Vertrag): Fläche statt Trennlinie */
@@ -1410,7 +1422,16 @@ a.table-row:hover { background: var(--ground); color: var(--ink); }
 /* Abrechnen mehrerer Kunden (#2552): Kästchen, Kunde, Einträge, Stunden, Netto */
 .billing-overview-cols { grid-template-columns: 28px minmax(0, 1fr) 80px 96px 112px; }
 .proof-cols { grid-template-columns: 90px minmax(0, 1fr) 90px; }
-.own-account-cols { grid-template-columns: 70px minmax(0, 1fr) minmax(0, 0.8fr) auto; }
+/* Umbruch nach der Breite der Liste: Neben dem Menü der Einstellungen ist sie schon bei mittleren Fenstern schmal */
+.own-account-liste { container: own-account-liste / inline-size; }
+.own-account-cols { grid-template-columns: 70px minmax(0, 1fr) minmax(0, 1fr) 302px; padding-block: 8px; }
+.own-account-aktionen { flex-wrap: nowrap; justify-content: flex-end; }
+@container own-account-liste (max-width: 619px) {
+  .own-account-cols { grid-template-columns: 70px minmax(0, 1fr); row-gap: 8px; }
+  .own-account-cols > :nth-child(3), .own-account-cols > :nth-child(4) { grid-column: 1 / -1; }
+  .own-account-aktionen { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+  .table-row.head.own-account-cols { display: none; }
+}
 .own-account-rename input { flex: 1 1 140px; min-width: 0; }
 .contact-cols { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr) 200px; }
 .table-row .row-title { font-weight: 500; color: var(--accent-ink); }
@@ -1531,10 +1552,6 @@ a.table-row:hover { background: var(--ground); color: var(--ink); }
   .billing-overview-cols > :nth-child(1) { grid-row: 1 / span 2; align-self: start; padding-top: 4px; }
   .billing-overview-cols > :nth-child(2) { grid-column: 2 / -1; }
   .table-row.head.billing-overview-cols { display: none; }
-  .own-account-cols { grid-template-columns: 70px minmax(0, 1fr); row-gap: 6px; }
-  .own-account-cols > :nth-child(3), .own-account-cols > :nth-child(4) { grid-column: 1 / -1; }
-  .own-account-cols > :nth-child(4) { justify-content: flex-start !important; }
-  .table-row.head.own-account-cols { display: none; }
   .contact-cols { grid-template-columns: minmax(0, 1fr) auto; padding-top: 8px; padding-bottom: 8px; }
   .contact-cols > :nth-child(2), .contact-cols > :nth-child(4) { display: none; }
   .table-row.head.contact-cols { display: none; }
@@ -1753,6 +1770,7 @@ html:has(.preview-dialog) body { padding-right: var(--page-scrollbar, 0px); }
    trennt. Art.-Nr., Beschreibung, Zahlen und Meldungen beginnen so an der Kante der Zeile und haben die
    ganze Breite; eine Alternative rückt um --einzug ein. In Serie und Auftragsbestätigung steht der Kopf noch in der Reihe */
 .positionen-beleg-rahmen { --einzug: 24px; }
+.positionen-laufend { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .positionen-beleg-rahmen .line-row.line-alternative { position: relative; margin-left: var(--einzug); }
 /* Haarlinie unter der Mitte des Griffs, von der Hauptposition durch alle ihre Alternativen: zeigt, was zu ihr gehört (#355).
    Sie reicht über den Abstand im Block (12 px) bis an die Zeile davor */
@@ -2073,9 +2091,12 @@ textarea { font: inherit; font-size: 14px; padding: 10px 12px; border: 1px solid
 /* Zwei IBANs zum Vergleichen, linksbündig untereinander. Eine deutsche passt bis 360px neben ihren Begriff, darunter steht sie unter ihm */
 .facts-iban { column-gap: 8px; }
 .facts-iban dd { text-align: left; }
+/* Lange Begriffe und Werte (Darlehen) stehen dort ebenso untereinander; ein langes Wort im Namen eines Kontos bricht um */
+.facts-lang dd { overflow-wrap: break-word; }
 @media (max-width: 359px) {
-  .facts-iban { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
-  .facts-iban dd + dt { margin-top: 8px; }
+  .facts-iban, .facts-lang { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .facts-lang dd { text-align: left; }
+  :is(.facts-iban, .facts-lang) dd + dt { margin-top: 8px; }
 }
 /* „Letzte Rechnungen“: Die Zeilen teilen die Spalten der Liste (subgrid). Die Nummer ist so breit wie die längste, höchstens
    40 %; eine längere bricht um (.table-row > .mono, #2465). Kunde, Betrag und Status stehen bündig untereinander */
@@ -3014,6 +3035,10 @@ summary { cursor: pointer; min-height: 24px; }
 .rand-felder-paar { display: grid; grid-template-columns: repeat(2, minmax(0, 160px)); gap: 12px; }
 .layout-options { display: grid; gap: 12px; justify-items: start; margin-top: 8px; }
 .layout-options h3, .layout-options p { margin: 0; }
+/* Namen von Layouts und Werten aus einem eigenen Layout: ein langes Wort bricht um, statt die Spalte zu verbreitern */
+.layout-options, .layout-muster-optionen, .design-logo-row ~ .field-hint { overflow-wrap: anywhere; }
+/* Hinweise unter Größe und Stelle des Logos: Abstand wie in .field, jeder in eigener Zeile */
+.design-logo-row ~ .field-hint { display: block; margin-top: 8px; }
 .design-logo-row .segmented .btn { padding-inline: 8px; }
 .segmented { display: inline-flex; }
 .segmented .btn { min-width: 44px; min-height: 44px; border-radius: 0; margin-left: -1px; }
