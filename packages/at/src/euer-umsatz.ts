@@ -1,14 +1,24 @@
 import type { Cents, EuerLineKey, EuerResult } from "@haben/core";
 import { type Teilbetraege, ungueltigerTeilbetrag, type ZeilenhinweisAT } from "./euer-zuordnung.ts";
 
-/** „Umsatz“ zählt ohne Angabe, „offen“ erst mit einer, „entfällt“ nie. */
+/** „Umsatz“ zählt ohne Angabe, „offen“ erst mit einer, „entfällt“ nie. Mit „nicht unterstützt“ gibt es kein Ergebnis. */
 type Behandlung = { art: "umsatz" | "offen" | "nicht-unterstuetzt"; hinweis: string } | { art: "entfaellt" };
 
 const ENTFAELLT: Behandlung = { art: "entfaellt" };
 const offen = (hinweis: string): Behandlung => ({ art: "offen", hinweis });
 
-const OHNE_LEISTUNG =
-  "Zinsen, Mahngebühren, Schadenersatz, Versicherungsentschädigungen und echte Zuschüsse sind kein Umsatz, Leistungen an Kunden im Ausland schon";
+/** § 125 Abs. 2 Z 1 bis 3 BAO */
+const AUSGENOMMEN =
+  "Nicht zum Umsatz zählen der Verkauf des Betriebs oder eines gesondert geführten Betriebs, Umsätze bei der Erzielung von Entschädigungen nach " +
+  "§ 32 Abs. 1 Z 1 EStG 1988 und die Vermietung von Grundstücken, wenn sie nicht unmittelbar dem Betriebszweck dient";
+/**
+ * Rz 4109; Mahngebühren und gesetzliche Verzugszinsen sind Schadenersatz (UStR 2000 Rz 21 und 756).
+ * https://findok.bmf.gv.at/findok/resources/pdf/e13778e5-c8ce-460d-87cb-fbf73d461300/19969.22.1.pdf
+ */
+const GEMISCHT =
+  "Leistungen an Kunden zählen, auch im Ausland; echter Schadenersatz samt Mahngebühren und gesetzlichen Verzugszinsen, Versicherungsentschädigungen, " +
+  "echte Subventionen, Zinsen, die nicht unmittelbar dem Betriebszweck dienen, und importierte ausländische Umsatzsteuer nicht. " +
+  AUSGENOMMEN;
 const ENTNAHME = "ob Entnahmen zählen, ist zu klären: Rz 4102 rechnet Eigenverbrauch zum Umsatz";
 
 /**
@@ -20,16 +30,17 @@ const ENTNAHME = "ob Entnahmen zählen, ist zu klären: Rz 4102 rechnet Eigenver
 export const UMSATZ_JE_EINNAHMEZEILE_AT: Readonly<Partial<Record<EuerLineKey, Behandlung>>> = {
   einnahmenSteuerpflichtig: {
     art: "umsatz",
-    hinweis:
-      "Der Verkauf des ganzen Betriebs oder eines Teilbetriebs zählt nicht, die Vermietung von Grundstücken nur, wenn sie unmittelbar dem Betriebszweck dient",
+    hinweis: AUSGENOMMEN,
   },
-  einnahmenSteuerfrei: offen(OHNE_LEISTUNG),
-  einnahmenKleinunternehmer: offen(OHNE_LEISTUNG),
-  // Der Verkauf ist eine Lieferung und in § 125 Abs. 2 BAO nicht ausgenommen
-  anlagenabgang: offen(`Enthält Verkäufe und Entnahmen von Anlagen; Verkäufe zählen, außer von Grundstücken, ${ENTNAHME}`),
+  einnahmenSteuerfrei: offen(GEMISCHT),
+  einnahmenKleinunternehmer: offen(GEMISCHT),
+  // Rz 430l: Anders als die Umsatzerlöse enthält der Umsatz nach § 125 BAO den Verkauf von Anlagevermögen; Rz 4107a zu den Ausnahmen
+  anlagenabgang: offen(`Enthält Verkäufe und Entnahmen von Anlagen; Verkäufe zählen, außer von Grundstücken und Kapitalvermögen, ${ENTNAHME}`),
   sachentnahmen: offen(`Enthält Entnahmen; ${ENTNAHME}`),
   privateKfz: offen(`Enthält die private Kfz-Nutzung; ${ENTNAHME}, Rz 4110 kürzt dafür die Kfz-Kosten`),
-  kursgewinne: offen("Ob Kursgewinne aus Rechnungen in Fremdwährung zum Umsatz gehören, ist zu klären; Gewinne aus eigenen Zahlungen sind keiner"),
+  kursgewinne: offen(
+    "Ob Kursgewinne aus Rechnungen in Fremdwährung zum Umsatz gehören, ist zu klären; Gewinnen aus eigenen Zahlungen liegt keine eigene Leistung zugrunde",
+  ),
   sonstigeEinnahmen: { art: "nicht-unterstuetzt", hinweis: "Diese Zeile gibt es nur bei GmbH und UG, sie ermitteln den Gewinn nicht mit der EAR" },
   // Rz 4130 bis 4132
   vereinnahmteUst: ENTFAELLT,
@@ -41,7 +52,10 @@ const RUECKZAHLUNGEN = "Die Rückzahlungen übersteigen die Einnahmen dieser Zei
 
 export interface UmsatzEingabeAT {
   euer: EuerResult;
-  /** Welcher Teil einer Einnahmezeile kein Umsatz nach § 125 BAO ist, 0 für keinen. Ohne Angabe bleiben gemischte Zeilen offen. */
+  /**
+   * Welcher Teil einer Einnahmezeile kein Umsatz nach § 125 BAO ist, 0 für keinen. Ohne Angabe bleiben gemischte Zeilen offen.
+   * Ersetzte Reisekosten gehören nicht hierher, die Betriebsausgabenpauschale zieht sie selbst ab.
+   */
   keinUmsatz?: Teilbetraege;
 }
 

@@ -16,7 +16,7 @@ const euer = (zeilen: Zeilen, jahr = 2026) =>
 const umsatz = (zeilen: Zeilen, keinUmsatz?: Zeilen) => umsatzAusEuerAT({ euer: euer(zeilen), keinUmsatz });
 const hinweisZu = (zeile: EuerLineKey) => ({ zeile, hinweis: expect.stringMatching(/./) });
 
-const GEMISCHT: EuerLineKey[] = ["einnahmenSteuerfrei", "einnahmenKleinunternehmer", "anlagenabgang", "sachentnahmen", "privateKfz", "kursgewinne"];
+const OFFENE_ZEILEN: EuerLineKey[] = ["einnahmenSteuerfrei", "einnahmenKleinunternehmer", "anlagenabgang", "sachentnahmen", "privateKfz", "kursgewinne"];
 
 describe("Umsatz nach § 125 BAO aus der EÜR (EStR 2000 Rz 4102 und 4109)", () => {
   it("kennt jede Einnahmezeile von Haben", () => {
@@ -40,11 +40,21 @@ describe("Umsatz nach § 125 BAO aus der EÜR (EStR 2000 Rz 4102 und 4109)", () 
     });
   });
 
-  it.each(GEMISCHT)("lässt %s ohne Angabe offen und rechnet mit ihr", (zeile) => {
+  it.each(OFFENE_ZEILEN)("lässt %s ohne Angabe offen und rechnet mit ihr", (zeile) => {
     expect(umsatz({ [zeile]: 500_000 })).toEqual({ status: "klaerungsbedarf", zeilen: [hinweisZu(zeile)] });
     expect(umsatz({ [zeile]: 500_000 }, { [zeile]: 0 })).toEqual({ status: "ermittelt", umsatz: 500_000, hinweise: [] });
     expect(umsatz({ [zeile]: 500_000 }, { [zeile]: 120_000 })).toMatchObject({ umsatz: 380_000 });
     expect(umsatz({ [zeile]: 500_000 }, { [zeile]: 500_000 })).toMatchObject({ umsatz: 0 });
+  });
+
+  it.each<[EuerLineKey, string[]]>([
+    ["einnahmenSteuerpflichtig", ["Verkauf des Betriebs", "Entschädigungen", "Vermietung"]],
+    ["einnahmenSteuerfrei", ["Ausland", "Mahngebühren", "Verkauf des Betriebs", "Vermietung"]],
+    ["einnahmenKleinunternehmer", ["Leistungen an Kunden", "Mahngebühren", "Verkauf des Betriebs", "Vermietung"]],
+    ["anlagenabgang", ["Verkäufe zählen", "Kapitalvermögen", "Entnahmen"]], // Rz 430l und 4107a
+  ])("sagt bei %s, was Umsatz ist und was nicht", (zeile, stichworte) => {
+    const hinweis = JSON.stringify(umsatz({ [zeile]: 500_000 }));
+    for (const stichwort of stichworte) expect(hinweis).toContain(stichwort);
   });
 
   it("nennt alle offenen Zeilen, aber keine ohne Betrag", () => {

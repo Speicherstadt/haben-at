@@ -257,7 +257,7 @@ Der Aufrufer bestimmt:
 - `vorjahr`: wie bei der Umsatzgrenze oben.
 - `voraussetzungen`: `bestaetigt`, wenn die Einkünfte aus einer aktiv ausgeübten selbständigen oder gewerblichen Tätigkeit stammen (§§ 22 und 23 EStG 1988) und weder Buchführungspflicht noch freiwillige Buchführung noch eine Sperrfrist besteht (§ 17 Abs. 1, Abs. 2 Z 1 und Abs. 3 EStG 1988, [EStR 2000 Rz 4101](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906) und 4113a). Sonst der Grund, der entgegensteht: `einkunftsart`, `buchfuehrung` oder `sperrfrist` ([Prüfung](#sperrfrist-nach-einem-wechsel)). Steht nichts entgegen, ist aber etwas offen: `unbekannt`.
 - `satz`: `allgemein` oder `reduziert` nach der ausgeübten Tätigkeit. Mehrere Berufsbilder mit verschiedenen Sätzen übergibt er als `unbekannt`: Rz 4114 setzt die Sätze dann je Einkünfteteil an, sagt aber nicht, wie die Höchstbeträge zusammenwirken.
-- `umsatz`: Umsatz des Veranlagungsjahres nach § 125 BAO in Cent, auch beim Bruttosystem ohne Umsatzsteuer ([EStR 2000 Rz 4130 bis 4132](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)). Er enthält die ersetzten Reisekosten. Ob bei Sollbesteuerung der vereinbarte oder der vereinnahmte Umsatz zählt, sagen diese Stellen nicht.
+- `umsatz`: Umsatz des Veranlagungsjahres nach § 125 BAO in Cent, auch beim Bruttosystem ohne Umsatzsteuer ([EStR 2000 Rz 4130 bis 4132](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)). Er enthält die ersetzten Reisekosten. Ob bei Sollbesteuerung der vereinbarte oder der vereinnahmte Umsatz zählt, ist [offen](#umsatz-aus-der-eür).
 - `ersetzteReisekosten`: Reise- und Fahrtkosten, soweit ihnen ein Kostenersatz in gleicher Höhe gegenübersteht, mit dem Betrag, der in `umsatz` enthalten ist. Sie sind neben der Pauschale abziehbar, das Ergebnis enthält sie nicht (Rz 4127a).
 
 ### Vergleich mit der Einnahmen-Ausgaben-Rechnung
@@ -324,15 +324,19 @@ Haben führt die EÜR brutto. Mit `vollerVorsteuerabzug` weicht der Gewinn der `
 
 `umsatzAusEuerAT({ euer, keinUmsatz })` ermittelt den Umsatz nach [§ 125 Abs. 2 BAO](https://www.ris.bka.gv.at/eli/bgbl/1961/194/P125/NOR40225602) aus der EÜR von Haben: vom laufenden Jahr für die Pauschale, vom Vorjahr für die Umsatzgrenze. Betriebseinnahmen ohne Leistung, etwa Versicherungsentschädigungen, zählen nicht dazu ([EStR 2000 Rz 4102 und 4109](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906)).
 
-- **Steuerpflichtige Einnahmen** zählen. `hinweise` nennt, was darin trotzdem kein Umsatz sein kann.
-- **Offen** sind die übrigen Einnahmen: Steuerfreie Einnahmen und die von Kleinunternehmern enthalten auch Zinsen, Mahngebühren und Schadenersatz, die Zeile für Anlagen enthält Verkäufe und Entnahmen. `keinUmsatz` nennt je Zeile in Cent, wie viel davon kein Umsatz ist, `0` für nichts. Fehlt die Angabe, ist das Ergebnis `klaerungsbedarf` mit allen offenen Zeilen. Das ist eine Vorsichtsregel dieses Pakets, sie steht nicht in den Richtlinien.
+- **Steuerpflichtige Einnahmen** zählen. `hinweise` nennt, was § 125 BAO trotzdem ausnimmt, etwa den Verkauf des Betriebs.
+- **Offen** sind die übrigen Einnahmen, weil sie Umsatz und anderes mischen: steuerfreie Einnahmen und die von Kleinunternehmern, Verkauf und Entnahme von Anlagen, Sachentnahmen, private Kfz-Nutzung und Kursgewinne. `keinUmsatz` nennt je Zeile in Cent, wie viel davon kein Umsatz ist, `0` für nichts. Fehlt die Angabe, ist das Ergebnis `klaerungsbedarf` mit allen offenen Zeilen. Das ist eine Vorsichtsregel dieses Pakets, sie steht nicht in den Richtlinien.
+- **Mahngebühren und gesetzliche Verzugszinsen** sind Schadenersatz und kein Umsatz ([UStR 2000 Rz 21](https://findok.bmf.gv.at/findok/resources/pdf/e13778e5-c8ce-460d-87cb-fbf73d461300/19969.22.1.pdf#page=22) und [Rz 756](https://findok.bmf.gv.at/findok/resources/pdf/e13778e5-c8ce-460d-87cb-fbf73d461300/19969.22.1.pdf#page=236)).
+- **Verkauf von Anlagen** ist Umsatz ([EStR 2000 Rz 430l](https://findok.bmf.gv.at/findok/resources/pdf/3b218d14-2bda-4e40-8c02-c708b4041a70/19973.24.1.pdf#page=128)), außer von Grundstücken und Kapitalvermögen, die gesondert zu ermitteln sind (Rz 4107a).
+- **Ersetzte Reisekosten** nicht in `keinUmsatz` angeben: Die Betriebsausgabenpauschale zieht sie selbst ab, sonst zählen sie doppelt.
 - **`nicht-unterstuetzt`** sind Zeilen von GmbH und UG und Zeilen mit negativem Betrag.
 
 Fachlich offen:
 
-- **Entnahmen:** Rz 4102 rechnet Eigenverbrauch zum Umsatz, Rz 4109 nennt die Entnahme von Gegenständen bei den sonstigen Betriebseinnahmen.
-- **Verkauf von Anlagen:** Er ist eine Lieferung und in § 125 Abs. 2 BAO nicht ausgenommen, zählt nach dem Wortlaut also zum Umsatz. Ausdrücklich sagen es die Richtlinien nicht.
-- **Sollbesteuerung:** Die EÜR enthält, was bezahlt wurde. Ob dann der vereinbarte Umsatz zählt, sagen die Quellen nicht.
+- **Entnahmen:** Rz 4102 und 430l rechnen Eigenverbrauch zum Umsatz, Rz 4109 nennt die Entnahme von Gegenständen bei den sonstigen Betriebseinnahmen.
+- **Sollbesteuerung:** Rz 5018 stellt für die Buchführungsgrenze in der Land- und Forstwirtschaft auf die entstandene Steuerschuld ab ([EStR 2000](https://findok.bmf.gv.at/findok/resources/pdf/3b218d14-2bda-4e40-8c02-c708b4041a70/19973.24.1.pdf#page=1272)), bei Sollbesteuerung also auf vereinbarte Entgelte. Ob das auch für die Pauschalierung gilt, ist offen. Die EÜR enthält nur, was bezahlt wurde.
+- **Ersetzte Reisekosten im Vorjahr:** Rz 4127a zieht sie nur für die Pauschale ab. Ob sie bei der Umsatzgrenze mitzählen, ist offen; hier zählen sie mit.
+- **Vermietung:** § 125 Abs. 2 Z 1 BAO verweist auf § 10 Abs. 2 Z 3 UStG 1994, der etwa Wohnraum nennt. Rz 4102 nimmt jede Vermietung von Grund und Gebäuden aus, die nicht unmittelbar dem Betriebszweck dient. Bei Geschäftsräumen ist das zu klären.
 
 Ob das Jahr vollständig erfasst ist, erkennt die Funktion nicht. Ein Vorjahr ohne Einnahmen in Haben ist weder ein Umsatz von 0 € noch eine Neugründung, solange die Person es nicht bestätigt.
 
