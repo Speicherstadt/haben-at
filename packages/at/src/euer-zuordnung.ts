@@ -30,9 +30,7 @@ const KEINE_AUSGABE = nichtUnterstuetzt("Diese Kategorie führt Haben nicht als 
  * https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6
  */
 export const EUER_ZUORDNUNG_AT: Readonly<Record<EuerLineKey, EuerZuordnungAT>> = {
-  einnahmenKleinunternehmer: nichtUnterstuetzt(
-    "Bei Kleinunternehmern enthalten die Ausgaben Umsatzsteuer, die neben der Pauschale abziehbar ist; die EÜR nennt sie nicht getrennt",
-  ),
+  einnahmenKleinunternehmer: nichtUnterstuetzt("Bei Kleinunternehmern braucht der Vergleich die Umsatzsteuer, die in den Ausgaben enthalten ist"),
   einnahmenSteuerpflichtig: EINNAHME,
   einnahmenSteuerfrei: EINNAHME,
   anlagenabgang: EINNAHME,
@@ -129,22 +127,63 @@ export const EUER_ZUORDNUNG_AT: Readonly<Record<EuerLineKey, EuerZuordnungAT>> =
   "ausgabe:privatentnahme": KEINE_AUSGABE,
 };
 
+const NICHT_AUS_BEFREIUNG = nichtUnterstuetzt(
+  "Stammt nicht aus der Befreiung, sondern etwa aus Regelbesteuerung in diesem oder einem früheren Jahr oder aus dem Privatanteil bei Reverse Charge; das ist nicht unterstützt",
+);
+
+/** Was bei Kleinunternehmern anders ist: Umsatzsteuer ist kein durchlaufender Posten (EStR 2000 Rz 754, 757). */
+const ZUORDNUNG_KLEINUNTERNEHMER: typeof EUER_ZUORDNUNG_AT = {
+  ...EUER_ZUORDNUNG_AT,
+  einnahmenKleinunternehmer: EINNAHME,
+  einnahmenSteuerpflichtig: NICHT_AUS_BEFREIUNG,
+  einnahmenSteuerfrei: NICHT_AUS_BEFREIUNG,
+  vereinnahmteUst: NICHT_AUS_BEFREIUNG,
+  ustEntnahmen: NICHT_AUS_BEFREIUNG,
+  erstatteteUst: NICHT_AUS_BEFREIUNG,
+  vorsteuer: NICHT_AUS_BEFREIUNG,
+  gezahlteUst: offen(
+    "Etwa aus Reverse Charge; durch eine Ausgabe der Art Umsatzsteuer ersetzen, soweit sie auf laufende Betriebsausgaben entfällt, bei Anlagen und Jahren mit Regelbesteuerung ist sie zu klären",
+  ),
+};
+
+const OHNE_UMSATZSTEUER: readonly EuerLineKey[] = ["schuldzinsen", "schuldzinsenAnlage", "ausgabe:kfzSteuer", "steuerNebenleistungen"];
+
+/** Die Umsatzsteuer gehört hier zu den Anschaffungskosten (§ 6 Z 11 EStG 1988). Ob sie neben der Pauschale zählt, ist ungeklärt (README). */
+const ANLAGEN: readonly EuerLineKey[] = ["afa", "gwg", "sammelposten", "restbuchwert", "ausgabe:hardware"];
+const ANLAGEN_UNGEKLAERT =
+  "Ob die enthaltene Umsatzsteuer bei Kleinunternehmern neben der Pauschale abziehbar ist, ist ungeklärt; sie ist nicht zusätzlich angesetzt";
+const UMSATZSTEUER_FEHLT = "Die Angabe zur enthaltenen Umsatzsteuer fehlt; ohne Umsatzsteuer 0 angeben";
+
 export interface ZeilenhinweisAT {
   zeile: EuerLineKey;
   hinweis: string;
 }
 
+type EuerAusgabe = VergleichsAusgabeAT & { id: EuerLineKey | `umsatzsteuer:${EuerLineKey}` };
+
+type Umsatzsteuer = Readonly<Partial<Record<EuerLineKey, Cents>>>;
+
+export type VergleichsangabenEingabeAT =
+  | { euer: EuerResult; vollerVorsteuerabzug: boolean; kleinunternehmer?: undefined }
+  | {
+      euer: EuerResult;
+      /** Das ganze Jahr Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG 1994). `umsatzsteuer`: tatsächlich gezahlte Umsatzsteuer, die in der Zeile enthalten ist. */
+      kleinunternehmer: { umsatzsteuer: Umsatzsteuer };
+      vollerVorsteuerabzug?: undefined;
+    };
+
 export type VergleichsangabenAusEuerAT =
   | {
       status: "uebernommen";
       betriebseinnahmen: Cents;
-      /** Die Kennung ist die Zeile der EÜR. */
-      ausgaben: readonly (VergleichsAusgabeAT & { id: EuerLineKey })[];
+      /** Die Kennung ist die Zeile der EÜR, bei der daraus herausgerechneten Umsatzsteuer mit „umsatzsteuer:“ davor. */
+      ausgaben: readonly EuerAusgabe[];
       /** Was an übernommenen Zeilen offen oder zu prüfen ist, und nicht enthaltene Geschenke über 50 €. */
       hinweise: readonly ZeilenhinweisAT[];
     }
   | { status: "nicht-unterstuetzt"; grund: "vorsteuerabzug" | "betriebseinnahmen" }
-  | { status: "nicht-unterstuetzt"; grund: "zeilen"; zeilen: readonly ZeilenhinweisAT[] };
+  | { status: "nicht-unterstuetzt"; grund: "zeilen"; zeilen: readonly ZeilenhinweisAT[] }
+  | { status: "ungueltige-eingabe"; feld: "umsatzsteuer"; zeile: EuerLineKey };
 
 const GUTSCHRIFT = "Die Gutschriften übersteigen die Ausgaben des Jahres; ob sie eine Betriebseinnahme sind, ist ungeklärt";
 
@@ -153,49 +192,85 @@ const GESCHENKE_UEBER_GRENZE: ZeilenhinweisAT = {
   hinweis: "Nicht enthalten: Geschenke über 50 €; die Grenze gibt es in Österreich nicht, abziehbar sind sie als Werbung oder Entgelt",
 };
 
-/**
- * Haben zieht Bewirtung zu 70 % ab und nennt den Rest daneben. In Österreich ist es in der Regel die Hälfte des Ganzen (§ 20
- * Abs. 1 Z 3 EStG 1988).
- */
-const betragAT = ({ key, amount }: EuerLine, { bewirtungNichtAbziehbar }: EuerResult): Cents =>
-  key === "ausgabe:bewirtung" ? roundHalfAwayFromZero((amount + bewirtungNichtAbziehbar) / 2) : amount;
+/** Haben zieht Bewirtung zu 70 % ab und nennt den Rest daneben. */
+const ganzerBetrag = ({ key, amount }: EuerLine, { bewirtungNichtAbziehbar }: EuerResult): Cents =>
+  key === "ausgabe:bewirtung" ? amount + bewirtungNichtAbziehbar : amount;
 
-function hindernis(zeile: EuerLine, euer: EuerResult): string | null {
-  const { art, hinweis } = EUER_ZUORDNUNG_AT[zeile.key];
+/** In Österreich ist Bewirtung in der Regel zur Hälfte abziehbar (§ 20 Abs. 1 Z 3 EStG 1988), auch die Umsatzsteuer darauf. */
+const abziehbar = (key: EuerLineKey, betrag: Cents): Cents => (key === "ausgabe:bewirtung" ? roundHalfAwayFromZero(betrag / 2) : betrag);
+
+function hindernis(zeile: EuerLine, { art, hinweis }: EuerZuordnungAT, euer: EuerResult): string | null {
   if (art === "nicht-unterstuetzt") return hinweis;
-  return betragAT(zeile, euer) < 0 && art !== "betriebseinnahme" && art !== "entfaellt" ? GUTSCHRIFT : null;
+  const betrag = abziehbar(zeile.key, ganzerBetrag(zeile, euer));
+  return betrag < 0 && art !== "betriebseinnahme" && art !== "entfaellt" ? GUTSCHRIFT : null;
+}
+
+/** Die erste Zeile, deren Umsatzsteuer kein Betrag in ganzen Cent, höher als die Zeile oder zu keiner Ausgabe angegeben ist. */
+function ungueltigeUmsatzsteuer(umsatzsteuer: Umsatzsteuer, euer: EuerResult): EuerLineKey | undefined {
+  return (Object.keys(umsatzsteuer) as EuerLineKey[]).find((key) => {
+    const steuer = umsatzsteuer[key];
+    const zeile = euer.ausgaben.find((ausgabe) => ausgabe.key === key);
+    return steuer !== undefined && (!Number.isSafeInteger(steuer) || steuer < 0 || steuer > (zeile ? ganzerBetrag(zeile, euer) : 0));
+  });
 }
 
 /**
- * Betriebseinnahmen und Ausgaben für `vergleicheBasispauschalierungAT` aus der EÜR eines Einzelunternehmens, nach dem
- * Nettosystem. Das gibt es nur mit vollem Vorsteuerabzug: Umsätze, die ihn ausschließen, nennt die EÜR nicht getrennt
- * (EStR 2000 Rz 754). Umfang im README.
+ * Bei Kleinunternehmern zählt neben der Pauschale die tatsächliche Umsatzsteuer auf abgegoltene Ausgaben (EStR 2000 Rz 4131).
+ * Fehlt die Angabe, bleibt die Zeile offen. Das ist eine Vorsichtsregel dieses Pakets: Mit 0 € wäre der pauschale Gewinn womöglich zu hoch.
  */
-export function vergleichsangabenAusEuerAT({ euer, vollerVorsteuerabzug }: { euer: EuerResult; vollerVorsteuerabzug: boolean }): VergleichsangabenAusEuerAT {
-  if (vollerVorsteuerabzug !== true) return { status: "nicht-unterstuetzt", grund: "vorsteuerabzug" };
+function teileAbgegoltene(key: EuerLineKey, betrag: Cents, umsatzsteuer: Umsatzsteuer, abzugsjahr: number): { ausgaben: EuerAusgabe[]; hinweis?: string } {
+  const ganz: EuerAusgabe = { id: key, art: "abgegolten", betrag, abzugsjahr };
+  if (ANLAGEN.includes(key)) return { ausgaben: [ganz], hinweis: ANLAGEN_UNGEKLAERT };
+  const enthalten = umsatzsteuer[key] ?? (OHNE_UMSATZSTEUER.includes(key) ? 0 : undefined);
+  if (enthalten === undefined) return { ausgaben: [{ ...ganz, art: "unbekannt" }], hinweis: UMSATZSTEUER_FEHLT };
+  const steuer = abziehbar(key, enthalten);
+  if (steuer === 0) return { ausgaben: [ganz] };
+  return {
+    ausgaben: [
+      { ...ganz, betrag: betrag - steuer },
+      { id: `umsatzsteuer:${key}`, art: "umsatzsteuer", betrag: steuer, abzugsjahr },
+    ],
+  };
+}
+
+function uebernimm(zeile: EuerLine, { art, hinweis }: EuerZuordnungAT, euer: EuerResult, umsatzsteuer?: Umsatzsteuer) {
+  const { key } = zeile;
+  const betrag = abziehbar(key, ganzerBetrag(zeile, euer));
+  const hinweise = hinweis === undefined ? [] : [{ zeile: key, hinweis }];
+  if (art === "betriebseinnahme" || art === "entfaellt" || art === "nicht-unterstuetzt") return { ausgaben: [], hinweise };
+  if (art !== "abgegolten" || !umsatzsteuer) return { ausgaben: [{ id: key, art, betrag, abzugsjahr: euer.year }], hinweise };
+  const geteilt = teileAbgegoltene(key, betrag, umsatzsteuer, euer.year);
+  return { ausgaben: geteilt.ausgaben, hinweise: geteilt.hinweis === undefined ? hinweise : [...hinweise, { zeile: key, hinweis: geteilt.hinweis }] };
+}
+
+/**
+ * Betriebseinnahmen und Ausgaben für `vergleicheBasispauschalierungAT` aus der EÜR eines Einzelunternehmens: mit vollem
+ * Vorsteuerabzug nach dem Nettosystem, bei Kleinunternehmern samt Umsatzsteuer. Andere Umsätze, die den Vorsteuerabzug
+ * ausschließen, nennt die EÜR nicht getrennt (EStR 2000 Rz 754). Umfang im README.
+ */
+export function vergleichsangabenAusEuerAT({ euer, vollerVorsteuerabzug, kleinunternehmer }: VergleichsangabenEingabeAT): VergleichsangabenAusEuerAT {
+  if (!kleinunternehmer && vollerVorsteuerabzug !== true) return { status: "nicht-unterstuetzt", grund: "vorsteuerabzug" };
+  const zuordnung = kleinunternehmer ? ZUORDNUNG_KLEINUNTERNEHMER : EUER_ZUORDNUNG_AT;
+  const umsatzsteuer = kleinunternehmer?.umsatzsteuer;
   const zeilen = [...euer.einnahmen, ...euer.ausgaben].filter(({ amount }) => amount !== 0);
   const hindernisse = zeilen.flatMap((zeile) => {
-    const hinweis = hindernis(zeile, euer);
+    const hinweis = hindernis(zeile, zuordnung[zeile.key], euer);
     return hinweis === null ? [] : [{ zeile: zeile.key, hinweis }];
   });
   if (hindernisse.length > 0) return { status: "nicht-unterstuetzt", grund: "zeilen", zeilen: hindernisse };
+  const ungueltig = umsatzsteuer && ungueltigeUmsatzsteuer(umsatzsteuer, euer);
+  if (ungueltig) return { status: "ungueltige-eingabe", feld: "umsatzsteuer", zeile: ungueltig };
 
-  const einnahmen = zeilen.filter(({ key }) => EUER_ZUORDNUNG_AT[key].art === "betriebseinnahme");
+  const einnahmen = zeilen.filter(({ key }) => zuordnung[key].art === "betriebseinnahme");
   const betriebseinnahmen = einnahmen.reduce((summe, { amount }) => summe + amount, 0);
   if (betriebseinnahmen < 0) return { status: "nicht-unterstuetzt", grund: "betriebseinnahmen" };
 
-  const hinweise = zeilen.flatMap(({ key }) => {
-    const { hinweis } = EUER_ZUORDNUNG_AT[key];
-    return hinweis === undefined ? [] : [{ zeile: key, hinweis }];
-  });
+  const uebernommen = zeilen.map((zeile) => uebernimm(zeile, zuordnung[zeile.key], euer, umsatzsteuer));
+  const hinweise = uebernommen.flatMap((zeile) => zeile.hinweise);
   return {
     status: "uebernommen",
     betriebseinnahmen,
-    ausgaben: zeilen.flatMap((zeile) => {
-      const { art } = EUER_ZUORDNUNG_AT[zeile.key];
-      if (art === "betriebseinnahme" || art === "entfaellt" || art === "nicht-unterstuetzt") return [];
-      return [{ id: zeile.key, art, betrag: betragAT(zeile, euer), abzugsjahr: euer.year }];
-    }),
+    ausgaben: uebernommen.flatMap(({ ausgaben }) => ausgaben),
     hinweise: euer.geschenkeNichtAbziehbar === 0 ? hinweise : [...hinweise, GESCHENKE_UEBER_GRENZE],
   };
 }

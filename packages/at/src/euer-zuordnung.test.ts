@@ -238,3 +238,190 @@ describe("Zusammen mit dem Vergleich", () => {
     });
   });
 });
+
+describe("Kleinunternehmer", () => {
+  type Umsatzsteuer = Partial<Record<EuerLineKey, number>>;
+  const uebernimmKu = (zeilen: Zeilen, umsatzsteuer: Umsatzsteuer = {}, bewirtungNichtAbziehbar = 0) =>
+    vergleichsangabenAusEuerAT({ euer: euer(zeilen, bewirtungNichtAbziehbar), kleinunternehmer: { umsatzsteuer } });
+  const umsatzsteuerAuf = (zeile: EuerLineKey, betrag: number) => ({ id: `umsatzsteuer:${zeile}`, art: "umsatzsteuer", betrag, abzugsjahr: 2026 });
+
+  it("zieht die Umsatzsteuer auf abgegoltene Ausgaben neben der Pauschale ab (EStR 2000 Rz 4131)", () => {
+    const angaben = uebernimmKu(
+      { einnahmenKleinunternehmer: 4_000_000, "ausgabe:miete": 600_000, "ausgabe:telefon": 60_000 },
+      { "ausgabe:miete": 100_000, "ausgabe:telefon": 10_000 },
+    );
+    if (angaben.status !== "uebernommen") throw new Error(angaben.status);
+    const { betriebseinnahmen, ausgaben } = angaben;
+    const vergleich = vergleicheBasispauschalierungAT({
+      jahr: 2026,
+      vorjahr: { art: "bestaetigt", umsatz: 4_000_000 },
+      vorgeschichte: [2021, 2022, 2023, 2024, 2025].map((jahr) => ({ jahr, art: "basispauschalierung" })),
+      voraussetzungen: "bestaetigt",
+      satz: "allgemein",
+      betriebseinnahmen,
+      umsatz: 4_000_000,
+      ausgaben,
+      grundfreibetragAndererBetriebe: 0,
+    });
+    expect(vergleich).toMatchObject({
+      ear: { betriebsausgaben: 660_000, vorlaeufigerGewinn: 3_340_000, grundfreibetrag: 495_000, gewinnNachGrundfreibetrag: 2_845_000 },
+      basispauschalierung: {
+        pauschale: 600_000,
+        zusaetzlicheAusgaben: 110_000,
+        vorlaeufigerGewinn: 3_290_000,
+        grundfreibetrag: 493_500,
+        gewinnNachGrundfreibetrag: 2_796_500,
+      },
+      vergleich: { niedrigererGewinn: "basispauschalierung", differenz: 50_000 },
+    });
+  });
+
+  it("teilt eine abgegoltene Zeile in den Betrag ohne Umsatzsteuer und die Umsatzsteuer", () => {
+    expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000, "ausgabe:telefon": 60_000 }, { "ausgabe:telefon": 10_000 })).toEqual({
+      status: "uebernommen",
+      betriebseinnahmen: 100_000,
+      ausgaben: [ausgabe("ausgabe:telefon", "abgegolten", 50_000), umsatzsteuerAuf("ausgabe:telefon", 10_000)],
+      hinweise: [],
+    });
+  });
+
+  it("übernimmt mit ausdrücklich 0 € Umsatzsteuer die Zeile ungeteilt", () => {
+    expect(uebernimmKu({ "ausgabe:porto": 30_000 }, { "ausgabe:porto": 0 })).toMatchObject({
+      ausgaben: [ausgabe("ausgabe:porto", "abgegolten", 30_000)],
+      hinweise: [],
+    });
+  });
+
+  it("lässt eine abgegoltene Zeile ohne Angabe offen, statt mit 0 € zu rechnen", () => {
+    expect(uebernimmKu({ "ausgabe:telefon": 60_000, "ausgabe:porto": 500 }, { "ausgabe:porto": 0 })).toMatchObject({
+      ausgaben: [ausgabe("ausgabe:telefon", "unbekannt", 60_000), ausgabe("ausgabe:porto", "abgegolten", 500)],
+      hinweise: [{ zeile: "ausgabe:telefon", hinweis: expect.stringContaining("Umsatzsteuer fehlt") }],
+    });
+  });
+
+  it.each([
+    [16_800, 7_200, 4_000, 10_000, 2_000],
+    [7_001, 3_000, 1_667, 4_167, 834], // 50,005 € und 8,335 €
+    [1, 0, 1, 0, 1],
+  ])("halbiert bei der Bewirtung auch die Umsatzsteuer: %i und %i Cent mit %i", (abziehbar, nichtAbziehbar, steuer, ohne, haelfte) => {
+    expect(uebernimmKu({ "ausgabe:bewirtung": abziehbar }, { "ausgabe:bewirtung": steuer }, nichtAbziehbar)).toMatchObject({
+      ausgaben: [ausgabe("ausgabe:bewirtung", "abgegolten", ohne), umsatzsteuerAuf("ausgabe:bewirtung", haelfte)],
+    });
+  });
+
+  it.each<[EuerLineKey, string]>([
+    ["ausgabe:wareneinkauf", "waren"],
+    ["ausgabe:buchfuehrung", "steuerberatung"],
+    ["ausgabe:fremdleistung", "unbekannt"],
+  ])("lässt %s samt Umsatzsteuer ungeteilt", (zeile, art) => {
+    const erwartet = { ausgaben: [ausgabe(zeile, art, 120_000)], hinweise: [{ zeile, hinweis: EUER_ZUORDNUNG_AT[zeile].hinweis }] };
+    expect(uebernimmKu({ [zeile]: 120_000 }, { [zeile]: 20_000 })).toMatchObject(erwartet);
+    expect(uebernimmKu({ [zeile]: 120_000 })).toMatchObject(erwartet);
+  });
+
+  it.each<EuerLineKey>(["afa", "gwg", "sammelposten", "restbuchwert", "ausgabe:hardware"])(
+    "setzt die Umsatzsteuer in %s nicht zusätzlich an und nennt sie ungeklärt",
+    (zeile) => {
+      const erwartet = {
+        ausgaben: [ausgabe(zeile, "abgegolten", 100_000)],
+        hinweise: [
+          { zeile, hinweis: EUER_ZUORDNUNG_AT[zeile].hinweis },
+          { zeile, hinweis: expect.stringContaining("ungeklärt") },
+        ],
+      };
+      expect(uebernimmKu({ [zeile]: 100_000 })).toMatchObject(erwartet);
+      expect(uebernimmKu({ [zeile]: 100_000 }, { [zeile]: 15_000 })).toMatchObject(erwartet);
+    },
+  );
+
+  it.each<EuerLineKey>(["schuldzinsen", "schuldzinsenAnlage", "ausgabe:kfzSteuer", "steuerNebenleistungen"])("braucht zu %s keine Angabe", (zeile) => {
+    expect(uebernimmKu({ [zeile]: 10_000 })).toMatchObject({ ausgaben: [ausgabe(zeile, "abgegolten", 10_000)], hinweise: [] });
+  });
+
+  it("lässt an das Finanzamt gezahlte Umsatzsteuer offen, etwa aus Reverse Charge (EStR 2000 Rz 757)", () => {
+    expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000, gezahlteUst: 20_000 })).toMatchObject({
+      ausgaben: [ausgabe("gezahlteUst", "unbekannt", 20_000)],
+      hinweise: [{ zeile: "gezahlteUst", hinweis: expect.stringContaining("Reverse Charge") }],
+    });
+  });
+
+  it.each<EuerLineKey>(["einnahmenSteuerpflichtig", "einnahmenSteuerfrei", "vereinnahmteUst", "ustEntnahmen", "erstatteteUst", "vorsteuer"])(
+    "übernimmt nichts, wenn %s nicht aus der Befreiung stammt",
+    (zeile) => {
+      expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000, [zeile]: 100 })).toEqual({
+        status: "nicht-unterstuetzt",
+        grund: "zeilen",
+        zeilen: [{ zeile, hinweis: expect.stringMatching(/früheren Jahr.*Privatanteil bei Reverse Charge/) }],
+      });
+    },
+  );
+
+  it("nennt auch bei Kleinunternehmern Zeilen, mit denen der Gewinn nicht stimmt", () => {
+    expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000, privateKfz: 100, "ausgabe:telefon": -1 })).toMatchObject({
+      status: "nicht-unterstuetzt",
+      zeilen: [{ zeile: "privateKfz" }, { zeile: "ausgabe:telefon" }],
+    });
+  });
+
+  it.each([-1, 0.5, 60_001, Number.NaN])("weist %d Cent Umsatzsteuer in 600 € Telefonkosten zurück", (steuer) => {
+    expect(uebernimmKu({ "ausgabe:telefon": 60_000 }, { "ausgabe:telefon": steuer })).toEqual({
+      status: "ungueltige-eingabe",
+      feld: "umsatzsteuer",
+      zeile: "ausgabe:telefon",
+    });
+  });
+
+  it("weist Umsatzsteuer zu einer Zeile zurück, die in der EÜR fehlt", () => {
+    expect(uebernimmKu({ "ausgabe:porto": 500 }, { "ausgabe:porto": 0, "ausgabe:telefon": 100 })).toMatchObject({ zeile: "ausgabe:telefon" });
+    expect(uebernimmKu({ "ausgabe:porto": 500 }, { "ausgabe:porto": 0, "ausgabe:telefon": 0 })).toMatchObject({ status: "uebernommen" });
+  });
+
+  it("weist Umsatzsteuer zu einer Einnahme zurück", () => {
+    expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000 }, { einnahmenKleinunternehmer: 500 })).toEqual({
+      status: "ungueltige-eingabe",
+      feld: "umsatzsteuer",
+      zeile: "einnahmenKleinunternehmer",
+    });
+  });
+
+  it("prüft die Umsatzsteuer der Bewirtung am ganzen Betrag", () => {
+    expect(uebernimmKu({ "ausgabe:bewirtung": 700 }, { "ausgabe:bewirtung": 1_000 }, 300)).toMatchObject({ status: "uebernommen" });
+    expect(uebernimmKu({ "ausgabe:bewirtung": 700 }, { "ausgabe:bewirtung": 1_001 }, 300)).toMatchObject({ status: "ungueltige-eingabe" });
+  });
+
+  it("nimmt bei einer geteilten Zeile das Jahr der EÜR und behält ihren eigenen Hinweis", () => {
+    const software = euer({ einnahmenKleinunternehmer: 100_000, "ausgabe:software": 12_000 }, 0, 2027);
+    expect(vergleichsangabenAusEuerAT({ euer: software, kleinunternehmer: { umsatzsteuer: { "ausgabe:software": 2_000 } } })).toMatchObject({
+      ausgaben: [ausgabe("ausgabe:software", "abgegolten", 10_000, 2027), { ...umsatzsteuerAuf("ausgabe:software", 2_000), abzugsjahr: 2027 }],
+      hinweise: [{ zeile: "ausgabe:software", hinweis: EUER_ZUORDNUNG_AT["ausgabe:software"].hinweis }],
+    });
+  });
+
+  it("lässt Bewirtung ohne Angabe zur Hälfte offen und nennt beide Hinweise", () => {
+    expect(uebernimmKu({ "ausgabe:bewirtung": 16_800 }, {}, 7_200)).toMatchObject({
+      ausgaben: [ausgabe("ausgabe:bewirtung", "unbekannt", 12_000)],
+      hinweise: [
+        { zeile: "ausgabe:bewirtung", hinweis: EUER_ZUORDNUNG_AT["ausgabe:bewirtung"].hinweis },
+        { zeile: "ausgabe:bewirtung", hinweis: expect.stringContaining("Umsatzsteuer fehlt") },
+      ],
+    });
+  });
+
+  it("übernimmt nichts, wenn Rückzahlungen die an das Finanzamt gezahlte Umsatzsteuer übersteigen", () => {
+    expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000, gezahlteUst: -500 })).toMatchObject({
+      status: "nicht-unterstuetzt",
+      zeilen: [{ zeile: "gezahlteUst", hinweis: expect.stringContaining("Gutschriften") }],
+    });
+  });
+
+  it("zählt Anlagenverkäufe, Entnahmen und Kursgewinne auch bei Kleinunternehmern als Betriebseinnahmen", () => {
+    expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000, anlagenabgang: 20_000, sachentnahmen: 3_000, kursgewinne: 400 })).toMatchObject({
+      status: "uebernommen",
+      betriebseinnahmen: 123_400,
+    });
+  });
+
+  it.each<EuerLineKey>(["ausgabe:wareneinkauf", "afa"])("prüft die Umsatzsteuer auch zu %s, obwohl sie dort nicht geteilt wird", (zeile) => {
+    expect(uebernimmKu({ [zeile]: 1_000 }, { [zeile]: 1_001 })).toEqual({ status: "ungueltige-eingabe", feld: "umsatzsteuer", zeile });
+  });
+});
