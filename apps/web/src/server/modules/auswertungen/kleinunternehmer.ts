@@ -1,5 +1,7 @@
+import { kleinunternehmerGrenzenAT } from "@haben/at";
 import { kleinunternehmerJahresgrenze, umsatzgrenzeNahe, VORJAHRESGRENZE, kalenderjahrZeitraum, kalenderjahr } from "@haben/core";
 import { db, type Db, type Tx } from "../../db/index.ts";
+import { land } from "../../../lib/land.ts";
 import { gesamtumsatzForYear } from "./gesamtumsatz.ts";
 
 export async function vereinnahmterUmsatz(bis: string, q: Db | Tx = db) {
@@ -16,6 +18,9 @@ export async function kleinunternehmerStand(heute: string, foundedOn: string | n
     vereinnahmterUmsatz(heute, q),
     gruendungsjahr ? { netto: 0, ungeklaert: false } : vereinnahmterUmsatz(kalenderjahrZeitraum(jahr - 1).bis, q),
   ]);
+  // Haben AT (haben-at#87): Grenzen und Warnungen aus packages/at, der vereinnahmte Umsatz bleibt
+  if (land.inland === "AT")
+    return { jahr, gruendungsjahr, aktuell, vorjahr, ...kleinunternehmerGrenzenAT({ jahr, gruendungsjahr, aktuell: aktuell.netto, vorjahr: vorjahr.netto }) };
   return {
     jahr,
     gruendungsjahr,

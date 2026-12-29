@@ -22,6 +22,7 @@ Regelwerte stehen als Daten je Rechtsstand mit Quelle im RIS oder, für die Verw
 | Reguläre Steuersätze inländischer Eingangsbelege nach Leistungsdatum: 20, 10 und 13 % ab 2025, 4,9 % ab 1.7.2026, 0 % für Belege ohne Umsatzsteuer | `src/steuersaetze.ts` | [haben-at#36](https://github.com/Speicherstadt/haben-at/issues/36) |
 | Dieselben Sätze in der Belegerfassung von Haben, ohne Bestätigung nach dem deutschen § 24 UStG ([Umfang](#steuersätze-am-eingangsbeleg)) | `src/steuersatz-anbieter.ts` | [haben-at#77](https://github.com/Speicherstadt/haben-at/issues/77) |
 | Kleinunternehmergrenze je Kalenderjahr mit Vorjahresprüfung und Toleranz | `src/kleinunternehmer.ts`, Werte in `src/kleinunternehmer-saetze.ts` | [haben-at#31](https://github.com/Speicherstadt/haben-at/issues/31) |
+| Stand und Warnungen zur Kleinunternehmergrenze in Haben AT | `src/kleinunternehmer-stand.ts` | [haben-at#87](https://github.com/Speicherstadt/haben-at/issues/87) |
 | Monat, in dem bei Sollbesteuerung die Umsatzsteuer gewöhnlicher inländischer Leistungen entsteht, mit Verschiebung bei später oder fehlender Rechnung (§ 19 Abs. 2 Z 1 lit. a UStG 1994) | `src/steuerentstehung.ts` | [haben-at#38](https://github.com/Speicherstadt/haben-at/issues/38) |
 | Zahlungsabhängiger Vorsteuerabzug bei Istbesteuerung ([§ 12 Abs. 1 Z 1 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=12)): ob die Zahlung Voraussetzung ist, mit Umsatzgrenze und Ausnahmen, und die Vorsteuer je Zahlungsmonat; die Einbindung folgt mit [haben-at#44](https://github.com/Speicherstadt/haben-at/issues/44) | `src/vorsteuer-zahlung.ts` | [haben-at#37](https://github.com/Speicherstadt/haben-at/issues/37) |
 | Lineare Jahres-AfA und Restbuchwert ab betrieblicher Inbetriebnahme | `src/afa.ts` | [haben-at#32](https://github.com/Speicherstadt/haben-at/issues/32) |
@@ -146,6 +147,15 @@ Nicht enthalten sind gemischte Nutzung, Einlagen, Vorsteuerberichtigungen und So
 - `folgejahrVorjahresgrenzeUeberschritten` zeigt, ob die übergebene Summe am Auswertungsstichtag über der regulären Grenze des ausgewerteten Rechtsstands liegt. Bei einer unterjährigen Auswertung kann der Wert im Laufe des Jahres wechseln. Für die tatsächliche Einstufung im Folgejahr braucht es den bestätigten Jahresendstand und den Rechtsstand dieses Folgejahres. Fehlt der Rechtsstand, bleibt der Indikator ein Hinweis auf den ausgewerteten Stand.
 
 Nach UStR 2000 Rz 996, Beispiel 2, erhält der gesamte Umsatz, der bei bestätigtem Grenzbetrag erstmals 60.500 € überschreitet, `keine-ku-befreiung`. Frühere Einzelstatus bleiben erhalten. Spätere relevante Umsätze erhalten ebenfalls `keine-ku-befreiung`. Der Status lässt andere Steuerbefreiungen offen. [UStR 2000 Rz 996, Beispiel 2](https://findok.bmf.gv.at/findok/resources/pdf/e13778e5-c8ce-460d-87cb-fbf73d461300/19969.22.1.pdf#page=332) · [USP zur Toleranzüberschreitung](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/weitere-steuertatbestaende-und-befreiungen/kleinunternehmen.html)
+
+### Einbindung in Haben AT
+
+`kleinunternehmerGrenzenAT` liefert `kleinunternehmerStand` in Haben die Grenzen und Warnungen aus `pruefeKleinunternehmerAT` ([haben-at#87](https://github.com/Speicherstadt/haben-at/issues/87)). Die Startseite und die Rückfrage beim Festschreiben nutzen sie mit `VITE_HABEN_LAND=AT`:
+
+- Grenze 55.000 €, auch im Gründungsjahr. Die Vorwarnung kommt ab 44.000 € (80 %). Die Hinweise nennen § 6 Abs. 1 Z 27 UStG und die Toleranz bis 60.500 €.
+- Beim Festschreiben fragt Haben AT ab der Rechnung nach, mit der der Umsatz 55.000 € überschreitet, auch innerhalb der Toleranz. Lag das Vorjahr über 55.000 €, fragt Haben AT schon bei der ersten Rechnung nach (Ende der Befreiung).
+- Als Umsatz zählt weiterhin der vereinnahmte Umsatz, den Haben aus den Buchungen rechnet, als ein Betrag je Jahr. Ein Einzelstatus je Leistung nach Leistungsdatum braucht die Leistungsdaten aus den Rechnungen und ist offen.
+- Für ein Jahr ohne Rechtsstand in `src/kleinunternehmer-saetze.ts` bricht die Funktion ab, statt Grenzen zu raten. Vor 2028 muss dort der neue Rechtsstand stehen.
 
 ### Abgrenzung und offene Entscheidungen aus #31
 
