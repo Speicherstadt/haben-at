@@ -165,7 +165,7 @@ Nach UStR 2000 Rz 996, Beispiel 2, erhält der gesamte Umsatz, der bei bestätig
 
 `eingehalten` heißt nicht, dass die Pauschalierung zulässig ist. Die [Sperrfrist](#sperrfrist-nach-einem-wechsel) prüft eine eigene Funktion, Buchführung und die Einordnung der Tätigkeit prüft das Paket noch nicht ([haben-at#40](https://github.com/Speicherstadt/haben-at/issues/40)).
 
-Der Aufrufer bestimmt den Umsatz je Betrieb ohne Umsatzsteuer nach [§ 125 BAO](https://www.ris.bka.gv.at/eli/bgbl/1961/194/P125/NOR40225602) und gibt mit `vorjahr.art` an, woher er kommt. [EStR 2000 Rz 4102 und 4103](https://findok.bmf.gv.at/findok/iwg/84/84275/84275.1.pdf#page=31) · [§ 4 Abs. 10 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=4)
+Der Aufrufer bestimmt den Umsatz je Betrieb ohne Umsatzsteuer nach [§ 125 BAO](https://www.ris.bka.gv.at/eli/bgbl/1961/194/P125/NOR40225602) und gibt mit `vorjahr.art` an, woher er kommt. Aus der EÜR ermittelt ihn [`umsatzAusEuerAT`](#umsatz-aus-der-eür). [EStR 2000 Rz 4102 und 4103](https://findok.bmf.gv.at/findok/iwg/84/84275/84275.1.pdf#page=31) · [§ 4 Abs. 10 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=4)
 
 - `bestaetigt`: Umsatz des Vorjahres in ganzen Cent (`vorjahr.umsatz`), auch wenn der Betrieb nur einen Teil des Jahres lief. Er wird nicht hochgerechnet.
 - `neugruendung`, `einzelrechtsnachfolge` (etwa Kauf), jeweils im Veranlagungsjahr: Es gibt keinen Vorjahresumsatz, das Ergebnis ist `grenze-gilt-nicht`.
@@ -322,23 +322,28 @@ Haben führt die EÜR brutto. Mit `vollerVorsteuerabzug` weicht der Gewinn der `
 
 ### Umsatz aus der EÜR
 
-`umsatzAusEuerAT({ euer, keinUmsatz })` ermittelt den Umsatz nach [§ 125 Abs. 2 BAO](https://www.ris.bka.gv.at/eli/bgbl/1961/194/P125/NOR40225602) aus der EÜR von Haben: vom laufenden Jahr für die Pauschale, vom Vorjahr für die Umsatzgrenze. Betriebseinnahmen ohne Leistung, etwa Versicherungsentschädigungen, zählen nicht dazu ([EStR 2000 Rz 4102 und 4109](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906)).
+`umsatzAusEuerAT({ euer, keinUmsatz })` ermittelt den Umsatz nach [§ 125 Abs. 2 BAO](https://www.ris.bka.gv.at/eli/bgbl/1961/194/P125/NOR40225602) aus der EÜR von Haben, bei mehreren Betrieben je Betrieb: vom laufenden Jahr für die Pauschale, vom Vorjahr für die Umsatzgrenze. Betriebseinnahmen ohne Leistung, etwa Versicherungsentschädigungen, zählen nicht dazu ([EStR 2000 Rz 4102 und 4109](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906)).
 
-- **Steuerpflichtige Einnahmen** zählen. `hinweise` nennt, was § 125 BAO trotzdem ausnimmt, etwa den Verkauf des Betriebs.
-- **Offen** sind die übrigen Einnahmen, weil sie Umsatz und anderes mischen: steuerfreie Einnahmen und die von Kleinunternehmern, Verkauf und Entnahme von Anlagen, Sachentnahmen, private Kfz-Nutzung und Kursgewinne. `keinUmsatz` nennt je Zeile in Cent, wie viel davon kein Umsatz ist, `0` für nichts. Fehlt die Angabe, ist das Ergebnis `klaerungsbedarf` mit allen offenen Zeilen. Das ist eine Vorsichtsregel dieses Pakets, sie steht nicht in den Richtlinien.
+- **Steuerpflichtige Einnahmen** zählen ganz. Was § 125 BAO davon ausnimmt, etwa den Verkauf des Betriebs, erkennt die Funktion nicht: `hinweise` erinnert daran, abziehen lässt es sich mit `keinUmsatz`.
+- **Offen** sind zwei Gruppen:
+    - Zeilen, die Umsatz und anderes mischen: steuerfreie Einnahmen, Einnahmen unter der Kleinunternehmerbefreiung sowie Verkauf und Entnahme von Anlagen. Leistungen zählen, auch im Ausland, Versicherungsentschädigungen und echte Subventionen nicht.
+    - Zeilen, bei denen fachlich offen ist, ob sie zählen: Sachentnahmen, private Kfz-Nutzung und Kursgewinne.
+- **`keinUmsatz`** nennt je Zeile in Cent, wie viel davon kein Umsatz ist, `0` für nichts. Fehlt die Angabe zu einer offenen Zeile, ist das Ergebnis `klaerungsbedarf` mit allen offenen Zeilen. Das ist eine Vorsichtsregel dieses Pakets, sie steht nicht in den Richtlinien.
+- **Umsatzsteuer** zählt nie.
 - **Mahngebühren und gesetzliche Verzugszinsen** sind Schadenersatz und kein Umsatz ([UStR 2000 Rz 21](https://findok.bmf.gv.at/findok/resources/pdf/e13778e5-c8ce-460d-87cb-fbf73d461300/19969.22.1.pdf#page=22) und [Rz 756](https://findok.bmf.gv.at/findok/resources/pdf/e13778e5-c8ce-460d-87cb-fbf73d461300/19969.22.1.pdf#page=236)).
 - **Verkauf von Anlagen** ist Umsatz ([EStR 2000 Rz 430l](https://findok.bmf.gv.at/findok/resources/pdf/3b218d14-2bda-4e40-8c02-c708b4041a70/19973.24.1.pdf#page=128)), außer von Grundstücken und Kapitalvermögen, die gesondert zu ermitteln sind (Rz 4107a).
-- **Ersetzte Reisekosten** nicht in `keinUmsatz` angeben: Die Betriebsausgabenpauschale zieht sie selbst ab, sonst zählen sie doppelt.
-- **`nicht-unterstuetzt`** sind Zeilen von GmbH und UG und Zeilen mit negativem Betrag.
+- **Ersetzte Reisekosten** nicht in `keinUmsatz` angeben: Die Betriebsausgabenpauschale zieht sie selbst ab, sonst wären sie doppelt abgezogen.
+- **`nicht-unterstuetzt`** ist das Ergebnis bei Einnahmen von GmbH und UG und bei einer negativen Einnahmezeile, außer bei der Umsatzsteuer. Ein Betrag in `keinUmsatz`, der negativ oder höher als die Zeile ist oder zu keiner zählenden Einnahme gehört, ist eine `ungueltige-eingabe`.
 
 Fachlich offen:
 
-- **Entnahmen:** Rz 4102 und 430l rechnen Eigenverbrauch zum Umsatz, Rz 4109 nennt die Entnahme von Gegenständen bei den sonstigen Betriebseinnahmen.
-- **Sollbesteuerung:** Rz 5018 stellt für die Buchführungsgrenze in der Land- und Forstwirtschaft auf die entstandene Steuerschuld ab ([EStR 2000](https://findok.bmf.gv.at/findok/resources/pdf/3b218d14-2bda-4e40-8c02-c708b4041a70/19973.24.1.pdf#page=1272)), bei Sollbesteuerung also auf vereinbarte Entgelte. Ob das auch für die Pauschalierung gilt, ist offen. Die EÜR enthält nur, was bezahlt wurde.
-- **Ersetzte Reisekosten im Vorjahr:** Rz 4127a zieht sie nur für die Pauschale ab. Ob sie bei der Umsatzgrenze mitzählen, ist offen; hier zählen sie mit.
-- **Vermietung:** § 125 Abs. 2 Z 1 BAO verweist auf § 10 Abs. 2 Z 3 UStG 1994, der etwa Wohnraum nennt. Rz 4102 nimmt jede Vermietung von Grund und Gebäuden aus, die nicht unmittelbar dem Betriebszweck dient. Bei Geschäftsräumen ist das zu klären.
+- **Entnahmen und private Kfz-Nutzung:** § 125 Abs. 2 BAO verweist auf [§ 1 Abs. 1 Z 1 und 2 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=1) und damit auch auf den Eigenverbrauch, ebenso Rz 4102 und 430l. Rz 4109 nennt die Entnahme von Gegenständen dagegen bei den sonstigen Betriebseinnahmen, und nach Rz 4110 kürzt die private Kfz-Nutzung die Ausgaben, statt eine Einnahme zu sein.
+- **Kursdifferenzen** aus Rechnungen in Fremdwährung: Ob Gewinne zum Umsatz gehören und Verluste ihn mindern, sagen die geprüften Quellen nicht. Verluste zieht die Funktion nicht ab, `hinweise` nennt sie.
+- **Sollbesteuerung:** Rz 5018 stellt für die Buchführungsgrenze in der Land- und Forstwirtschaft auf die entstandene Steuerschuld ab ([EStR 2000](https://findok.bmf.gv.at/findok/resources/pdf/3b218d14-2bda-4e40-8c02-c708b4041a70/19973.24.1.pdf#page=1272)), bei Sollbesteuerung also auf vereinbarte Entgelte. Ob das auch für die Pauschalierung gilt, ist offen. Die EÜR zählt Rechnungen erst, wenn sie bezahlt sind.
+- **Ersetzte Reisekosten im Vorjahr:** § 17 Abs. 1 EStG 1988 und [Rz 4127a](https://findok.bmf.gv.at/findok/volltext?segmentId=29747bc1-a59d-4672-8e44-336bc1bf18f6) ziehen sie für die Pauschale ab. Rz 4103 verweist bei der Umsatzgrenze auf Rz 4109a, die sie als durchlaufende Posten nicht zum Umsatz zählt, für die Zeit ab 2017 aber auf Rz 4127a verweist. Vorläufige Regel dieses Pakets: Sie zählen mit. Ist die Grenze nur ihretwegen überschritten, `vorjahr` als `unbekannt` übergeben.
+- **Vermietung:** Ausgenommen ist sie nur, soweit sie nicht unmittelbar dem Betriebszweck dient. § 125 Abs. 2 Z 1 BAO nennt dabei nur die Fälle des [§ 10 Abs. 2 Z 3 UStG 1994](https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=10), etwa Wohnraum, Rz 4102 jede Vermietung von Grund und Boden und Gebäuden. Bei Geschäftsräumen ist das zu klären.
 
-Ob das Jahr vollständig erfasst ist, erkennt die Funktion nicht. Ein Vorjahr ohne Einnahmen in Haben ist weder ein Umsatz von 0 € noch eine Neugründung, solange die Person es nicht bestätigt.
+Ob das Jahr vollständig erfasst ist, erkennt die Funktion nicht: Ohne Einnahmen ergibt sie 0 €. Solange die Person das für das Vorjahr nicht bestätigt, `vorjahr` als [`unbekannt`](#basispauschalierung) übergeben.
 
 ## Verzugszinsen und Betreibungskosten
 

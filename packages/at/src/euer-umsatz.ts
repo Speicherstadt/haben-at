@@ -50,6 +50,11 @@ export const UMSATZ_JE_EINNAHMEZEILE_AT: Readonly<Partial<Record<EuerLineKey, Be
 
 const RUECKZAHLUNGEN = "Die Rückzahlungen übersteigen die Einnahmen dieser Zeile; wie das den Umsatz mindert, ist zu klären";
 
+const KURSVERLUSTE: ZeilenhinweisAT = {
+  zeile: "kursverluste",
+  hinweis: "Nicht abgezogen: Haben setzt Erlöse mit dem Kurs der Rechnung an; ob Kursverluste daraus den Umsatz mindern, ist zu klären",
+};
+
 export interface UmsatzEingabeAT {
   euer: EuerResult;
   /**
@@ -60,7 +65,7 @@ export interface UmsatzEingabeAT {
 }
 
 export type UmsatzAusEuerAT =
-  /** `hinweise`: was an Zeilen zu prüfen ist, die ohne Angabe voll zählen. */
+  /** `hinweise`: was an Zeilen zu prüfen ist, die ohne Angabe voll zählen, und nicht abgezogene Kursverluste. */
   | { status: "ermittelt"; umsatz: Cents; hinweise: readonly ZeilenhinweisAT[] }
   | { status: "klaerungsbedarf" | "nicht-unterstuetzt"; zeilen: readonly ZeilenhinweisAT[] }
   | { status: "ungueltige-eingabe"; feld: "keinUmsatz"; zeile: EuerLineKey };
@@ -86,9 +91,11 @@ export function umsatzAusEuerAT({ euer, keinUmsatz = {} }: UmsatzEingabeAT): Ums
   const ohneAngabe = zeilen.filter(({ zeile }) => keinUmsatz[zeile] === undefined);
   const offene = ohneAngabe.filter(({ art }) => art === "offen").map(({ zeile, hinweis }) => ({ zeile, hinweis }));
   if (offene.length > 0) return { status: "klaerungsbedarf", zeilen: offene };
+  const hinweise = ohneAngabe.map(({ zeile, hinweis }) => ({ zeile, hinweis }));
+  const mitKursverlusten = euer.ausgaben.some(({ key, amount }) => key === "kursverluste" && amount !== 0);
   return {
     status: "ermittelt",
     umsatz: zeilen.reduce((summe, { zeile, betrag }) => summe + betrag - (keinUmsatz[zeile] ?? 0), 0),
-    hinweise: ohneAngabe.map(({ zeile, hinweis }) => ({ zeile, hinweis })),
+    hinweise: mitKursverlusten ? [...hinweise, KURSVERLUSTE] : hinweise,
   };
 }

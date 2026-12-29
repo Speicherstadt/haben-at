@@ -90,6 +90,31 @@ describe("Umsatz nach § 125 BAO aus der EÜR (EStR 2000 Rz 4102 und 4109)", () 
     expect(umsatz(zeilen)).toEqual({ status: "nicht-unterstuetzt", zeilen: erwartet.map(hinweisZu) });
   });
 
+  it("nennt Rückzahlungen als Grund, wenn eine Zeile negativ ist", () => {
+    expect(JSON.stringify(umsatz({ einnahmenSteuerpflichtig: -1 }))).toContain("Rückzahlungen übersteigen");
+  });
+
+  it("ermittelt keinen Umsatz, wenn eine Einnahmezeile noch nicht zugeordnet ist", () => {
+    const neu = euer({ einnahmenSteuerpflichtig: 100 });
+    neu.einnahmen.push({ key: "neueZeile" as EuerLineKey, label: "Neu", amount: 500 });
+    expect(umsatzAusEuerAT({ euer: neu })).toMatchObject({ status: "nicht-unterstuetzt", zeilen: [{ zeile: "neueZeile" }] });
+  });
+
+  it("nennt Kursverluste, statt den Erlös still zum Kurs der Rechnung zu zählen", () => {
+    expect(umsatz({ einnahmenSteuerfrei: 1_000_000, kursverluste: 50_000 }, { einnahmenSteuerfrei: 0 })).toEqual({
+      status: "ermittelt",
+      umsatz: 1_000_000,
+      hinweise: [hinweisZu("kursverluste")],
+    });
+  });
+
+  it("behandelt eine Angabe undefined wie keine Angabe", () => {
+    expect(umsatz({ einnahmenSteuerfrei: 1_000 }, { einnahmenSteuerfrei: undefined })).toMatchObject({
+      status: "klaerungsbedarf",
+      zeilen: [{ zeile: "einnahmenSteuerfrei" }],
+    });
+  });
+
   it("lässt negative Umsatzsteuer nicht entgegenstehen", () => {
     expect(umsatz({ einnahmenSteuerpflichtig: 100, vereinnahmteUst: -20 })).toMatchObject({ status: "ermittelt", umsatz: 100 });
   });
