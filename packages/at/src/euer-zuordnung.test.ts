@@ -376,6 +376,14 @@ describe("Kleinunternehmer", () => {
     expect(uebernimmKu({ "ausgabe:porto": 500 }, { "ausgabe:porto": 0, "ausgabe:telefon": 0 })).toMatchObject({ status: "uebernommen" });
   });
 
+  it("weist eine Eingabe ganz ohne Umsatzsteuer zurück, statt ohne sie zu rechnen", () => {
+    const kleinunternehmer = {} as { umsatzsteuer: Zeilen };
+    expect(vergleichsangabenAusEuerAT({ euer: euer({ einnahmenKleinunternehmer: 100_000, "ausgabe:telefon": 1_000 }), kleinunternehmer })).toEqual({
+      status: "ungueltige-eingabe",
+      feld: "umsatzsteuer",
+    });
+  });
+
   it("weist Umsatzsteuer zu einer Einnahme zurück", () => {
     expect(uebernimmKu({ einnahmenKleinunternehmer: 100_000 }, { einnahmenKleinunternehmer: 500 })).toEqual({
       status: "ungueltige-eingabe",

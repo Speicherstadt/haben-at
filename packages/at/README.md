@@ -300,7 +300,7 @@ Drei Warnungen kommen dazu:
 
 - **`vollerVorsteuerabzug`** bestätigt der Aufrufer: kein Kleinunternehmer, keine Vorsteuerpauschalierung und keine Umsätze, die den Vorsteuerabzug ausschließen, etwa Heilbehandlung oder Unterricht. Damit rechnet die Funktion nach dem Nettosystem, die Zeilen der Umsatzsteuer entfallen. Ohne vollen Vorsteuerabzug ist es bei der vollständigen EAR nicht möglich ([Rz 754](https://findok.bmf.gv.at/findok/volltext?segmentId=c89b6513-e76a-47ca-a6b2-a3c00289ffbe)), und die EÜR nennt die nicht abziehbare Umsatzsteuer nicht getrennt.
 - **`kleinunternehmer: { umsatzsteuer }`** gilt, wenn die Befreiung das ganze Jahr bestand. `umsatzsteuer` nennt je Zeile in Cent die tatsächlich gezahlte Umsatzsteuer, die darin enthalten ist, bei der Bewirtung die ganze. Abgegoltene Zeilen teilt die Funktion damit in `abgegolten` und eine Ausgabe der `art` `umsatzsteuer` mit der Kennung `umsatzsteuer:<Zeile>` ([Rz 4131](https://findok.bmf.gv.at/findok/volltext?segmentId=f157be22-9d14-433f-ae42-7ad0b8178f05)). Ist der Betrag höher als die Zeile oder zu einer Einnahme angegeben, ist die Eingabe ungültig.
-    - Fehlt die Angabe zu einer abgegoltenen Zeile, ist die Zeile `unbekannt`: Der Vergleich gilt dann als unvollständig, statt mit 0 € zu rechnen. Das ist eine Vorsichtsregel dieses Pakets, sie steht nicht in den Richtlinien. Ohne Umsatzsteuer, etwa bei Versicherungen, ausdrücklich `0` angeben; bei Zinsen, Kfz-Steuer und Nebenleistungen zu Steuern ist das nicht nötig.
+    - Fehlt `umsatzsteuer` ganz, ist die Eingabe ungültig. Fehlt die Angabe zu einer abgegoltenen Zeile, ist die Zeile `unbekannt`: Der Vergleich gilt dann als unvollständig, statt mit 0 € zu rechnen. Das ist eine Vorsichtsregel dieses Pakets, sie steht nicht in den Richtlinien. Ohne Umsatzsteuer, etwa bei Versicherungen, ausdrücklich `0` angeben; bei Zinsen, Kfz-Steuer und Nebenleistungen zu Steuern ist das nicht nötig.
     - Bei Anlagen (Abschreibung, GWG, Hardware, Sammelposten, Restbuchwert) ist keine Angabe nötig: Wie die Umsatzsteuer dort zählt, ist [ungeklärt](#zusätzlich-abziehbare-betriebsausgaben). Das Paket setzt sie nicht zusätzlich an, auch wenn sie angegeben ist, `hinweise` nennt das je Zeile.
     - An das Finanzamt gezahlte Umsatzsteuer, etwa aus Reverse Charge oder früherer Regelbesteuerung, ist `unbekannt`. Soweit sie auf laufende Betriebsausgaben entfällt, ersetzt der Aufrufer die Zeile durch eine Ausgabe der `art` `umsatzsteuer` (Rz 757 und 4131, Reverse Charge nennen sie nicht eigens). Bei Anlagen und aus früherer Regelbesteuerung ist sie zu klären.
     - Nicht unterstützt ist ein Jahr mit steuerpflichtigen oder steuerfreien Einnahmen, vereinnahmter oder erstatteter Umsatzsteuer oder Vorsteuer in eigenen Zeilen. Das kommt vor bei Regelbesteuerung in einem Teil des Jahres, bei einer erst jetzt bezahlten Rechnung aus früherer Regelbesteuerung oder bei einem Privatanteil an Reverse Charge.
@@ -315,10 +315,26 @@ Drei Warnungen kommen dazu:
 - **Arbeitsplatzpauschale** bis 2026: Haben hat dafür keine Zeile.
 - **Geschenke über 50 €:** Haben zieht sie nach deutschem Recht nicht ab, `hinweise` nennt sie. In Österreich gibt es diese Grenze nicht, abziehbar sind sie bei erheblichem Werbeaufwand oder als Entgelt ([Rz 4813](https://findok.bmf.gv.at/findok/volltext?segmentId=f0ef78a8-95d5-41ab-8a71-d36c25ac0788), [Rz 1548](https://findok.bmf.gv.at/findok/volltext?segmentId=46daf252-01c0-4c30-bd59-b0d282e5a83c)).
 - **Nicht abziehbare Umsatzsteuer aus Reverse Charge und innergemeinschaftlichem Erwerb:** Haben führt sie nur unter der gezahlten Umsatzsteuer, mit `vollerVorsteuerabzug` fehlt sie in den Ausgaben. Abziehbar wäre sie ([Rz 757](https://findok.bmf.gv.at/findok/volltext?segmentId=c89b6513-e76a-47ca-a6b2-a3c00289ffbe)).
-- **`umsatz`:** Steuerfreie Einnahmen und die von Kleinunternehmern enthalten auch Beträge, die kein Umsatz nach § 125 BAO sind ([Rz 4102](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906)), etwa Zinsen und Mahngebühren. Kursgewinne sind zu klären.
+- **`umsatz`:** nicht dasselbe wie die Betriebseinnahmen, siehe [Umsatz aus der EÜR](#umsatz-aus-der-eür).
 - **Grundstücks- und Kapitaleinkünfte**, die gesondert zu ermitteln sind ([Vergleich](#vergleich-mit-der-einnahmen-ausgaben-rechnung)). Endbesteuerte Zinsen gehören nicht hinein, außer die Person optiert zur Veranlagung (Rz 4111).
 
 Haben führt die EÜR brutto. Mit `vollerVorsteuerabzug` weicht der Gewinn der `ear` deshalb von ihr ab, wenn Umsatzsteuer in einem anderen Jahr gezahlt oder erstattet wird, als sie anfällt. Wer steuerlich vom Brutto- zum Nettosystem übergeht, setzt die Zahllast des Vorjahres noch an (Rz 760), auch das zeigt der Vergleich nicht.
+
+### Umsatz aus der EÜR
+
+`umsatzAusEuerAT({ euer, keinUmsatz })` ermittelt den Umsatz nach [§ 125 Abs. 2 BAO](https://www.ris.bka.gv.at/eli/bgbl/1961/194/P125/NOR40225602) aus der EÜR von Haben: vom laufenden Jahr für die Pauschale, vom Vorjahr für die Umsatzgrenze. Betriebseinnahmen ohne Leistung, etwa Versicherungsentschädigungen, zählen nicht dazu ([EStR 2000 Rz 4102 und 4109](https://findok.bmf.gv.at/findok/volltext?segmentId=453c8a1b-7eb7-47c9-84b2-f48962650906)).
+
+- **Steuerpflichtige Einnahmen** zählen. `hinweise` nennt, was darin trotzdem kein Umsatz sein kann.
+- **Offen** sind die übrigen Einnahmen: Steuerfreie Einnahmen und die von Kleinunternehmern enthalten auch Zinsen, Mahngebühren und Schadenersatz, die Zeile für Anlagen enthält Verkäufe und Entnahmen. `keinUmsatz` nennt je Zeile in Cent, wie viel davon kein Umsatz ist, `0` für nichts. Fehlt die Angabe, ist das Ergebnis `klaerungsbedarf` mit allen offenen Zeilen. Das ist eine Vorsichtsregel dieses Pakets, sie steht nicht in den Richtlinien.
+- **`nicht-unterstuetzt`** sind Zeilen von GmbH und UG und Zeilen mit negativem Betrag.
+
+Fachlich offen:
+
+- **Entnahmen:** Rz 4102 rechnet Eigenverbrauch zum Umsatz, Rz 4109 nennt die Entnahme von Gegenständen bei den sonstigen Betriebseinnahmen.
+- **Verkauf von Anlagen:** Er ist eine Lieferung und in § 125 Abs. 2 BAO nicht ausgenommen, zählt nach dem Wortlaut also zum Umsatz. Ausdrücklich sagen es die Richtlinien nicht.
+- **Sollbesteuerung:** Die EÜR enthält, was bezahlt wurde. Ob dann der vereinbarte Umsatz zählt, sagen die Quellen nicht.
+
+Ob das Jahr vollständig erfasst ist, erkennt die Funktion nicht. Ein Vorjahr ohne Einnahmen in Haben ist weder ein Umsatz von 0 € noch eine Neugründung, solange die Person es nicht bestätigt.
 
 ## Verzugszinsen und Betreibungskosten
 

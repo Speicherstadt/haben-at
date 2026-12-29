@@ -161,14 +161,15 @@ export interface ZeilenhinweisAT {
 
 type EuerAusgabe = VergleichsAusgabeAT & { id: EuerLineKey | `umsatzsteuer:${EuerLineKey}` };
 
-type Umsatzsteuer = Readonly<Partial<Record<EuerLineKey, Cents>>>;
+/** Je Zeile der EÜR ein Teil ihres Betrags. */
+export type Teilbetraege = Readonly<Partial<Record<EuerLineKey, Cents>>>;
 
 export type VergleichsangabenEingabeAT =
   | { euer: EuerResult; vollerVorsteuerabzug: boolean; kleinunternehmer?: undefined }
   | {
       euer: EuerResult;
       /** Das ganze Jahr Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG 1994). `umsatzsteuer`: tatsächlich gezahlte Umsatzsteuer, die in der Zeile enthalten ist. */
-      kleinunternehmer: { umsatzsteuer: Umsatzsteuer };
+      kleinunternehmer: { umsatzsteuer: Teilbetraege };
       vollerVorsteuerabzug?: undefined;
     };
 
@@ -183,7 +184,8 @@ export type VergleichsangabenAusEuerAT =
     }
   | { status: "nicht-unterstuetzt"; grund: "vorsteuerabzug" | "betriebseinnahmen" }
   | { status: "nicht-unterstuetzt"; grund: "zeilen"; zeilen: readonly ZeilenhinweisAT[] }
-  | { status: "ungueltige-eingabe"; feld: "umsatzsteuer"; zeile: EuerLineKey };
+  /** Ohne `zeile` fehlt `umsatzsteuer` ganz. */
+  | { status: "ungueltige-eingabe"; feld: "umsatzsteuer"; zeile?: EuerLineKey };
 
 const GUTSCHRIFT = "Die Gutschriften übersteigen die Ausgaben des Jahres; ob sie eine Betriebseinnahme sind, ist ungeklärt";
 
@@ -205,12 +207,19 @@ function hindernis(zeile: EuerLine, { art, hinweis }: EuerZuordnungAT, euer: Eue
   return betrag < 0 && art !== "betriebseinnahme" && art !== "entfaellt" ? GUTSCHRIFT : null;
 }
 
-/** Die erste Zeile, deren Umsatzsteuer kein Betrag in ganzen Cent, höher als die Zeile oder zu keiner Ausgabe angegeben ist. */
-function ungueltigeUmsatzsteuer(umsatzsteuer: Umsatzsteuer, euer: EuerResult): EuerLineKey | undefined {
-  return (Object.keys(umsatzsteuer) as EuerLineKey[]).find((key) => {
-    const steuer = umsatzsteuer[key];
+/** Die erste Zeile, deren Teil kein Betrag in ganzen Cent, negativ oder höher als `hoechstens` ist. */
+export function ungueltigerTeilbetrag(teile: Teilbetraege, hoechstens: (zeile: EuerLineKey) => Cents): EuerLineKey | undefined {
+  return (Object.keys(teile) as EuerLineKey[]).find((zeile) => {
+    const teil = teile[zeile];
+    return teil !== undefined && (!Number.isSafeInteger(teil) || teil < 0 || teil > hoechstens(zeile));
+  });
+}
+
+/** Umsatzsteuer gibt es nur zu Ausgaben, höchstens die ganze Zeile. */
+function ungueltigeUmsatzsteuer(umsatzsteuer: Teilbetraege, euer: EuerResult): EuerLineKey | undefined {
+  return ungueltigerTeilbetrag(umsatzsteuer, (key) => {
     const zeile = euer.ausgaben.find((ausgabe) => ausgabe.key === key);
-    return steuer !== undefined && (!Number.isSafeInteger(steuer) || steuer < 0 || steuer > (zeile ? ganzerBetrag(zeile, euer) : 0));
+    return zeile ? ganzerBetrag(zeile, euer) : 0;
   });
 }
 
@@ -218,7 +227,7 @@ function ungueltigeUmsatzsteuer(umsatzsteuer: Umsatzsteuer, euer: EuerResult): E
  * Bei Kleinunternehmern zählt neben der Pauschale die tatsächliche Umsatzsteuer auf abgegoltene Ausgaben (EStR 2000 Rz 4131).
  * Fehlt die Angabe, bleibt die Zeile offen. Das ist eine Vorsichtsregel dieses Pakets: Mit 0 € wäre der pauschale Gewinn womöglich zu hoch.
  */
-function teileAbgegoltene(key: EuerLineKey, betrag: Cents, umsatzsteuer: Umsatzsteuer, abzugsjahr: number): { ausgaben: EuerAusgabe[]; hinweis?: string } {
+function teileAbgegoltene(key: EuerLineKey, betrag: Cents, umsatzsteuer: Teilbetraege, abzugsjahr: number): { ausgaben: EuerAusgabe[]; hinweis?: string } {
   const ganz: EuerAusgabe = { id: key, art: "abgegolten", betrag, abzugsjahr };
   if (ANLAGEN.includes(key)) return { ausgaben: [ganz], hinweis: ANLAGEN_UNGEKLAERT };
   const enthalten = umsatzsteuer[key] ?? (OHNE_UMSATZSTEUER.includes(key) ? 0 : undefined);
@@ -233,7 +242,7 @@ function teileAbgegoltene(key: EuerLineKey, betrag: Cents, umsatzsteuer: Umsatzs
   };
 }
 
-function uebernimm(zeile: EuerLine, { art, hinweis }: EuerZuordnungAT, euer: EuerResult, umsatzsteuer?: Umsatzsteuer) {
+function uebernimm(zeile: EuerLine, { art, hinweis }: EuerZuordnungAT, euer: EuerResult, umsatzsteuer?: Teilbetraege) {
   const { key } = zeile;
   const betrag = abziehbar(key, ganzerBetrag(zeile, euer));
   const hinweise = hinweis === undefined ? [] : [{ zeile: key, hinweis }];
@@ -252,6 +261,8 @@ export function vergleichsangabenAusEuerAT({ euer, vollerVorsteuerabzug, kleinun
   if (!kleinunternehmer && vollerVorsteuerabzug !== true) return { status: "nicht-unterstuetzt", grund: "vorsteuerabzug" };
   const zuordnung = kleinunternehmer ? ZUORDNUNG_KLEINUNTERNEHMER : EUER_ZUORDNUNG_AT;
   const umsatzsteuer = kleinunternehmer?.umsatzsteuer;
+  // Sonst zählte jede Zeile wie bei vollem Vorsteuerabzug als ganz abgegolten
+  if (kleinunternehmer && !umsatzsteuer) return { status: "ungueltige-eingabe", feld: "umsatzsteuer" };
   const zeilen = [...euer.einnahmen, ...euer.ausgaben].filter(({ amount }) => amount !== 0);
   const hindernisse = zeilen.flatMap((zeile) => {
     const hinweis = hindernis(zeile, zuordnung[zeile.key], euer);
