@@ -19,6 +19,12 @@ const GEMISCHT =
   "Leistungen an Kunden zählen, auch im Ausland; echter Schadenersatz samt Mahngebühren und gesetzlichen Verzugszinsen, Versicherungsentschädigungen, " +
   "echte Subventionen, Zinsen, die nicht unmittelbar dem Betriebszweck dienen, und importierte ausländische Umsatzsteuer nicht. " +
   AUSGENOMMEN;
+/**
+ * UStR 2000 Rz 1931: Der Verkauf dieser Fahrzeuge ist nicht steuerbar, die Privatnutzung kein Eigenverbrauch, beides also kein
+ * Umsatz nach § 1 Abs. 1 Z 1 und 2 UStG 1994.
+ * https://findok.bmf.gv.at/findok/resources/pdf/e13778e5-c8ce-460d-87cb-fbf73d461300/19969.22.1.pdf#page=518
+ */
+const PKW = "Pkw, Kombis und Krafträdern ohne Vorsteuerabzug (§ 12 Abs. 2 Z 2 lit. b UStG 1994)";
 const ENTNAHME = "ob Entnahmen zählen, ist zu klären: Rz 4102 rechnet Eigenverbrauch zum Umsatz";
 
 /**
@@ -35,9 +41,9 @@ export const UMSATZ_JE_EINNAHMEZEILE_AT: Readonly<Partial<Record<EuerLineKey, Be
   einnahmenSteuerfrei: offen(GEMISCHT),
   einnahmenKleinunternehmer: offen(GEMISCHT),
   // Rz 430l: Anders als die Umsatzerlöse enthält der Umsatz nach § 125 BAO den Verkauf von Anlagevermögen; Rz 4107a zu den Ausnahmen
-  anlagenabgang: offen(`Enthält Verkäufe und Entnahmen von Anlagen; Verkäufe zählen, außer von Grundstücken und Kapitalvermögen, ${ENTNAHME}`),
+  anlagenabgang: offen(`Enthält Verkäufe und Entnahmen von Anlagen; Verkäufe zählen, außer von Grundstücken, Kapitalvermögen sowie ${PKW}; ${ENTNAHME}`),
   sachentnahmen: offen(`Enthält Entnahmen; ${ENTNAHME}`),
-  privateKfz: offen(`Enthält die private Kfz-Nutzung; ${ENTNAHME}, Rz 4110 kürzt dafür die Kfz-Kosten`),
+  privateKfz: offen(`Enthält die private Kfz-Nutzung; bei ${PKW} ist sie kein Umsatz; sonst gilt: ${ENTNAHME}, Rz 4110 kürzt dafür die Kfz-Kosten`),
   kursgewinne: offen(
     "Ob Kursgewinne aus Rechnungen in Fremdwährung zum Umsatz gehören, ist zu klären; Gewinnen aus eigenen Zahlungen liegt keine eigene Leistung zugrunde",
   ),
