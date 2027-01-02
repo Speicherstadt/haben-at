@@ -57,6 +57,15 @@ describe("Umsatz nach § 125 BAO aus der EÜR (EStR 2000 Rz 4102 und 4109)", () 
     for (const stichwort of stichworte) expect(hinweis).toContain(stichwort);
   });
 
+  // UStR 2000 Rz 1931: Pkw, Kombis und Krafträder nach § 12 Abs. 2 Z 2 lit. b UStG 1994 gehören nicht zum Unternehmen, ihr
+  // Verkauf ist nicht steuerbar und die Privatnutzung kein Eigenverbrauch
+  it.each<[EuerLineKey, RegExp]>([
+    ["anlagenabgang", /Verkäufe zählen, außer von [^;]*Pkw, Kombis und Krafträdern/],
+    ["privateKfz", /Pkw, Kombis und Krafträdern[^;]* kein Umsatz/],
+  ])("nimmt bei %s Pkw ohne Vorsteuerabzug aus", (zeile, hinweis) => {
+    expect(umsatz({ [zeile]: 500_000 })).toEqual({ status: "klaerungsbedarf", zeilen: [{ zeile, hinweis: expect.stringMatching(hinweis) }] });
+  });
+
   it("nennt alle offenen Zeilen, aber keine ohne Betrag", () => {
     expect(umsatz({ einnahmenSteuerpflichtig: 100, einnahmenSteuerfrei: 0, anlagenabgang: 300_000, kursgewinne: 1 })).toEqual({
       status: "klaerungsbedarf",
@@ -105,6 +114,14 @@ describe("Umsatz nach § 125 BAO aus der EÜR (EStR 2000 Rz 4102 und 4109)", () 
       status: "ermittelt",
       umsatz: 1_000_000,
       hinweise: [hinweisZu("kursverluste")],
+    });
+  });
+
+  it("nennt Kursverluste zusätzlich zu den Hinweisen an den Einnahmen", () => {
+    expect(umsatz({ einnahmenSteuerpflichtig: 1_000_000, kursverluste: 50_000 })).toEqual({
+      status: "ermittelt",
+      umsatz: 1_000_000,
+      hinweise: [hinweisZu("einnahmenSteuerpflichtig"), hinweisZu("kursverluste")],
     });
   });
 
